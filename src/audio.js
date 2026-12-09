@@ -327,41 +327,50 @@ class SoundEngine {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
 
-    // 1. Sharp electromagnetic capacitor discharge crack (totally distinct from missile roar!)
-    this._playSample('railgun', 1.15, 1.28, 0.02);
-    this._subDrop(240, 26, 0.36, 0.82);
+    // 1. Massive layered hypersonic cannon crack (deepened railgun + pitched-down cannon + plasma body!)
+    this._playSample('railgun', 1.45, 0.86, 0.02);
+    this._playSample('scattergun1', 1.15, 0.65, 0.02);
+    this._playSample('plasma', 1.0, 0.72, 0.02);
+    this._subDrop(220, 26, 0.48, 1.15);
 
-    // 2. Iconic Quake-style spiraling electromagnetic rail-coil whine (2.2kHz -> 320Hz resonant sweep)
-    const osc = this.ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(1850, now);
-    osc.frequency.exponentialRampToValueAtTime(280, now + 0.48);
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(2300, now);
-    bp.frequency.exponentialRampToValueAtTime(340, now + 0.48);
-    bp.Q.value = 7.5;
+    // 2. Supersonic whip-crack noise transient (0.11s)
+    if (this.noiseBuffer) {
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(1400, now);
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.95, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      nSrc.connect(hp);
+      hp.connect(ng);
+      ng.connect(this.master);
+      nSrc.start(now);
+      nSrc.stop(now + 0.13);
+    }
+
+    // 3. Thick detuned electromagnetic rail-coil roar (lowpass keeps full mid-bass body!)
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(3800, now);
+    lp.frequency.exponentialRampToValueAtTime(240, now + 0.56);
+    lp.Q.value = 3.8;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.68, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
-    osc.connect(bp);
-    bp.connect(g);
+    g.gain.setValueAtTime(0.75, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+    lp.connect(g);
     g.connect(this.master);
-    osc.start(now);
-    osc.stop(now + 0.52);
 
-    // 3. Crisp high-voltage electric arc snap
-    const arc = this.ctx.createOscillator();
-    arc.type = 'sine';
-    arc.frequency.setValueAtTime(3400, now);
-    arc.frequency.exponentialRampToValueAtTime(900, now + 0.14);
-    const ag = this.ctx.createGain();
-    ag.gain.setValueAtTime(0.45, now);
-    ag.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-    arc.connect(ag);
-    ag.connect(this.master);
-    arc.start(now);
-    arc.stop(now + 0.16);
+    for (const detune of [1.0, 1.014]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(980 * detune, now);
+      osc.frequency.exponentialRampToValueAtTime(105 * detune, now + 0.55);
+      osc.connect(lp);
+      osc.start(now);
+      osc.stop(now + 0.58);
+    }
   }
 
   playBoost() {
