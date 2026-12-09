@@ -43,6 +43,13 @@ window.addEventListener(
   },
   { passive: true }
 );
+window.addEventListener(
+  'touchend',
+  () => {
+    audio.init();
+  },
+  { passive: true }
+);
 
 const ui = new UiController();
 let sprites = null;

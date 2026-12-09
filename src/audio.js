@@ -91,17 +91,31 @@ class SoundEngine {
   }
 
   init() {
+    // Tell iOS 17+ Safari to route Web Audio SFX through the Playback channel (matches BGM even on Silent!)
+    if (typeof navigator !== 'undefined' && navigator.audioSession) {
+      try {
+        navigator.audioSession.type = 'playback';
+      } catch {
+        // Ignore if unsupported
+      }
+    }
+
     const bgm = this._ensureBgmEl();
 
     // Resume BGM immediately inside this user gesture (essential for iOS Safari & Android Chrome!)
     if (this.activeMode && !this.bgmMuted && !this.muted && bgm.paused) {
       bgm.muted = false;
-      bgm.volume = this._getTargetVolume(this.activeMode);
+      try {
+        bgm.volume = this._getTargetVolume(this.activeMode);
+      } catch {
+        // Ignore read-only volume on iOS
+      }
       bgm.play().catch(() => {});
     }
 
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
+      // Handle BOTH 'suspended' AND iOS Safari's 'interrupted' state!
+      if (this.ctx.state !== 'running') {
         this.ctx.resume().catch(() => {});
       }
       return;
@@ -110,6 +124,20 @@ class SoundEngine {
     if (!AudioCtx) return;
 
     this.ctx = new AudioCtx();
+    if (this.ctx.state !== 'running') {
+      this.ctx.resume().catch(() => {});
+    }
+
+    // Play a 1-sample silent buffer to permanently unlock Web Audio on iOS Safari
+    try {
+      const silent = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+      const sSrc = this.ctx.createBufferSource();
+      sSrc.buffer = silent;
+      sSrc.connect(this.ctx.destination);
+      sSrc.start(0);
+    } catch {
+      // Ignore
+    }
 
     // Punchy master compressor so layered gunfire + explosions never clip
     const comp = this.ctx.createDynamicsCompressor();
@@ -228,7 +256,12 @@ class SoundEngine {
   // =========================================================
 
   _ready() {
-    return !this.muted && this.ctx && this.ctx.state === 'running';
+    if (this.muted || !this.ctx) return false;
+    if (this.ctx.state !== 'running') {
+      this.ctx.resume().catch(() => {});
+      return false;
+    }
+    return true;
   }
 
   _playSample(key, volume = 0.8, rate = 1.0, jitter = 0.0, delay = 0) {
