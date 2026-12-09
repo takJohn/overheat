@@ -1360,7 +1360,7 @@ class IroncladLeviathan {
       }
       if (this.dyingTimer <= 0) {
         this.dead = true;
-        world.clearEnemyBullets(true);
+        world.cancelEnemyBullets(100);
         world.spawnExplosion(this.x, this.y, 26, true);
         world.registerKill(this.x, this.y, 10000, 'LEVIATHAN DOWN!');
         world.clearTime = world.stageTime;
@@ -1689,6 +1689,19 @@ export class Stage1Director {
         return;
       }
       if (this.openingStep < 2) return;
+
+      // Beat 3 (~17.5s): Signature horizontal phalanx + Gunship right as Juggernaut hits 100% Overheat,
+      // giving every mech a clear, juicy corridor to line up and unleash their first big special!
+      if (this.openingStep === 2 && t >= 17.5) {
+        this.openingStep = 3;
+        for (let i = 0; i < 3; i++) {
+          world.enemies.push(new ScoutDrone(WIDTH + 18 + i * 24, 96, 'sine'));
+          world.enemies.push(new ScoutDrone(WIDTH + 30 + i * 24, 120, 'sine'));
+        }
+        world.enemies.push(new HeavyGunship(108));
+        this.waveTimer = 3.4;
+        return;
+      }
 
       this.waveTimer -= dt;
       if (this.waveTimer <= 0) {
