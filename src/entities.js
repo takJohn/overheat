@@ -1358,45 +1358,46 @@ export class GameWorld {
       }
     }
 
-    // 4. Diegetic on-mech threshold cues (80% RED ZONE & 100% OVERHEAT READY — right near the player's eyes!)
+    // 4. Diegetic on-mech threshold cues (80% RED ZONE & 100% OVERHEAT READY — compact so callouts never crowd!)
     if (!this.gameOver && !p.isDying && p.isOverheatReady() && !p.hasFiredOverheatOnce) {
       const pulse = 0.65 + 0.35 * Math.sin(nowSec * 14);
-      const label = `[SPACE/SHF] ${p.mech.specialName}!`;
-      const cx = clamp(Math.round(p.x), 74, WIDTH - 74);
-      const cy = Math.max(38, Math.round(p.y - 34));
+      const shortName =
+        p.mech.specialId === 'overdrive' ? 'OVERDRIVE' : p.mech.specialId === 'megaBeam' ? 'BEAM' : 'NOVA';
+      const label = `SPACE: ${shortName}`;
+      const cx = clamp(Math.round(p.x), 48, WIDTH - 48);
+      const cy = Math.max(32, Math.round(p.y - 35));
       ctx.save();
-      ctx.font = 'bold 7.5px monospace';
+      ctx.font = 'bold 6.5px monospace';
       ctx.textAlign = 'center';
-      const tw = ctx.measureText(label).width + 10;
+      const tw = ctx.measureText(label).width + 8;
       ctx.fillStyle = `rgba(10, 12, 22, ${0.88 * pulse + 0.1})`;
-      ctx.fillRect(Math.round(cx - tw / 2), cy - 9, Math.round(tw), 13);
+      ctx.fillRect(Math.round(cx - tw / 2), cy - 8, Math.round(tw), 11);
       ctx.strokeStyle = p.mech.accent;
       ctx.lineWidth = 1;
-      ctx.strokeRect(Math.round(cx - tw / 2) + 0.5, cy - 8.5, Math.round(tw) - 1, 12);
+      ctx.strokeRect(Math.round(cx - tw / 2) + 0.5, cy - 7.5, Math.round(tw) - 1, 10);
       // Small downward pointer toward the mech
       ctx.fillStyle = p.mech.accent;
-      ctx.fillRect(cx - 2, cy + 4, 4, 2);
-      ctx.fillRect(cx - 1, cy + 6, 2, 1);
+      ctx.fillRect(cx - 2, cy + 3, 4, 2);
       ctx.fillStyle = '#ffffff';
       ctx.fillText(label, cx, cy);
       ctx.restore();
     } else if (!this.gameOver && !p.isDying && p.redZoneCueTimer > 0 && p.isRedZone()) {
       const fade = Math.min(1, p.redZoneCueTimer * 2.5);
-      const label = 'RED ZONE 80%+  2X SCORE';
-      const cx = clamp(Math.round(p.x), 74, WIDTH - 74);
-      const cy = Math.max(38, Math.round(p.y - 34));
+      const label = 'RED ZONE 2X';
+      const cx = clamp(Math.round(p.x), 48, WIDTH - 48);
+      const cy = Math.max(32, Math.round(p.y - 35));
       ctx.save();
       ctx.globalAlpha = fade;
-      ctx.font = 'bold 7px monospace';
+      ctx.font = 'bold 6.5px monospace';
       ctx.textAlign = 'center';
-      const tw = ctx.measureText(label).width + 10;
+      const tw = ctx.measureText(label).width + 8;
       ctx.fillStyle = 'rgba(18, 12, 8, 0.88)';
-      ctx.fillRect(Math.round(cx - tw / 2), cy - 9, Math.round(tw), 13);
+      ctx.fillRect(Math.round(cx - tw / 2), cy - 8, Math.round(tw), 11);
       ctx.strokeStyle = '#ff9d2e';
       ctx.lineWidth = 1;
-      ctx.strokeRect(Math.round(cx - tw / 2) + 0.5, cy - 8.5, Math.round(tw) - 1, 12);
+      ctx.strokeRect(Math.round(cx - tw / 2) + 0.5, cy - 7.5, Math.round(tw) - 1, 10);
       ctx.fillStyle = '#ff9d2e';
-      ctx.fillRect(cx - 2, cy + 4, 4, 2);
+      ctx.fillRect(cx - 2, cy + 3, 4, 2);
       ctx.fillStyle = '#fff2a6';
       ctx.fillText(label, cx, cy);
       ctx.restore();
@@ -1646,7 +1647,8 @@ export class Player {
     this.world.triggerFlash(0.32, PALETTE.m2);
     this.world.spawnSparks(this.x, this.y, 16, PALETTE.m2, -45, -20);
     this.world.spawnSparks(this.x, this.y, 8, PALETTE.y3, -30, -35);
-    this.world.addFloatingText(this.x, this.y - 22, 'HULL DAMAGE!', PALETTE.m2, 1.15);
+    const hasTopCue = (this.isOverheatReady() && !this.hasFiredOverheatOnce) || this.redZoneCueTimer > 0;
+    this.world.addFloatingText(this.x, hasTopCue ? this.y + 24 : this.y - 22, 'HULL DAMAGE!', PALETTE.m2, 1.15);
 
     if (this.hp <= 0) {
       // Trigger dramatic 1.85s chain-explosion meltdown before Game Over screen!
