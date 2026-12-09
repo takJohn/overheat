@@ -257,6 +257,7 @@ export async function loadSprites() {
     fxThrusterOrangeImg,
     fxThrusterCyanImg,
     fxMuzzleFlashImg,
+    titleLogoImg,
   ] = await Promise.all([
     loadImage('/assets/bg_canyon.jpg'),
     loadImage('/assets/player_mech.jpg'),
@@ -300,6 +301,7 @@ export async function loadSprites() {
     loadImage('/assets/fx_thruster_orange.jpg'),
     loadImage('/assets/fx_thruster_cyan.jpg'),
     loadImage('/assets/fx_muzzle_flash.jpg'),
+    loadImage('/assets/logo_overheat.jpg'),
   ]);
 
   // Painted Metal Slug canyon backdrop at 2x HD (960x464) color-graded into
@@ -375,6 +377,7 @@ export async function loadSprites() {
   sprites.fxThrusterOrangeHiRes = processChromaSprite(fxThrusterOrangeImg, 124, 66, true, true);
   sprites.fxThrusterCyanHiRes = processChromaSprite(fxThrusterCyanImg, 124, 66, true, true);
   sprites.fxMuzzleFlash = processChromaSprite(fxMuzzleFlashImg, 52, 42, true, true);
+  sprites.titleLogo = processChromaSprite(titleLogoImg, 960, 260, true, true);
 
   // Helper to slice a high-detail sprite into an independent articulated sub-part
   const slicePart = (src, x0Frac, y0Frac, x1Frac, y1Frac) => {

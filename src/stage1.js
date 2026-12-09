@@ -825,15 +825,17 @@ class Kiln04MidBoss {
     this.x = WIDTH + 54;
     this.y = TRAIN_DECK_Y - 32;
     this.facing = -1; // -1 facing left, +1 facing right
-    this.hp = 540;
-    this.maxHp = 540;
-    this.tankHp = 135;
-    this.tankMaxHp = 135;
+    this.hp = 920;
+    this.maxHp = 920;
+    this.tankHp = 260;
+    this.tankMaxHp = 260;
     this.radius = 28;
 
     this.state = 'enter'; // enter, flame, telegraph, dash, recover
-    this.stateTimer = 1.2;
+    this.stateTimer = 1.1;
     this.fireTimer = 0;
+    this.mortarTimer = 0.8;
+    this.dashTrailCd = 0;
     this.age = 0;
     this.hitFlash = 0;
     this.tankFlash = 0;
@@ -916,30 +918,42 @@ class Kiln04MidBoss {
       this.x += (385 - this.x) * Math.min(1, dt * 4);
       if (this.stateTimer <= 0) {
         this.state = 'flame';
-        this.stateTimer = 2.6;
-        this.fireTimer = 0.25;
+        this.stateTimer = 2.8;
+        this.fireTimer = 0.2;
+        this.mortarTimer = 0.75;
       }
     } else if (this.state === 'flame') {
-      // Sweeping flame-jet arcs
+      // Twin sweeping flame-jet arcs + aimed 3-way anti-air cyan mortar bursts!
       this.facing = world.player.x < this.x ? -1 : 1;
       this.fireTimer -= dt;
       if (this.fireTimer <= 0) {
-        this.fireTimer = 0.16;
-        const sweep = Math.sin(this.age * 3.8) * 0.58 - 0.18;
+        this.fireTimer = 0.14;
+        const sweep = Math.sin(this.age * 4.2) * 0.62 - 0.16;
         const baseAng = this.facing === -1 ? Math.PI - sweep : sweep;
-        const spd = 112;
-        world.spawnEnemyBullet(
-          this.x + this.facing * 20,
-          this.y + 1,
-          Math.cos(baseAng) * spd,
-          Math.sin(baseAng) * spd,
-          'flame',
-          4.2
-        );
+        const spd = 124;
+        for (const off of [-0.13, 0.13]) {
+          world.spawnEnemyBullet(
+            this.x + this.facing * 20,
+            this.y + 1,
+            Math.cos(baseAng + off) * spd,
+            Math.sin(baseAng + off) * spd,
+            'flame',
+            4.2
+          );
+        }
+      }
+      this.mortarTimer -= dt;
+      if (this.mortarTimer <= 0) {
+        this.mortarTimer = 0.9;
+        const aim = Math.atan2(world.player.y - (this.y - 14), world.player.x - this.x);
+        for (let i = -1; i <= 1; i++) {
+          const a = aim + i * 0.22;
+          world.spawnEnemyBullet(this.x, this.y - 16, Math.cos(a) * 116, Math.sin(a) * 116, 'cyan', 3.6);
+        }
       }
       if (this.stateTimer <= 0) {
         this.state = 'telegraph';
-        this.stateTimer = 0.85;
+        this.stateTimer = 0.75;
         audio.playWarning();
       }
     } else if (this.state === 'telegraph') {
@@ -950,32 +964,55 @@ class Kiln04MidBoss {
       if (this.stateTimer <= 0) {
         this.state = 'dash';
         this.stateTimer = 0.82;
-        world.addShake(4, this.facing, 0);
+        this.dashTrailCd = 0.12;
+        world.addShake(5, this.facing, 0);
       }
     } else if (this.state === 'dash') {
-      // Fast horizontal loader charge across the train roof!
-      this.x += this.facing * 320 * dt;
+      // Fast horizontal loader charge across the train roof with rising flame embers!
+      this.x += this.facing * 350 * dt;
+      this.dashTrailCd -= dt;
+      if (this.dashTrailCd <= 0) {
+        this.dashTrailCd = 0.16;
+        world.spawnEnemyBullet(
+          this.x - this.facing * 14,
+          TRAIN_DECK_Y - 12,
+          -this.facing * 32,
+          -105,
+          'flame',
+          3.8
+        );
+      }
       if (Math.random() < 0.7) {
         world.spawnSmoke(this.x - this.facing * 18, TRAIN_DECK_Y - 4, -this.facing * 40, -18, 5);
       }
+      const fireSlamBurst = () => {
+        world.addShake(6, 0, 1);
+        for (let i = 0; i < 5; i++) {
+          const a = -Math.PI * 0.85 + (i / 4) * Math.PI * 0.7;
+          world.spawnEnemyBullet(this.x, this.y - 8, Math.cos(a) * 112, Math.sin(a) * 112, 'magenta', 3.6);
+        }
+      };
       if (this.x < 56) {
         this.x = 56;
+        fireSlamBurst();
         this.state = 'recover';
-        this.stateTimer = 1.6; // Big window to shoot the exposed rear fuel tank!
+        this.stateTimer = 1.25; // Punish window to hit the exposed rear fuel tank!
       } else if (this.x > WIDTH - 56) {
         this.x = WIDTH - 56;
+        fireSlamBurst();
         this.state = 'recover';
-        this.stateTimer = 1.5;
+        this.stateTimer = 1.25;
       } else if (this.stateTimer <= 0) {
         this.state = 'recover';
-        this.stateTimer = 1.5;
+        this.stateTimer = 1.25;
       }
     } else if (this.state === 'recover') {
       // Keeps facing away briefly so player can punish the rear fuel tank!
       if (this.stateTimer <= 0) {
         this.facing = world.player.x < this.x ? -1 : 1;
         this.state = 'flame';
-        this.stateTimer = 2.4;
+        this.stateTimer = 2.6;
+        this.mortarTimer = 0.7;
       }
     }
   }
@@ -1743,75 +1780,65 @@ export class Stage1Director {
       world.tunnelDarkness = 0;
       this.bridgeBlend = clamp(this.bridgeBlend + dt * 1.6, 0, 1);
 
-      // 1.8s pacing breather before IRONCLAD LEVIATHAN arrives!
-      if (t < 148.2) {
+      // 2.2s pacing breather before IRONCLAD LEVIATHAN arrives!
+      if (t < 147.8) {
         this.waveTimer -= dt;
         if (this.waveTimer <= 0) {
           this.bridgeWaveIdx++;
           const pat = this.bridgeWaveIdx % 5;
-          // Escalate wave tempo in the second half of the bridge run
-          const tempo = t >= 134 ? 0.85 : 1.0;
+          // Gentle tempo ramp in the second half of the bridge run
+          const tempo = t >= 135 ? 0.92 : 1.0;
 
           if (pat === 1) {
-            // 5-unit Striker Spearhead + Spiral Rail-Turret on deck + fast Mine cluster
-            this.waveTimer = 1.85 * tempo;
+            // 3-unit Striker V-formation + Spiral Rail-Turret on deck + 3 Mines
+            this.waveTimer = 2.35 * tempo;
             const yBase = 68 + Math.random() * 44;
             world.enemies.push(new Interceptor(WIDTH + 16, yBase));
-            world.enemies.push(new Interceptor(WIDTH + 44, clamp(yBase - 22, 32, 168)));
-            world.enemies.push(new Interceptor(WIDTH + 44, clamp(yBase + 22, 32, 168)));
-            world.enemies.push(new Interceptor(WIDTH + 72, clamp(yBase - 44, 28, 172)));
-            world.enemies.push(new Interceptor(WIDTH + 72, clamp(yBase + 44, 28, 172)));
+            world.enemies.push(new Interceptor(WIDTH + 48, clamp(yBase - 24, 34, 166)));
+            world.enemies.push(new Interceptor(WIDTH + 48, clamp(yBase + 24, 34, 166)));
             world.enemies.push(new RailTurret(WIDTH + 34, 'spiral'));
-            for (let i = 0; i < 4; i++) {
+            for (let i = 0; i < 3; i++) {
               world.enemies.push(
-                new TunnelMine(WIDTH + 60 + i * 20, clamp(46 + i * 34, 34, TRAIN_DECK_Y - 22), -155, (Math.random() - 0.5) * 18)
+                new TunnelMine(WIDTH + 72 + i * 24, clamp(58 + i * 42, 36, TRAIN_DECK_Y - 22), -145, 0)
               );
             }
           } else if (pat === 2) {
-            // Twin Heavy Hover-Mechs + Shielded Strider on deck + Swooper Drone wing
-            this.waveTimer = 2.15 * tempo;
-            world.enemies.push(new HeavyGunship(46 + Math.random() * 24));
-            world.enemies.push(new HeavyGunship(122 + Math.random() * 24));
+            // Heavy Hover-Mech + Shielded Strider on deck + Swooper Drone wing
+            this.waveTimer = 2.6 * tempo;
+            world.enemies.push(new HeavyGunship(56 + Math.random() * 44));
             world.enemies.push(new ShieldWalker(WIDTH + 24));
             for (let i = 0; i < 3; i++) {
-              world.enemies.push(new ScoutDrone(WIDTH + 30 + i * 26, 48 + i * 44, 'swooper'));
+              world.enemies.push(new ScoutDrone(WIDTH + 34 + i * 28, 52 + i * 42, 'swooper'));
             }
           } else if (pat === 3) {
-            // High-speed Mine Wall + Striker & Shooter Crossfire (juicy Overheat target!)
-            this.waveTimer = 1.75 * tempo;
-            const gapSlot = 1 + Math.floor(Math.random() * 4);
-            for (let i = 0; i < 6; i++) {
-              if (i === gapSlot) continue; // Readable weave corridor
+            // Staggered Mine Wall (wide weave gap) + Striker & Shooter Crossfire
+            this.waveTimer = 2.25 * tempo;
+            const gapSlot = 1 + Math.floor(Math.random() * 3);
+            for (let i = 0; i < 5; i++) {
+              if (i === gapSlot || i === gapSlot + 1) continue; // Wide readable weave corridor
               world.enemies.push(
-                new TunnelMine(WIDTH + 24 + (i % 2) * 18, 34 + i * 31, -168, (Math.random() - 0.5) * 20)
+                new TunnelMine(WIDTH + 24 + (i % 2) * 20, 38 + i * 36, -152, (Math.random() - 0.5) * 14)
               );
             }
-            world.enemies.push(new Interceptor(WIDTH + 32, 42));
-            world.enemies.push(new Interceptor(WIDTH + 54, 102));
-            world.enemies.push(new Interceptor(WIDTH + 32, 158));
-            world.enemies.push(new ScoutDrone(WIDTH + 78, 66, 'shooter'));
-            world.enemies.push(new ScoutDrone(WIDTH + 96, 134, 'shooter'));
+            world.enemies.push(new Interceptor(WIDTH + 32, 52));
+            world.enemies.push(new Interceptor(WIDTH + 56, 138));
+            world.enemies.push(new ScoutDrone(WIDTH + 86, 94, 'shooter'));
           } else if (pat === 4) {
-            // Armored Deck Convoy (Ring Turret + ShieldWalker) + Heavy Air Cover
-            this.waveTimer = 2.1 * tempo;
-            world.enemies.push(new RailTurret(WIDTH + 18, 'ring'));
-            world.enemies.push(new ShieldWalker(WIDTH + 58));
-            world.enemies.push(new HeavyGunship(62 + Math.random() * 44));
-            world.enemies.push(new Interceptor(WIDTH + 30, 38));
-            world.enemies.push(new Interceptor(WIDTH + 60, 118));
-            world.enemies.push(new Interceptor(WIDTH + 90, 74));
+            // Ring Rail-Turret on deck + Heavy Hover-Mech + Striker pair
+            this.waveTimer = 2.55 * tempo;
+            world.enemies.push(new RailTurret(WIDTH + 20, 'ring'));
+            world.enemies.push(new HeavyGunship(58 + Math.random() * 42));
+            world.enemies.push(new Interceptor(WIDTH + 36, 44));
+            world.enemies.push(new Interceptor(WIDTH + 68, 122));
           } else {
-            // Full Viaduct Blitz: Twin Hover-Mechs + Fan Turret + Striker Escort + Mines
-            this.waveTimer = 2.25 * tempo;
-            world.enemies.push(new HeavyGunship(48));
+            // Twin Hover-Mech Pincer + Striker pair + 3 Mines
+            this.waveTimer = 2.75 * tempo;
+            world.enemies.push(new HeavyGunship(50));
             world.enemies.push(new HeavyGunship(136));
-            world.enemies.push(new RailTurret(WIDTH + 36, 'fan'));
-            world.enemies.push(new Interceptor(WIDTH + 22, 92));
-            world.enemies.push(new Interceptor(WIDTH + 56, 56));
-            world.enemies.push(new Interceptor(WIDTH + 56, 132));
-            for (let i = 0; i < 4; i++) {
+            world.enemies.push(new Interceptor(WIDTH + 46, 92));
+            for (let i = 0; i < 3; i++) {
               world.enemies.push(
-                new TunnelMine(WIDTH + 70 + i * 22, 42 + i * 36, -158, (Math.random() - 0.5) * 24)
+                new TunnelMine(WIDTH + 76 + i * 24, 52 + i * 44, -142, 0)
               );
             }
           }

@@ -1,5 +1,32 @@
 import { MECH_ROSTER, clamp } from './entities.js';
 
+const HIGHSCORE_STORAGE_KEY = 'overheat_highscores_v1';
+
+function loadHighScores() {
+  try {
+    const raw = window.localStorage.getItem(HIGHSCORE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 3) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHighScore(entry) {
+  const list = loadHighScores();
+  const prevBest = list.length > 0 ? list[0].score : 0;
+  list.push(entry);
+  list.sort((a, b) => b.score - a.score);
+  const top3 = list.slice(0, 3);
+  try {
+    window.localStorage.setItem(HIGHSCORE_STORAGE_KEY, JSON.stringify(top3));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+  return entry.score > 0 && entry.score > prevBest;
+}
+
 function formatTime(sec) {
   const s = Math.max(0, Math.floor(sec));
   const m = Math.floor(s / 60);
@@ -34,8 +61,15 @@ export function calculateRank(world) {
 export class UiController {
   constructor() {
     this.elTitle = document.getElementById('screen-title');
+    this.elTitleLogoCanvas = document.getElementById('title-logo-canvas');
+    this.titleLogoCtx = this.elTitleLogoCanvas ? this.elTitleLogoCanvas.getContext('2d') : null;
+    this.titleLogoDrawn = false;
+    this.elHighScoresList = document.getElementById('title-highscores-list');
     this.elLoadout = document.getElementById('screen-loadout');
     this.elHud = document.getElementById('hud-overlay');
+    this.elPause = document.getElementById('screen-pause');
+    this.elPauseMeta = document.getElementById('pause-meta');
+    this.elPauseMusicBtn = document.getElementById('btn-pause-music');
     this.elResults = document.getElementById('screen-results');
 
     // Mech Select elements
@@ -75,9 +109,50 @@ export class UiController {
     this.elResultsStats = document.getElementById('results-stats');
     this.elResultsRankBox = document.getElementById('results-rank-box');
     this.elResultsRankLetter = document.getElementById('results-rank-letter');
+    this.elResultsNewRecord = document.getElementById('results-new-record');
 
     this.lastLoadoutSig = '';
     this.lastScreen = '';
+  }
+
+  renderTitleLogo(sprites) {
+    if (this.titleLogoDrawn || !this.titleLogoCtx || !sprites?.titleLogo) return;
+    this.titleLogoDrawn = true;
+    const ctx = this.titleLogoCtx;
+    ctx.clearRect(0, 0, 960, 260);
+    ctx.imageSmoothingEnabled = false;
+    const spr = sprites.titleLogo;
+    ctx.drawImage(spr, Math.round((960 - spr.width) / 2), Math.round((260 - spr.height) / 2));
+  }
+
+  renderHighScores() {
+    if (!this.elHighScoresList) return;
+    const scores = loadHighScores();
+    if (scores.length === 0) {
+      this.elHighScoresList.innerHTML =
+        '<span class="hs-empty">NO RECORDED SORTIES YET — DEPLOY TO SET THE BENCHMARK</span>';
+      return;
+    }
+    this.elHighScoresList.innerHTML = scores
+      .map(
+        (s, i) => `
+          <span class="hs-entry">
+            <span class="hs-rank">#${i + 1} ${s.rank}</span>
+            <span class="hs-mech">${s.mechCode}</span>
+            <span>${Number(s.score).toLocaleString('en-US')}</span>
+          </span>`
+      )
+      .join('');
+  }
+
+  updatePause(world, isMusicOn) {
+    if (this.elPauseMeta && world) {
+      const m = world.player.mech;
+      this.elPauseMeta.textContent = `${m.code} ${m.name} · ${formatTime(world.stageTime)} · ${world.score.toLocaleString('en-US')} PTS`;
+    }
+    if (this.elPauseMusicBtn) {
+      this.elPauseMusicBtn.textContent = `♪ MUSIC: ${isMusicOn ? 'ON' : 'OFF'} [M]`;
+    }
   }
 
   setScreen(state) {
@@ -85,7 +160,8 @@ export class UiController {
     this.lastScreen = state;
     this.elTitle.classList.toggle('hidden', state !== 'TITLE');
     this.elLoadout.classList.toggle('hidden', state !== 'LOADOUT');
-    this.elHud.classList.toggle('hidden', state !== 'PLAYING');
+    this.elHud.classList.toggle('hidden', state !== 'PLAYING' && state !== 'PAUSED');
+    if (this.elPause) this.elPause.classList.toggle('hidden', state !== 'PAUSED');
     this.elResults.classList.toggle('hidden', state !== 'RESULTS' && state !== 'GAMEOVER');
   }
 
@@ -329,15 +405,21 @@ export class UiController {
       .map(([k, v]) => `<div class="stat-row"><span>${k}</span><span>${v}</span></div>`)
       .join('');
 
-    if (isGameOver) {
-      this.elResultsRankBox.style.borderColor = '#ff2a85';
-      this.elResultsRankLetter.textContent = 'F';
-      this.elResultsRankLetter.style.color = '#ff2a85';
-    } else {
-      const rank = calculateRank(world);
-      this.elResultsRankBox.style.borderColor = rank.color;
-      this.elResultsRankLetter.textContent = rank.grade;
-      this.elResultsRankLetter.style.color = rank.color;
+    const rank = isGameOver ? { grade: 'F', color: '#ff2a85' } : calculateRank(world);
+    const isNewRecord = saveHighScore({
+      score: world.score,
+      rank: rank.grade,
+      mechCode: world.player?.mech?.code || 'MK-IV',
+      cleared: !isGameOver,
+      time: Math.round(world.clearTime || world.stageTime),
+    });
+    this.renderHighScores();
+
+    this.elResultsRankBox.style.borderColor = rank.color;
+    this.elResultsRankLetter.textContent = rank.grade;
+    this.elResultsRankLetter.style.color = rank.color;
+    if (this.elResultsNewRecord) {
+      this.elResultsNewRecord.classList.toggle('hidden', !isNewRecord);
     }
   }
 }

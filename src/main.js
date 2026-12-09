@@ -43,6 +43,9 @@ window.addEventListener('keydown', (e) => {
   audio.init();
   if (e.code === 'KeyM' && !keys.has(e.code)) {
     audio.toggleMusic();
+    if (gameState === 'PAUSED' && world) {
+      ui.updatePause(world, !audio.bgmMuted);
+    }
   }
   if (!keys.has(e.code)) {
     justPressed.add(e.code);
@@ -94,6 +97,7 @@ function enterLoadout() {
   loadoutState.timer = 18.0;
   ui.lastLoadoutSig = '';
   ui.setScreen('LOADOUT');
+  audio.setPaused(false);
   audio.setMusicMode('loadout');
   audio.playConfirm();
 }
@@ -104,11 +108,29 @@ function startRun() {
   world = new GameWorld(sprites, getSelectedMech());
   gameState = 'PLAYING';
   ui.setScreen('PLAYING');
+  audio.setPaused(false);
   audio.setMusicMode('stage');
   audio.playConfirm();
 }
 
-// Allow optional click on CTA buttons & mech cards as well as keyboard shortcuts
+function pauseRun() {
+  if (gameState !== 'PLAYING' || !world) return;
+  gameState = 'PAUSED';
+  audio.setPaused(true);
+  audio.playSelect();
+  ui.setScreen('PAUSED');
+  ui.updatePause(world, !audio.bgmMuted);
+}
+
+function resumeRun() {
+  if (gameState !== 'PAUSED') return;
+  gameState = 'PLAYING';
+  audio.setPaused(false);
+  audio.playConfirm();
+  ui.setScreen('PLAYING');
+}
+
+// Allow optional click on CTA buttons, mech cards & pause buttons as well as keyboard shortcuts
 document.getElementById('btn-start')?.addEventListener('click', () => {
   audio.init();
   if (gameState === 'TITLE') enterLoadout();
@@ -117,6 +139,27 @@ document.getElementById('btn-start')?.addEventListener('click', () => {
 document.getElementById('btn-deploy')?.addEventListener('click', () => {
   audio.init();
   if (gameState === 'LOADOUT') startRun();
+});
+
+document.getElementById('btn-pause-resume')?.addEventListener('click', () => {
+  audio.init();
+  resumeRun();
+});
+
+document.getElementById('btn-pause-restart')?.addEventListener('click', () => {
+  audio.init();
+  if (gameState === 'PAUSED') startRun();
+});
+
+document.getElementById('btn-pause-mech')?.addEventListener('click', () => {
+  audio.init();
+  if (gameState === 'PAUSED') enterLoadout();
+});
+
+document.getElementById('btn-pause-music')?.addEventListener('click', () => {
+  audio.init();
+  audio.toggleMusic();
+  if (world) ui.updatePause(world, !audio.bgmMuted);
 });
 
 document.getElementById('loadout-slots')?.addEventListener('click', (e) => {
@@ -176,6 +219,8 @@ function frame(now) {
     stage.scrollTrain = (stage.scrollTrain + 195 * dt) % carW;
     stage.renderBackground(ctx, { sprites, tunnelDarkness: 0 });
     ui.setScreen('TITLE');
+    ui.renderTitleLogo(sprites);
+    ui.renderHighScores();
     if (wasPressed('Enter', 'Space', 'KeyZ', 'KeyJ')) {
       enterLoadout();
     }
@@ -187,19 +232,23 @@ function frame(now) {
     updateLoadout(dt);
     ui.updateLoadout(loadoutState, sprites, uiTime);
   } else if (gameState === 'PLAYING') {
-    const input = {
-      left: isDown('ArrowLeft', 'KeyA'),
-      right: isDown('ArrowRight', 'KeyD'),
-      up: isDown('ArrowUp', 'KeyW'),
-      down: isDown('ArrowDown', 'KeyS'),
-      fire: isDown('KeyZ', 'KeyJ'),
-      shoulder: isDown('KeyX', 'KeyK'),
-      overheatPressed: wasPressed('ShiftLeft', 'ShiftRight', 'Space'),
-      vent: isDown('KeyC', 'KeyL'),
-    };
+    if (wasPressed('Escape', 'KeyP')) {
+      pauseRun();
+    } else {
+      const input = {
+        left: isDown('ArrowLeft', 'KeyA'),
+        right: isDown('ArrowRight', 'KeyD'),
+        up: isDown('ArrowUp', 'KeyW'),
+        down: isDown('ArrowDown', 'KeyS'),
+        fire: isDown('KeyZ', 'KeyJ'),
+        shoulder: isDown('KeyX', 'KeyK'),
+        overheatPressed: wasPressed('ShiftLeft', 'ShiftRight', 'Space'),
+        vent: isDown('KeyC', 'KeyL'),
+      };
 
-    stage.update(dt, world);
-    world.update(dt, input);
+      stage.update(dt, world);
+      world.update(dt, input);
+    }
 
     // Steve Swink damped harmonic directional shake + subtle spatial camera lead
     const osc = Math.sin(world.shakePhase);
@@ -242,6 +291,19 @@ function frame(now) {
       ui.setScreen('GAMEOVER');
       ui.showResults(world, true);
     }
+  } else if (gameState === 'PAUSED') {
+    // Freeze the live battlefield behind the Pause overlay
+    stage.renderBackground(ctx, world);
+    world.renderEntities(ctx);
+    stage.renderLightingOverlay(ctx, world);
+    world.renderTopBulletLayer(ctx);
+    if (wasPressed('Escape', 'KeyP', 'Enter')) {
+      resumeRun();
+    } else if (wasPressed('KeyR')) {
+      startRun();
+    } else if (wasPressed('KeyL')) {
+      enterLoadout();
+    }
   } else if (gameState === 'RESULTS' || gameState === 'GAMEOVER') {
     stage.renderBackground(ctx, world);
     world.renderEntities(ctx);
@@ -261,6 +323,8 @@ loadSprites()
   .then((loaded) => {
     sprites = loaded;
     ui.setScreen('TITLE');
+    ui.renderTitleLogo(sprites);
+    ui.renderHighScores();
     requestAnimationFrame(frame);
   })
   .catch((err) => {

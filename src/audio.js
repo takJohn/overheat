@@ -49,6 +49,7 @@ class SoundEngine {
 
     this.muted = false;
     this.bgmMuted = false;
+    this.bgmPaused = false;
     this.bgmVolume = 0.85;
 
     this.tracks = {};
@@ -74,7 +75,15 @@ class SoundEngine {
 
   _getTargetVolume(mode) {
     if (this.bgmMuted || this.muted) return 0;
-    return mode === 'boss' || mode === 'midboss' ? Math.min(1, this.bgmVolume + 0.08) : this.bgmVolume;
+    const base = mode === 'boss' || mode === 'midboss' ? Math.min(1, this.bgmVolume + 0.08) : this.bgmVolume;
+    return this.bgmPaused ? base * 0.32 : base;
+  }
+
+  setPaused(paused) {
+    this.bgmPaused = Boolean(paused);
+    if (this.activeMode && this.tracks[this.activeMode]) {
+      this.tracks[this.activeMode].volume = this._getTargetVolume(this.activeMode);
+    }
   }
 
   _unlockTracks() {
