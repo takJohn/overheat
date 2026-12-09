@@ -359,7 +359,7 @@ export async function loadSprites(onProgress = null) {
   sprites.crateRepair = processChromaSprite(crateRepairImg, 62, 62, true, false, true);
   sprites.cratePower = processChromaSprite(cratePowerImg, 62, 62, true, true);
   sprites.pickupRepair = processChromaSprite(pickupRepairImg, 48, 48, true, false, true);
-  sprites.pickupPower = processChromaSprite(pickupPowerImg, 48, 48, true, true);
+  sprites.pickupPower = processChromaSprite(pickupPowerImg, 48, 48, true, false, true);
 
   // Metal Slug-caliber IRONCLAD LEVIATHAN destructible boss parts, Tunnel Mine & Explosion VFX (2x HD)
   sprites.leviathanGatlingArm = processChromaSprite(bossGatlingImg, 96, 52, true, true);
@@ -380,7 +380,7 @@ export async function loadSprites(onProgress = null) {
   sprites.bulletMagenta = processChromaSprite(bulletMagentaImg, 22, 22, true, true);
   sprites.bulletFlame = processChromaSprite(bulletFlameImg, 26, 26, true, true);
   sprites.playerMissile = processChromaSprite(playerMissileImg, 44, 18, true, true);
-  sprites.playerPlasma = processChromaSprite(playerPlasmaImg, 60, 28, true, true);
+  sprites.playerPlasma = processChromaSprite(playerPlasmaImg, 60, 28, true, false, true);
   sprites.fxOverheatWave = processChromaSprite(fxOverheatWaveImg, 260, 260, true, true);
   sprites.fxThrusterOrange = processChromaSprite(fxThrusterOrangeImg, 64, 34, true, true);
   sprites.fxThrusterCyan = processChromaSprite(fxThrusterCyanImg, 64, 34, true, true);
