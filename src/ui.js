@@ -41,11 +41,7 @@ export class UiController {
     // Mech Select elements
     this.elLoadoutTimer = document.getElementById('loadout-timer');
     this.elLoadoutSlots = document.getElementById('loadout-slots');
-    this.elPreviewTitle = document.getElementById('preview-unit-title');
-    this.elPreviewSpecial = document.getElementById('preview-special-desc');
-    this.previewCanvas = document.getElementById('loadout-preview-canvas');
-    this.previewCtx = this.previewCanvas.getContext('2d');
-    this.previewCtx.imageSmoothingEnabled = false;
+    this.mechPreviewCanvases = [];
 
     // HUD elements
     this.elHeatBox = document.getElementById('hud-heat-box');
@@ -99,7 +95,6 @@ export class UiController {
     this.elLoadoutTimer.classList.toggle('urgent', rem < 3.0);
 
     const activeIdx = loadoutState.mechIndex || 0;
-    const mech = MECH_ROSTER[activeIdx] || MECH_ROSTER[0];
     const sig = `mech-${activeIdx}`;
 
     if (sig !== this.lastLoadoutSig) {
@@ -115,91 +110,99 @@ export class UiController {
       this.elLoadoutSlots.innerHTML = MECH_ROSTER.map((m, i) => {
         const selected = i === activeIdx;
         return `
-          <div class="glass-panel mech-card ${selected ? 'active' : ''}" data-mech-idx="${i}" style="${selected ? `border-left-color:${m.accent};border-color:${m.accent}cc` : ''}">
+          <div class="glass-panel mech-card ${selected ? 'active' : ''}" data-mech-idx="${i}" style="${selected ? `border-top-color:${m.accent};border-color:${m.accent}cc;box-shadow:0 0 22px ${m.accent}33` : ''}">
             <div class="mech-card-top">
               <span class="mech-name" style="color:${selected ? m.accent : '#eef3ff'}">${m.code} ${m.name}</span>
               <span class="mech-role">${m.role}</span>
             </div>
+            <canvas class="mech-preview-canvas" data-mech-canvas="${i}" width="280" height="260"></canvas>
             <div class="mech-stats-row">
               <div class="mech-stat"><span>ARMOR (${m.maxHp})</span><div class="stat-pips">${makeBars(m.stats.armor, '#00ff88')}</div></div>
               <div class="mech-stat"><span>SPEED</span><div class="stat-pips">${makeBars(m.stats.speed, '#00e5ff')}</div></div>
               <div class="mech-stat"><span>ATTACK</span><div class="stat-pips">${makeBars(m.stats.attack, '#ff6a1a')}</div></div>
             </div>
             <div class="mech-kit-line">
-              <span><strong>WPN:</strong> ${m.mainGunName} + ${m.shoulderName}</span>
+              <strong>${m.mainGunName}</strong> + ${m.shoulderName}
             </div>
             <div class="mech-special-line" style="color:${m.accent}">
-              ⚡ OVERHEAT: <strong>${m.specialName}</strong>
+              ⚡ ${m.specialName}
+              <span class="mech-special-sub">${m.specialDesc}</span>
             </div>
           </div>`;
       }).join('');
 
-      if (this.elPreviewTitle) {
-        this.elPreviewTitle.textContent = `${mech.code} // ${mech.name}`;
-        this.elPreviewTitle.style.color = mech.accent;
-      }
-      if (this.elPreviewSpecial) {
-        this.elPreviewSpecial.innerHTML = `<strong style="color:${mech.accent}">⚡ ${mech.specialName}</strong><br />${mech.specialDesc}`;
-      }
+      this.mechPreviewCanvases = Array.from(this.elLoadoutSlots.querySelectorAll('.mech-preview-canvas')).map((c) => {
+        const cctx = c.getContext('2d');
+        cctx.imageSmoothingEnabled = false;
+        return cctx;
+      });
     }
 
-    // Animated Retina (340x340) Mech Select Preview — exact 1:1 native pixel sprites!
-    const ctx = this.previewCtx;
-    ctx.clearRect(0, 0, 340, 340);
-    ctx.imageSmoothingEnabled = false;
-    const mechSpr = sprites?.mechs?.[mech.id]?.hiRes || sprites?.playerMechHiRes;
-    if (mechSpr) {
-      const bob = Math.round(Math.sin(time * (mech.id === 'razorwing' ? 7 : mech.id === 'juggernaut' ? 3.5 : 5)) * 6);
+    // Animate ALL 3 Mechs simultaneously at exact 1:1 native Retina pixels!
+    MECH_ROSTER.forEach((m, i) => {
+      const ctx = this.mechPreviewCanvases[i];
+      if (!ctx) return;
+      ctx.clearRect(0, 0, 280, 260);
+      ctx.imageSmoothingEnabled = false;
+
+      const mechSpr = sprites?.mechs?.[m.id]?.hiRes;
+      if (!mechSpr) return;
+
+      const selected = i === activeIdx;
+      const bobAmp = selected ? 5 : 2;
+      const bob = Math.round(Math.sin(time * (m.id === 'razorwing' ? 7 : m.id === 'juggernaut' ? 3.5 : 5) + i * 1.4) * bobAmp);
       const mw = mechSpr.width;
       const mh = mechSpr.height;
-      const cx = 174;
-      const cy = 186 + bob;
+      const cx = 148;
+      const cy = 136 + bob;
 
-      // 1. Unit-colored Aura Glow
-      const grad = ctx.createRadialGradient(cx, cy, 20, cx, cy, 148);
+      // 1. Unit-colored Aura Glow (brighter on selected unit)
+      const grad = ctx.createRadialGradient(cx, cy, 16, cx, cy, 124);
+      const alpha = selected ? 0.38 : 0.16;
       grad.addColorStop(
         0,
-        mech.id === 'razorwing'
-          ? 'rgba(0, 229, 255, 0.36)'
-          : mech.id === 'juggernaut'
-            ? 'rgba(255, 110, 25, 0.38)'
-            : 'rgba(247, 198, 37, 0.34)'
+        m.id === 'razorwing'
+          ? `rgba(0, 229, 255, ${alpha})`
+          : m.id === 'juggernaut'
+            ? `rgba(255, 110, 25, ${alpha})`
+            : `rgba(247, 198, 37, ${alpha})`
       );
       grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 340, 340);
+      ctx.fillRect(0, 0, 280, 260);
 
-      // 2. Animated Thruster Plume seated directly inside each mech's actual rear nozzle!
-      const flicker = 0.8 + 0.3 * Math.sin(time * 38);
-      const jetLen = (mech.id === 'razorwing' ? 76 : mech.id === 'juggernaut' ? 46 : 56) * flicker;
-      const jetX = cx - (mech.id === 'razorwing' ? 72 : mech.id === 'juggernaut' ? 96 : 78);
-      const jetY = cy - (mech.id === 'razorwing' ? 58 : mech.id === 'juggernaut' ? 34 : 20);
+      // 2. Animated Thruster Plume seated directly inside each mech's actual rear nozzle
+      const flicker = 0.8 + 0.3 * Math.sin(time * 38 + i);
+      const baseLen = m.id === 'razorwing' ? 62 : m.id === 'juggernaut' ? 38 : 48;
+      const jetLen = (selected ? baseLen : baseLen * 0.55) * flicker;
+      const jetX = cx - (m.id === 'razorwing' ? 72 : m.id === 'juggernaut' ? 94 : 76);
+      const jetY = cy - (m.id === 'razorwing' ? 58 : m.id === 'juggernaut' ? 34 : 20);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = mech.jetColor;
+      ctx.fillStyle = m.jetColor;
       ctx.beginPath();
-      ctx.moveTo(jetX + 10, jetY - 18);
+      ctx.moveTo(jetX + 10, jetY - 15);
       ctx.lineTo(jetX - jetLen, jetY);
-      ctx.lineTo(jetX + 10, jetY + 18);
+      ctx.lineTo(jetX + 10, jetY + 15);
       ctx.closePath();
       ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.moveTo(jetX + 8, jetY - 9);
+      ctx.moveTo(jetX + 8, jetY - 7);
       ctx.lineTo(jetX - jetLen * 0.55, jetY);
-      ctx.lineTo(jetX + 8, jetY + 9);
+      ctx.lineTo(jetX + 8, jetY + 7);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
 
-      // 3. Mounted Shoulder Missile Pod on Vanguard only (Razorwing & Juggernaut have integrated weapons!)
-      if (mech.id === 'vanguard' && sprites.shoulderMissilesHiRes) {
-        ctx.drawImage(sprites.shoulderMissilesHiRes, Math.round(cx - 68), Math.round(cy - 152));
+      // 3. Mounted Shoulder Missile Pod on Vanguard only
+      if (m.id === 'vanguard' && sprites.shoulderMissilesHiRes) {
+        ctx.drawImage(sprites.shoulderMissilesHiRes, Math.round(cx - 68), Math.round(cy - 150));
       }
 
       // 4. Main Mech Sprite (exact 1:1 native pixel draw)
       ctx.drawImage(mechSpr, Math.round(cx - mw / 2), Math.round(cy - mh / 2));
-    }
+    });
   }
 
   updateHud(world, stage) {

@@ -519,10 +519,10 @@
       transform: scale(1.03);
     }
 
-    /* ================= LOADOUT SELECT ================= */
+    /* ================= MECH HANGAR SELECT ================= */
     .loadout-header {
       width: 100%;
-      max-width: 780px;
+      max-width: 860px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -552,17 +552,133 @@
     }
 
     .loadout-layout {
-      display: grid;
-      grid-template-columns: 1.55fr 1fr;
-      gap: 16px;
+      display: block;
       width: 100%;
-      max-width: 780px;
+      max-width: 860px;
     }
 
     .loadout-slots {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+
+    .mech-card {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      align-items: center;
+      padding: 12px 12px 11px;
+      border-top: 3px solid rgba(100, 125, 165, 0.4);
+      cursor: pointer;
+      opacity: 0.78;
+      transition: border-color 0.12s ease, background 0.12s ease, transform 0.12s ease, opacity 0.12s ease;
+    }
+
+    .mech-card:hover {
+      opacity: 0.95;
+      background: rgba(22, 28, 44, 0.9);
+    }
+
+    .mech-card.active {
+      opacity: 1;
+      background: rgba(22, 28, 46, 0.96);
+      transform: translateY(-4px);
+    }
+
+    .mech-card-top {
+      width: 100%;
+      text-align: center;
+      margin-bottom: 4px;
+    }
+
+    .mech-name {
+      display: block;
+      font-size: 13.5px;
+      font-weight: 900;
+      letter-spacing: 0.1em;
+    }
+
+    .mech-role {
+      display: block;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .mech-preview-canvas {
+      width: 140px;
+      height: 130px;
+      image-rendering: pixelated;
+      margin: 2px 0 6px;
+    }
+
+    .mech-stats-row {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-bottom: 8px;
+    }
+
+    .mech-stat {
+      display: grid;
+      grid-template-columns: 62px 1fr;
+      align-items: center;
+      gap: 6px;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+
+    .stat-pips {
+      display: flex;
+      gap: 3px;
+    }
+
+    .stat-pip {
+      flex: 1;
+      height: 5px;
+      border-radius: 1px;
+      background: #181f2e;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .mech-kit-line {
+      width: 100%;
+      font-size: 9.5px;
+      color: #c8d4ec;
+      text-align: center;
+      margin-bottom: 5px;
+      letter-spacing: 0.03em;
+      padding-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .mech-special-line {
+      width: 100%;
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-align: center;
+      line-height: 1.35;
+    }
+
+    .mech-special-sub {
+      display: block;
+      font-size: 8.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .hangar-hint {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      letter-spacing: 0.1em;
+      font-weight: 700;
     }
 
     .slot-card {
@@ -618,95 +734,6 @@
       font-size: 10.5px;
       color: var(--cyan);
       font-weight: 700;
-    }
-
-    .mech-card {
-      padding: 9px 13px;
-      border-left: 4px solid rgba(100, 125, 165, 0.4);
-      cursor: pointer;
-      transition: border-color 0.12s ease, background 0.12s ease, transform 0.1s ease;
-    }
-
-    .mech-card:hover {
-      background: rgba(22, 28, 44, 0.9);
-    }
-
-    .mech-card.active {
-      background: rgba(24, 30, 48, 0.95);
-      box-shadow: 0 0 18px rgba(0, 229, 255, 0.16);
-      transform: translateX(3px);
-    }
-
-    .mech-card-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin-bottom: 6px;
-    }
-
-    .mech-name {
-      font-size: 13px;
-      font-weight: 900;
-      letter-spacing: 0.1em;
-    }
-
-    .mech-role {
-      font-size: 9.5px;
-      font-weight: 800;
-      letter-spacing: 0.1em;
-      color: var(--text-muted);
-    }
-
-    .mech-stats-row {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 10px;
-      margin-bottom: 6px;
-    }
-
-    .mech-stat {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      font-size: 9px;
-      font-weight: 800;
-      letter-spacing: 0.08em;
-      color: var(--text-muted);
-    }
-
-    .stat-pips {
-      display: flex;
-      gap: 3px;
-    }
-
-    .stat-pip {
-      flex: 1;
-      height: 5px;
-      border-radius: 1px;
-      background: #181f2e;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    .mech-kit-line {
-      font-size: 10px;
-      color: #c8d4ec;
-      margin-bottom: 3px;
-      letter-spacing: 0.04em;
-    }
-
-    .mech-special-line {
-      font-size: 10px;
-      font-weight: 800;
-      letter-spacing: 0.06em;
-    }
-
-    .preview-special {
-      font-size: 10px;
-      color: #d6e2fa;
-      text-align: center;
-      line-height: 1.45;
-      margin-bottom: 6px;
-      min-height: 30px;
     }
 
     .preview-card {
@@ -875,18 +902,9 @@
 
           <div class="loadout-layout">
             <div id="loadout-slots" class="loadout-slots"></div>
-
-            <div class="glass-panel preview-card">
-              <h4 id="preview-unit-title">MK-IV // VANGUARD</h4>
-              <canvas id="loadout-preview-canvas" width="340" height="340"></canvas>
-              <div id="preview-special-desc" class="preview-special"></div>
-              <div class="preview-hint">
-                UP / DOWN / CLICK : SELECT MECH<br />
-                ENTER / Z / SPACE : DROP NOW
-              </div>
-            </div>
           </div>
 
+          <div class="hangar-hint">LEFT / RIGHT OR CLICK : CHOOSE MECH &nbsp;·&nbsp; ENTER / Z / SPACE : DROP NOW</div>
           <button id="btn-deploy" class="cta-btn">▶ DROP TO SCRAPYARD EXPRESS [ENTER / Z]</button>
         </div>
         <div class="hazard-strip"></div>

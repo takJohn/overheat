@@ -350,6 +350,9 @@ export class GameWorld {
       vx: vx + (Math.random() - 0.5) * 16,
       vy: vy + (Math.random() - 0.5) * 12,
       size,
+      isSmoke: true,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 2.4,
       color: Math.random() < 0.4 ? PALETTE.g1 : PALETTE.g2,
       life: 0.45 + Math.random() * 0.3,
       maxLife: 0.75,
@@ -937,6 +940,15 @@ export class GameWorld {
         ctx.rotate(pt.rot);
         ctx.drawImage(pt.sprite, -dw / 2, -dh / 2, dw, dh);
         ctx.restore();
+      } else if (pt.isSmoke && this.sprites.explosionSmoke) {
+        const alpha = clamp(pt.life / pt.maxLife, 0, 1);
+        const s = Math.round(pt.size * (2.1 + 1.5 * (1 - alpha)));
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.68;
+        ctx.translate(Math.round(pt.x), Math.round(pt.y));
+        ctx.rotate(pt.rot || 0);
+        ctx.drawImage(this.sprites.explosionSmoke, Math.round(-s / 2), Math.round(-s / 2), s, s);
+        ctx.restore();
       } else {
         const alpha = clamp(pt.life / pt.maxLife, 0, 1);
         ctx.save();
@@ -995,16 +1007,26 @@ export class GameWorld {
       ctx.restore();
     }
 
-    // 8. Additive pixel sparks & embers (crisp squares, no smooth circles!)
+    // 8. Additive pixel sparks, hand-drawn steam wisps & plasma embers
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const pt of this.particles) {
       if (!pt.additive) continue;
       const alpha = clamp(pt.life / pt.maxLife, 0, 1);
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = pt.color;
-      const s = Math.max(1, Math.round(pt.size * alpha + 1));
-      ctx.fillRect(Math.round(pt.x - s / 2), Math.round(pt.y - s / 2), s, s);
+      if (pt.sprite) {
+        const s = Math.max(4, Math.round(pt.size * (0.75 + 0.55 * (1 - alpha))));
+        ctx.save();
+        ctx.globalAlpha = alpha * (pt.alphaScale || 0.7);
+        ctx.translate(Math.round(pt.x), Math.round(pt.y));
+        ctx.rotate(pt.rot || 0);
+        ctx.drawImage(pt.sprite, Math.round(-s / 2), Math.round(-s / 2), s, s);
+        ctx.restore();
+      } else {
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = pt.color;
+        const s = Math.max(1, Math.round(pt.size * alpha + 1));
+        ctx.fillRect(Math.round(pt.x - s / 2), Math.round(pt.y - s / 2), s, s);
+      }
     }
     ctx.restore();
 
@@ -1370,23 +1392,11 @@ export class Player {
     this.world.damageVignette = 1.0;
 
     audio.playPlayerHit();
-    this.world.triggerHitstop(4);
-    this.world.addShake(12, -1, 0);
-    this.world.triggerFlash(0.55, PALETTE.m2);
-    this.world.spawnSparks(this.x, this.y, 26, PALETTE.m2, -45, -20);
-    this.world.spawnSparks(this.x, this.y, 12, PALETTE.y3, -30, -35);
-    this.world.spawnSmoke(this.x, this.y, -40, -25, 6);
-    this.world.shockwaves.push({
-      x: this.x,
-      y: this.y,
-      r: 4,
-      maxR: 46,
-      speed: 220,
-      color: PALETTE.m2,
-      life: 0.24,
-      maxLife: 0.24,
-      isThermal: false,
-    });
+    this.world.triggerHitstop(3);
+    this.world.addShake(10, -1, 0);
+    this.world.triggerFlash(0.32, PALETTE.m2);
+    this.world.spawnSparks(this.x, this.y, 16, PALETTE.m2, -45, -20);
+    this.world.spawnSparks(this.x, this.y, 8, PALETTE.y3, -30, -35);
     this.world.addFloatingText(this.x, this.y - 22, 'HULL DAMAGE!', PALETTE.m2, 1.15);
 
     if (this.hp <= 0) {
@@ -1434,24 +1444,13 @@ export class Player {
           this.world.triggerFlash(0.28, '#ffd480');
           audio.playThermalVent();
 
-          // Multi-layered fireball + expanding shockwave ring
-          this.world.spawnExplosion(this.x, this.y, 44, true);
-          this.world.spawnExplosion(this.x - 14, this.y - 8, 22, true);
-          this.world.spawnExplosion(this.x + 14, this.y + 6, 22, true);
-          this.world.shockwaves.push({
-            x: this.x,
-            y: this.y,
-            r: 6,
-            maxR: 135,
-            speed: 320,
-            color: PALETTE.f2,
-            life: 0.45,
-            maxLife: 0.45,
-            isThermal: false,
-          });
+          // Multi-layered fireball detonation (no reused Overheat shockwave ring!)
+          this.world.spawnExplosion(this.x, this.y, 34, true);
+          this.world.spawnExplosion(this.x - 14, this.y - 8, 18, false);
+          this.world.spawnExplosion(this.x + 14, this.y + 6, 18, false);
 
-          // Blow the mech's articulated armor parts apart as spinning sparking debris!
-          const parts = this.world.sprites.playerParts;
+          // Blow the active mech's articulated armor parts apart as spinning sparking debris!
+          const parts = this.world.sprites.mechs?.[this.mechId]?.parts || this.world.sprites.playerParts;
           if (parts) {
             this.world.spawnDebrisSprite(parts.torso, this.x, this.y - 6, -35, -145, 0.5);
             this.world.spawnDebrisSprite(parts.gunArm, this.x + 10, this.y, 85, -125, 0.5);
@@ -1658,17 +1657,21 @@ export class Player {
         this.ventSoundTimer = 0.09;
         audio.playVentTick();
         this.world.particles.push({
-          x: this.x - 6,
-          y: this.y - 2,
-          vx: -65 - Math.random() * 35,
-          vy: (Math.random() - 0.5) * 40,
-          size: 3.5,
+          x: this.x - 8,
+          y: this.y - 3 + (Math.random() - 0.5) * 6,
+          vx: -62 - Math.random() * 32,
+          vy: -14 + (Math.random() - 0.5) * 28,
+          size: 13 + Math.random() * 5,
+          sprite: this.world.sprites.explosionSmoke,
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 3.5,
+          alphaScale: 0.55,
           color: PALETTE.c3,
-          life: 0.22,
-          maxLife: 0.22,
+          life: 0.34,
+          maxLife: 0.34,
           additive: true,
           drag: 0.94,
-          gravity: -15,
+          gravity: -18,
         });
       }
     } else if (this.heat < 100) {
@@ -1888,20 +1891,30 @@ export class Player {
       ctx.fillRect(px - sW, TRAIN_DECK_Y - 1, sW * 2, 3);
     }
 
-    // 1. Diegetic Pixel-Art Heat Embers (replaces smooth radial-gradient circle aura!)
-    if (this.heat > 55 && this.lockoutTimer <= 0 && Math.random() < (this.isRedZone() ? 0.55 : 0.22)) {
+    // 1. Diegetic Hand-Drawn Reactor Steam & Plasma Wisps (no floating square blocks!)
+    if (this.heat > 58 && this.lockoutTimer <= 0 && Math.random() < (this.isOverheatReady() ? 0.26 : this.isRedZone() ? 0.18 : 0.1)) {
+      const ready = this.isOverheatReady();
+      const useWisp = ready && Math.random() < 0.45;
+      const wispSpr =
+        this.mechId === 'razorwing'
+          ? sprites.bulletCyan || sprites.explosionSmoke
+          : sprites.bulletFlame || sprites.explosionSmoke;
       this.world.particles.push({
-        x: this.x + (Math.random() - 0.5) * 24,
-        y: this.y + (Math.random() - 0.5) * 20,
-        vx: -28 + (Math.random() - 0.5) * 20,
-        vy: -28 - Math.random() * 28,
-        size: this.isOverheatReady() ? 2.2 : 1.5,
-        color: this.isOverheatReady() ? '#ffffff' : this.isRedZone() ? PALETTE.y3 : PALETTE.f1,
-        life: 0.22 + Math.random() * 0.16,
-        maxLife: 0.38,
+        x: this.x - 6 + (Math.random() - 0.5) * 16,
+        y: this.y - 6 + (Math.random() - 0.5) * 12,
+        vx: -34 + (Math.random() - 0.5) * 14,
+        vy: -22 - Math.random() * 20,
+        size: useWisp ? 8 + Math.random() * 4 : 11 + Math.random() * 5,
+        sprite: useWisp ? wispSpr : sprites.explosionSmoke,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 3.0,
+        alphaScale: useWisp ? 0.65 : ready ? 0.42 : 0.3,
+        color: PALETTE.f2,
+        life: 0.32 + Math.random() * 0.18,
+        maxLife: 0.5,
         additive: true,
-        drag: 0.96,
-        gravity: -20,
+        drag: 0.95,
+        gravity: -16,
       });
     }
 
