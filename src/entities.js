@@ -57,20 +57,20 @@ export const MECH_ROSTER = [
     code: 'HV-88',
     name: 'JUGGERNAUT',
     role: 'SIEGE TITAN // HEAVY ARMOR',
-    maxHp: 8,
-    speed: 124,
-    accel: 20,
+    maxHp: 7,
+    speed: 122,
+    accel: 19,
     mainGun: 'scattergun',
     mainGunName: 'HEAVY FLAK CANNON',
     shoulder: 'railgun',
     shoulderName: 'SIEGE RAIL-CANNON',
-    attackMult: 1.48,
-    rateMult: 0.92,
-    shoulderMaxCd: 2.55,
-    lockoutDuration: 1.15,
+    attackMult: 1.28,
+    rateMult: 0.85,
+    shoulderMaxCd: 3.0,
+    lockoutDuration: 1.25,
     specialId: 'megaBeam',
     specialName: 'SOLAR OBLITERATOR',
-    specialDesc: '1.6s SCREEN-WIDE MOLTEN MEGA-BEAM VAPORIZES BULLETS & BOSSES',
+    specialDesc: '1.3s SCREEN-WIDE MOLTEN MEGA-BEAM VAPORIZES BULLETS & BOSSES',
     accent: '#ff6a1a',
     jetColor: '#ff9429',
     stats: { armor: 5, speed: 2, attack: 5 },
@@ -1239,8 +1239,8 @@ export class Player {
     this.overdriveTimer = 0; // Razorwing: 4.5s Hyper Overdrive
     this.overdriveDuration = 4.5;
     this.afterimageCd = 0;
-    this.megaBeamTimer = 0; // Juggernaut: 1.6s Solar Obliterator Mega-Beam
-    this.megaBeamDuration = 1.6;
+    this.megaBeamTimer = 0; // Juggernaut: 1.3s Solar Obliterator Mega-Beam
+    this.megaBeamDuration = 1.3;
     this.megaBeamTickCd = 0;
 
     // Weapon cooldowns & animation
@@ -1419,7 +1419,7 @@ export class Player {
     this.world.chainTimer = 0;
     this.invulnTimer = 0.9;
     if (this.mechId === 'juggernaut' && this.hp > 0) {
-      this.addHeat(16);
+      this.addHeat(10);
     }
 
     // Visceral physical knockback + squash jolt + pure white sprite flash + crimson vignette
@@ -1671,7 +1671,7 @@ export class Player {
       this.megaBeamTickCd -= dt;
       if (this.megaBeamTickCd <= 0) {
         this.megaBeamTickCd = 0.08;
-        const tickDmg = 18 * (1 + (this.weaponLevel - 1) * 0.14);
+        const tickDmg = 14 * (1 + (this.weaponLevel - 1) * 0.14);
         for (const e of this.world.enemies) {
           if (e.dead) continue;
           for (let sx = beamX; sx <= WIDTH; sx += 16) {
@@ -1771,7 +1771,7 @@ export class Player {
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
           damage: 9.5 * dmgMult,
-          heatOnHit: lv === 1 ? 3.4 : lv === 2 ? 2.8 : 2.3,
+          heatOnHit: lv === 1 ? 2.8 : lv === 2 ? 2.3 : 1.9,
           radius: 3.5,
           kind: 'scatter',
           color: PALETTE.f2,
@@ -2198,42 +2198,34 @@ export class Player {
 
     ctx.restore();
 
-    // 4. HV-88 JUGGERNAUT Special Overheat: SOLAR OBLITERATOR MEGA-BEAM!
+    // 4. HV-88 JUGGERNAUT Special Overheat: Hand-Drawn 2x HD SOLAR OBLITERATOR MEGA-BEAM!
     if (this.megaBeamTimer > 0) {
       const ratio = clamp(this.megaBeamTimer / this.megaBeamDuration, 0, 1);
-      const pulse = Math.sin(nowT * 65) * 3;
-      const beamX = px + 22;
+      const scaleY = Math.min(1, ratio * 4.0) * (0.94 + 0.08 * Math.sin(nowT * 55));
+      const beamX = px + 20;
       const beamY = py - 2;
-      const beamW = WIDTH - beamX + 20;
-      const outerH = Math.max(8, Math.round((34 + pulse) * Math.min(1, ratio * 3.5)));
-      const midH = Math.max(4, Math.round(outerH * 0.62));
-      const coreH = Math.max(2, Math.round(outerH * 0.3));
+      const beamSpr = sprites.fxSolarBeam;
 
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      // Outer crimson-orange molten plasma sheath
-      ctx.fillStyle = 'rgba(255, 85, 10, 0.78)';
-      ctx.fillRect(beamX, Math.round(beamY - outerH / 2), beamW, outerH);
-      // Mid bright gold-amber plasma body
-      ctx.fillStyle = PALETTE.y3;
-      ctx.fillRect(beamX, Math.round(beamY - midH / 2), beamW, midH);
-      // Blinding white-hot core
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(beamX, Math.round(beamY - coreH / 2), beamW, coreH);
-      // Animated pixel-art plasma pulse nodes streaking along the beam!
-      const scroll = (nowT * 420) % 28;
-      for (let bx = beamX + scroll; bx < WIDTH; bx += 28) {
-        const nh = Math.round(outerH * (0.85 + 0.25 * Math.sin(bx * 0.12)));
-        ctx.fillStyle = PALETTE.f2;
-        ctx.fillRect(Math.round(bx), Math.round(beamY - nh / 2), 6, nh);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(Math.round(bx + 1), Math.round(beamY - midH * 0.65), 4, Math.round(midH * 1.3));
+      if (beamSpr) {
+        const bw = beamSpr.width * 0.5;
+        const bh = Math.max(10, Math.round(beamSpr.height * 0.5 * scaleY));
+        const flipY = Math.floor(nowT * 26) % 2 === 0 ? 1 : -1;
+        ctx.save();
+        ctx.translate(beamX, beamY);
+        ctx.scale(1, flipY);
+        ctx.drawImage(beamSpr, 0, Math.round(-bh / 2), bw, bh);
+        // Second crisp hot-core pass for intense white-gold radiance
+        ctx.globalAlpha = 0.45 + 0.2 * Math.sin(nowT * 42);
+        ctx.drawImage(beamSpr, 0, Math.round(-bh * 0.36), bw, Math.round(bh * 0.72));
+        ctx.restore();
       }
       // Hand-drawn explosion sprite muzzle flare at reactor cannon origin!
       const flareSpr = sprites.explosionNova || sprites.explosionFireball;
       if (flareSpr) {
-        const fSz = Math.round(outerH * 1.65);
-        ctx.drawImage(flareSpr, Math.round(beamX - fSz * 0.45), Math.round(beamY - fSz * 0.5), fSz, fSz);
+        const fSz = Math.round(56 * scaleY);
+        ctx.drawImage(flareSpr, Math.round(beamX - fSz * 0.42), Math.round(beamY - fSz * 0.5), fSz, fSz);
       }
       ctx.restore();
     }

@@ -40,7 +40,7 @@ Choose your unit in the 3-column Hangar Select screen before every drop:
 | :--- | :--- | :---: | :---: | :--- | :--- |
 | **MK-IV VANGUARD** | Assault · Balanced | 5 | Balanced | Vulcan Gatling + Lock-On Missiles | **Thermal Nova** — Massive radial shockwave that erases nearby enemy bullets for bonus score and blasts all surrounding foes. |
 | **VX-09 RAZORWING** | Interceptor · High-Speed DPS | 3 | Fast | Twin Pulse Plasma + Blitz Rail-Lance | **Hyper Overdrive** — Bullet-clearing cyan pulse + 4.5s zero-lockout overdrive with triple-stream plasma, boosted fire rate/damage, and afterimages. |
-| **HV-88 JUGGERNAUT** | Siege Titan · Heavy Armor | 8 | Slow | Heavy Flak Cannon + Siege Rail-Cannon | **Solar Obliterator** — 1.6s screen-wide molten plasma mega-beam that vaporizes bullets in its path and melts bosses continuously. |
+| **HV-88 JUGGERNAUT** | Siege Titan · Heavy Armor | 7 | Slow | Heavy Flak Cannon + Siege Rail-Cannon | **Solar Obliterator** — 1.3s screen-wide molten plasma mega-beam that vaporizes bullets in its path and melts bosses continuously. |
 
 ---
 
