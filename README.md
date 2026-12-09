@@ -68,3 +68,10 @@ Open `http://localhost:5173/` in your browser. To build for production:
 ```bash
 npm run build
 ```
+
+---
+
+## Credits & Inspiration
+
+- Inspired by [**Cyber Steel**](https://t.co/jI24XSHDev) (`cyber-steel.ai.studio`), created by [@LyalinDotCom](https://github.com/LyalinDotCom).
+
