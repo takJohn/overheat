@@ -132,6 +132,7 @@ export class GameWorld {
     this.partBreaks = 0;
     this.stageTime = 0;
     this.clearTime = 0;
+    this.victoryDelay = 0;
     this.stageClear = false;
     this.gameOver = false;
 
@@ -428,8 +429,16 @@ export class GameWorld {
       return;
     }
 
-    if (!this.stageClear && !this.gameOver) {
+    if (!this.stageClear && !this.gameOver && this.victoryDelay <= 0) {
       this.stageTime += dt;
+    }
+
+    if (this.victoryDelay > 0) {
+      this.victoryDelay -= dt;
+      if (this.victoryDelay <= 0) {
+        this.victoryDelay = 0;
+        this.stageClear = true;
+      }
     }
 
     if (this.bannerTimer > 0) this.bannerTimer -= dt;
@@ -894,15 +903,26 @@ export class GameWorld {
       ctx.restore();
     }
 
-    // 4b. Bouncing Dark Steel Shrapnel Chunks
+    // 4b. Bouncing Dark Steel Shrapnel Shards (jagged triangular metal splinters, never blocky squares!)
     for (const sh of this.shrapnel) {
+      const s = sh.size;
       ctx.save();
       ctx.translate(Math.round(sh.x), Math.round(sh.y));
       ctx.rotate(sh.rot);
       ctx.fillStyle = PALETTE.g0;
-      ctx.fillRect(-sh.size / 2, -sh.size / 2, sh.size, sh.size);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.65, -s * 0.35);
+      ctx.lineTo(s * 0.7, 0);
+      ctx.lineTo(-s * 0.25, s * 0.5);
+      ctx.closePath();
+      ctx.fill();
       ctx.fillStyle = PALETTE.g3;
-      ctx.fillRect(-sh.size / 2 + 0.5, -sh.size / 2 + 0.5, Math.max(1, sh.size - 1.5), Math.max(1, sh.size * 0.5));
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.35, -s * 0.2);
+      ctx.lineTo(s * 0.45, 0);
+      ctx.lineTo(-s * 0.1, s * 0.22);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
     }
 

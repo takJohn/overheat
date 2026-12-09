@@ -1360,10 +1360,13 @@ class IroncladLeviathan {
       }
       if (this.dyingTimer <= 0) {
         this.dead = true;
+        world.clearEnemyBullets(true);
         world.spawnExplosion(this.x, this.y, 26, true);
         world.registerKill(this.x, this.y, 10000, 'LEVIATHAN DOWN!');
-        world.stageClear = true;
         world.clearTime = world.stageTime;
+        // Let the final boss detonation, blast pillar, and smoke clouds finish cleanly before showing final score!
+        world.victoryDelay = 1.65;
+        world.player.invulnTimer = Math.max(world.player.invulnTimer, 2.0);
       }
       return;
     }
