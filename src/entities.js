@@ -903,17 +903,58 @@ export class GameWorld {
       ctx.restore();
     }
 
-    // 5. Railgun Beams
+    // 5. Railgun Beams (with optical muzzle bloom + tapered origin so the laser bleeds cleanly out of the barrel!)
     for (const rb of this.railBeams) {
       const t = rb.life / rb.maxLife;
+      const rx = Math.round(rb.x);
+      const ry = Math.round(rb.y);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = PALETTE.y2;
-      ctx.globalAlpha = t * 0.7;
-      ctx.fillRect(Math.round(rb.x), Math.round(rb.y - 6 * t), WIDTH - rb.x, Math.max(1, Math.round(12 * t)));
-      ctx.fillStyle = '#ffffff';
-      ctx.globalAlpha = t;
-      ctx.fillRect(Math.round(rb.x), Math.round(rb.y - 2 * t), WIDTH - rb.x, Math.max(1, Math.round(4 * t)));
+
+      // Soft additive muzzle light bleed back over the gun barrel
+      const bloomR = 14 + 14 * t;
+      const bloom = ctx.createRadialGradient(rx, ry, 1, rx, ry, bloomR);
+      bloom.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * t).toFixed(3)})`);
+      bloom.addColorStop(0.35, `rgba(0, 235, 255, ${(0.65 * t).toFixed(3)})`);
+      bloom.addColorStop(0.7, `rgba(255, 210, 70, ${(0.28 * t).toFixed(3)})`);
+      bloom.addColorStop(1, 'rgba(0, 229, 255, 0)');
+      ctx.fillStyle = bloom;
+      ctx.beginPath();
+      ctx.arc(rx, ry, bloomR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tapered outer plasma envelope starting smoothly from barrel tip (rx - 4)
+      const halfOuter = Math.max(1, 6.5 * t);
+      const outerGrad = ctx.createLinearGradient(rx - 4, ry, rx + 26, ry);
+      outerGrad.addColorStop(0, 'rgba(0, 229, 255, 0)');
+      outerGrad.addColorStop(0.35, `rgba(247, 198, 37, ${(0.72 * t).toFixed(3)})`);
+      outerGrad.addColorStop(1, `rgba(247, 198, 37, ${(0.72 * t).toFixed(3)})`);
+      ctx.fillStyle = outerGrad;
+      ctx.beginPath();
+      ctx.moveTo(rx - 4, ry);
+      ctx.lineTo(rx + 12, ry - halfOuter);
+      ctx.lineTo(WIDTH, ry - halfOuter);
+      ctx.lineTo(WIDTH, ry + halfOuter);
+      ctx.lineTo(rx + 12, ry + halfOuter);
+      ctx.closePath();
+      ctx.fill();
+
+      // Razor-hot white core with soft fade-in at the muzzle
+      const halfCore = Math.max(0.8, 2.2 * t);
+      const coreGrad = ctx.createLinearGradient(rx - 2, ry, rx + 18, ry);
+      coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      coreGrad.addColorStop(0.3, `rgba(255, 255, 255, ${t.toFixed(3)})`);
+      coreGrad.addColorStop(1, `rgba(255, 255, 255, ${t.toFixed(3)})`);
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.moveTo(rx - 2, ry);
+      ctx.lineTo(rx + 8, ry - halfCore);
+      ctx.lineTo(WIDTH, ry - halfCore);
+      ctx.lineTo(WIDTH, ry + halfCore);
+      ctx.lineTo(rx + 8, ry + halfCore);
+      ctx.closePath();
+      ctx.fill();
+
       ctx.restore();
     }
 
@@ -928,14 +969,23 @@ export class GameWorld {
         ctx.translate(Math.round(b.x), Math.round(b.y));
         ctx.rotate(ang);
         ctx.globalCompositeOperation = 'lighter';
+        // Smooth launch scale-in on the first 40ms so plasma lances emerge cleanly from the muzzle!
+        const emerge = clamp(b.age / 0.04, 0.35, 1);
         if (pspr) {
-          const pw = pspr.width * 0.5;
-          const ph = pspr.height * 0.5;
+          const pw = pspr.width * 0.5 * emerge;
+          const ph = pspr.height * 0.5 * (0.75 + 0.25 * emerge);
+          // Soft trailing cyan bleed behind the bolt
+          const tailGrad = ctx.createLinearGradient(-pw * 0.95, 0, pw * 0.2, 0);
+          tailGrad.addColorStop(0, 'rgba(0, 229, 255, 0)');
+          tailGrad.addColorStop(0.6, 'rgba(0, 229, 255, 0.32)');
+          tailGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = tailGrad;
+          ctx.fillRect(-pw * 0.95, -3, pw * 1.15, 6);
           // Draw crisp hand-drawn pixel-art plasma lance slightly ahead of center so spearhead leads!
           ctx.drawImage(pspr, Math.round(-pw * 0.62), Math.round(-ph * 0.5), pw, ph);
         } else {
           ctx.fillStyle = PALETTE.c2;
-          ctx.fillRect(-10, -2, 20, 4);
+          ctx.fillRect(-10 * emerge, -2, 20 * emerge, 4);
         }
       } else if (b.kind === 'grenade') {
         const ang = Math.atan2(b.vy, b.vx);
@@ -977,13 +1027,20 @@ export class GameWorld {
           ctx.fillRect(Math.round(b.x - 4), Math.round(b.y - 2), 8, 4);
         }
       } else {
-        // Chunky Gatling heavy tracer slug
-        ctx.fillStyle = PALETTE.f1;
-        ctx.fillRect(Math.round(b.x - 7), Math.round(b.y - 2.2), 14, 4.4);
-        ctx.fillStyle = PALETTE.y3;
-        ctx.fillRect(Math.round(b.x - 5), Math.round(b.y - 1.4), 11, 2.8);
+        // Chunky Gatling heavy tracer slug with tapered glowing tail (no hard rectangular cutoff!)
+        const bx = Math.round(b.x);
+        const by = Math.round(b.y);
+        const emerge = clamp(b.age / 0.032, 0.45, 1);
+        const tailLen = Math.round(13 * emerge);
+        const tailGrad = ctx.createLinearGradient(bx - tailLen, by, bx + 6, by);
+        tailGrad.addColorStop(0, 'rgba(255, 106, 26, 0)');
+        tailGrad.addColorStop(0.35, 'rgba(255, 122, 26, 0.85)');
+        tailGrad.addColorStop(0.75, 'rgba(255, 232, 120, 0.95)');
+        tailGrad.addColorStop(1, '#ffffff');
+        ctx.fillStyle = tailGrad;
+        ctx.fillRect(bx - tailLen, by - 2.1, tailLen + 6, 4.2);
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(Math.round(b.x - 2), Math.round(b.y - 0.8), 7, 1.6);
+        ctx.fillRect(bx - Math.round(3 * emerge), by - 0.9, Math.round(8 * emerge), 1.8);
       }
       ctx.restore();
     }
@@ -2187,6 +2244,24 @@ export class Player {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.translate(fx, fy);
+
+      // Soft radial optical bleed spilling back over the gun barrel & forward into the shot origin
+      const bleedR = Math.round(16 * scale);
+      const bleed = ctx.createRadialGradient(2, 0, 1, 2, 0, bleedR);
+      if (isCyan) {
+        bleed.addColorStop(0, 'rgba(220, 255, 255, 0.85)');
+        bleed.addColorStop(0.4, 'rgba(0, 229, 255, 0.45)');
+        bleed.addColorStop(1, 'rgba(0, 229, 255, 0)');
+      } else {
+        bleed.addColorStop(0, 'rgba(255, 250, 215, 0.88)');
+        bleed.addColorStop(0.4, 'rgba(255, 145, 35, 0.45)');
+        bleed.addColorStop(1, 'rgba(255, 90, 15, 0)');
+      }
+      ctx.fillStyle = bleed;
+      ctx.beginPath();
+      ctx.arc(2, 0, bleedR, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.scale(isCyan ? -1 : 1, Math.floor(nowT * 40) % 2 === 0 ? 1 : -1);
       ctx.drawImage(spr, isCyan ? -mwF + 4 : -4, Math.round(-mhF / 2), mwF, mhF);
       ctx.restore();
@@ -2424,6 +2499,18 @@ export class Player {
         ctx.drawImage(beamSpr, 0, Math.round(-bh * 0.36), bw, Math.round(bh * 0.72));
         ctx.restore();
       }
+      // Warm optical muzzle bloom bridging the Juggernaut reactor cannon seamlessly into the beam!
+      const beamBloomR = Math.round(38 * scaleY);
+      const beamBloom = ctx.createRadialGradient(beamX - 2, beamY, 3, beamX - 2, beamY, beamBloomR);
+      beamBloom.addColorStop(0, 'rgba(255, 255, 240, 0.95)');
+      beamBloom.addColorStop(0.35, 'rgba(255, 210, 90, 0.65)');
+      beamBloom.addColorStop(0.7, 'rgba(255, 110, 25, 0.28)');
+      beamBloom.addColorStop(1, 'rgba(255, 90, 15, 0)');
+      ctx.fillStyle = beamBloom;
+      ctx.beginPath();
+      ctx.arc(beamX - 2, beamY, beamBloomR, 0, Math.PI * 2);
+      ctx.fill();
+
       // Hand-drawn explosion sprite muzzle flare at reactor cannon origin!
       const flareSpr = sprites.explosionNova || sprites.explosionFireball;
       if (flareSpr) {
