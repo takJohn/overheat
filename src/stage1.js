@@ -1474,7 +1474,7 @@ class IroncladLeviathan {
     } else {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const coreSpr = world.sprites.explosionPlasma || world.sprites.bulletCyan;
+      const coreSpr = world.sprites.explosionNova || world.sprites.bulletFlame;
       const coreSz = Math.round(36 + Math.sin(this.age * 16) * 6);
       if (coreSpr) {
         ctx.save();

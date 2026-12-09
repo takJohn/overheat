@@ -267,8 +267,8 @@ export class GameWorld {
       });
     }
 
-    // Authentic 8-sprite Metal Slug chained & contextual explosions (snappy & readable!)
-    const primaryPool = ['fireball', 'burst', 'plasma', 'nova', 'electric'];
+    // Authentic Metal Slug fiery explosions (pure fireball / burst / nova — no out-of-place blue lightning on steel bosses!)
+    const primaryPool = ['fireball', 'burst', 'nova'];
     const bursts = heavy ? 3 : 1;
     for (let b = 0; b < bursts; b++) {
       const ox = b === 0 ? 0 : (Math.random() - 0.5) * (heavy ? 26 : 12);
@@ -350,22 +350,23 @@ export class GameWorld {
     }
   }
 
-  spawnSmoke(x, y, vx = -40, vy = -22, size = 5) {
+  spawnSmoke(x, y, vx = -40, vy = -22, size = 5, bright = false) {
     this.particles.push({
-      x: x + (Math.random() - 0.5) * 4,
-      y: y + (Math.random() - 0.5) * 4,
-      vx: vx + (Math.random() - 0.5) * 16,
-      vy: vy + (Math.random() - 0.5) * 12,
+      x: x + (Math.random() - 0.5) * (bright ? 2 : 4),
+      y: y + (Math.random() - 0.5) * (bright ? 2 : 4),
+      vx: vx + (Math.random() - 0.5) * (bright ? 10 : 16),
+      vy: vy + (Math.random() - 0.5) * (bright ? 10 : 12),
       size,
-      isSmoke: true,
+      isSmoke: !bright,
+      isWhiteSmoke: bright,
       rot: Math.random() * Math.PI * 2,
       vrot: (Math.random() - 0.5) * 2.4,
-      color: Math.random() < 0.4 ? PALETTE.g1 : PALETTE.g2,
-      life: 0.45 + Math.random() * 0.3,
-      maxLife: 0.75,
+      color: bright ? '#eef4ff' : Math.random() < 0.4 ? PALETTE.g1 : PALETTE.g2,
+      life: bright ? 0.34 + Math.random() * 0.16 : 0.45 + Math.random() * 0.3,
+      maxLife: bright ? 0.5 : 0.75,
       additive: false,
-      drag: 0.97,
-      gravity: -14,
+      drag: bright ? 0.94 : 0.97,
+      gravity: bright ? -6 : -14,
     });
   }
 
@@ -555,15 +556,18 @@ export class GameWorld {
           b.vx = Math.cos(na) * spd;
           b.vy = Math.sin(na) * spd;
         }
-        if (Math.random() < 0.65) {
-          this.spawnSmoke(b.x - 4, b.y, -25, 0, 3);
+        if (!b.trail) b.trail = [];
+        b.trail.push({ x: b.x, y: b.y });
+        if (b.trail.length > 10) b.trail.shift();
+        if (Math.random() < 0.7) {
+          this.spawnSmoke(b.x - 4, b.y, -22, 0, 3.2, true);
         }
       }
 
       if (b.gravity) {
         b.vy += b.gravity * dt;
         if (Math.random() < 0.55) {
-          this.spawnSmoke(b.x - 4, b.y, -28, -10, 3.2);
+          this.spawnSmoke(b.x - 4, b.y, -26, -8, 3.0, true);
         }
       }
 
@@ -1028,6 +1032,22 @@ export class GameWorld {
           ctx.fillRect(-6, -4, 12, 8);
         }
       } else if (b.kind === 'missile') {
+        // Clean Macross-style bright white-cream rocket exhaust contrail ribbon!
+        if (b.trail && b.trail.length > 1) {
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          for (let ti = 1; ti < b.trail.length; ti++) {
+            const frac = ti / b.trail.length;
+            ctx.strokeStyle = `rgba(240, 246, 255, ${(frac * 0.65).toFixed(3)})`;
+            ctx.lineWidth = 1.2 + frac * 2.4;
+            ctx.beginPath();
+            ctx.moveTo(b.trail[ti - 1].x, b.trail[ti - 1].y);
+            ctx.lineTo(b.trail[ti].x, b.trail[ti].y);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
         const ang = Math.atan2(b.vy, b.vx);
         const mspr = this.sprites.playerMissile;
         ctx.translate(Math.round(b.x), Math.round(b.y));
@@ -1100,6 +1120,20 @@ export class GameWorld {
         ctx.translate(Math.round(pt.x), Math.round(pt.y));
         ctx.rotate(pt.rot);
         ctx.drawImage(pt.sprite, -dw / 2, -dh / 2, dw, dh);
+        ctx.restore();
+      } else if (pt.isWhiteSmoke) {
+        // Soft bright whitish rocket exhaust smoke wisp (clean vapor puff, never dirty outlined bubbles!)
+        const alpha = clamp(pt.life / pt.maxLife, 0, 1);
+        const r = Math.max(1.8, pt.size * (0.65 + 1.15 * (1 - alpha)));
+        ctx.save();
+        const grad = ctx.createRadialGradient(pt.x, pt.y, 0.4, pt.x, pt.y, r);
+        grad.addColorStop(0, `rgba(255, 252, 245, ${(alpha * 0.62).toFixed(3)})`);
+        grad.addColorStop(0.55, `rgba(220, 232, 248, ${(alpha * 0.34).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(200, 215, 235, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       } else if (pt.isSmoke && this.sprites.explosionSmoke) {
         const alpha = clamp(pt.life / pt.maxLife, 0, 1);
