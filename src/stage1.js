@@ -1,0 +1,1866 @@
+import { PALETTE } from './sprites.js';
+import { WIDTH, HEIGHT, TRAIN_DECK_Y, clamp } from './entities.js';
+import { audio } from './audio.js';
+
+// =========================================================
+// ENEMY CLASSES
+// =========================================================
+
+class ScoutDrone {
+  constructor(x, y, variant = 'sine') {
+    this.x = x;
+    this.y = y;
+    this.baseY = y;
+    this.variant = variant;
+    this.hp = variant === 'swooper' ? 28 : 22;
+    this.maxHp = this.hp;
+    this.radius = 9;
+    this.age = 0;
+    this.fireCd = 0.7 + Math.random() * 0.6;
+    this.hitFlash = 0;
+    this.recoil = 0;
+    this.vy = 0;
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    const dx = x - this.x;
+    const dy = y - this.y;
+    return dx * dx + dy * dy <= (this.radius + r) ** 2;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.08;
+    this.x += 3.2; // Kinetic bullet impact flinch!
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 12, false);
+      world.registerKill(this.x, this.y, this.variant === 'swooper' ? 200 : 150);
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 22);
+
+    const prevY = this.y;
+    if (this.variant === 'swooper') {
+      this.x -= 135 * dt;
+      this.y = this.baseY + Math.sin(this.age * 4.2) * 32;
+    } else {
+      this.x -= 78 * dt;
+      this.y = this.baseY + Math.sin(this.age * 2.8) * 18;
+    }
+    this.vy = (this.y - prevY) / Math.max(0.001, dt);
+
+    this.fireCd -= dt;
+    if (this.fireCd <= 0 && this.x > world.player.x + 16 && this.x < WIDTH - 14) {
+      this.fireCd = this.variant === 'swooper' ? 1.25 : 1.55;
+      this.recoil = 3.5;
+      const ang = Math.atan2(world.player.y - this.y, world.player.x - this.x);
+      const spd = 92;
+      world.spawnEnemyBullet(
+        this.x - 6,
+        this.y,
+        Math.cos(ang) * spd,
+        Math.sin(ang) * spd,
+        this.variant === 'swooper' ? 'cyan' : 'magenta',
+        3.2
+      );
+    }
+
+    if (this.x < -30) this.dead = true;
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.scoutDrone;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const bob = Math.sin(this.age * 10) * 1.5;
+    const pitch = clamp(-this.vy * 0.0022, -0.26, 0.26);
+    const rx = Math.round(this.x + this.recoil);
+    const ry = Math.round(this.y + bob);
+
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.rotate(pitch);
+
+    // Stepped pixel-art thruster flame behind drone
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const jet = Math.round(7 + Math.sin(this.age * 50) * 3);
+    const jx = Math.round(sw * 0.42);
+    ctx.fillStyle = this.variant === 'swooper' ? PALETTE.c2 : PALETTE.f1;
+    ctx.fillRect(jx, -2, Math.round(jet * 0.6), 4);
+    ctx.fillRect(jx + Math.round(jet * 0.6), -1, Math.round(jet * 0.4), 2);
+    ctx.restore();
+
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.scoutDrone || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+class CargoCrate {
+  constructor(x) {
+    this.x = x;
+    this.y = TRAIN_DECK_Y - 11;
+    this.hp = 45;
+    this.maxHp = 45;
+    this.radius = 12;
+    this.hitFlash = 0;
+    this.dead = false;
+    this.noBodyDamage = true; // Destructible cover/prop on train roof
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 12 + r && Math.abs(y - this.y) <= 11 + r;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.07;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 16, false);
+      world.spawnSparks(this.x, this.y, 10, PALETTE.y2);
+      world.registerKill(this.x, this.y, 300, 'CRATE');
+    }
+  }
+
+  update(dt) {
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    this.x -= 64 * dt;
+    if (this.x < -30) this.dead = true;
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.crateCargo || world.sprites.crateIntact;
+    const isHiRes = Boolean(world.sprites.crateCargo);
+    const sw = isHiRes ? spr.width * 0.5 : spr.width;
+    const sh = isHiRes ? spr.height * 0.5 : spr.height;
+    const dx = Math.round(this.x - sw / 2);
+    const dy = Math.round(TRAIN_DECK_Y - sh + 1);
+
+    // Subtle bright rim glow so train cargo crates pop off the dark skyline
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = 'rgba(247, 198, 37, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(dx - 0.5, dy - 0.5, sw + 1, sh + 1);
+    ctx.restore();
+
+    ctx.drawImage(spr, dx, dy, sw, sh);
+
+    // Smoke & sparks when heavily damaged
+    if (this.hp < this.maxHp * 0.55 && Math.random() < 0.2) {
+      world.spawnSmoke(this.x, dy + 4, -40, -18, 4);
+    }
+
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.crateCargo || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.82;
+      ctx.drawImage(wm, dx, dy, sw, sh);
+      ctx.restore();
+    }
+  }
+}
+
+// Airborne Floating Supply Crate (drops Health Recovery or Weapon Power-Up when shot open!)
+class FloatingSupplyCrate {
+  constructor(x, y, dropType = 'power') {
+    this.x = x;
+    this.y = y;
+    this.baseY = y;
+    this.dropType = dropType; // 'health' | 'power'
+    this.hp = 26;
+    this.maxHp = 26;
+    this.radius = 13;
+    this.age = 0;
+    this.hitFlash = 0;
+    this.dead = false;
+    this.noBodyDamage = true;
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 13 + r && Math.abs(y - this.y) <= 12 + r;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.08;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 14, false);
+      world.spawnSparks(this.x, this.y, 12, this.dropType === 'health' ? '#00ff88' : PALETTE.y3);
+      world.spawnPickup(this.x, this.y, this.dropType);
+    }
+  }
+
+  update(dt) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    this.x -= 48 * dt;
+    this.y = this.baseY + Math.sin(this.age * 3.0) * 14;
+    if (this.x < -30) this.dead = true;
+  }
+
+  render(ctx, world) {
+    const isHp = this.dropType === 'health';
+    const spr = isHp ? world.sprites.crateRepair : world.sprites.cratePower;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const rx = Math.round(this.x);
+    const ry = Math.round(this.y);
+
+    // Stepped pixel-art anti-grav thruster plumes beneath supply pod
+    const accent = isHp ? '#00ff88' : '#ffd43b';
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const jet = Math.round(7 + Math.sin(this.age * 32) * 3);
+    const jy = Math.round(ry + sh * 0.42);
+    ctx.fillStyle = accent;
+    ctx.fillRect(rx - 7, jy, 4, Math.round(jet * 0.6));
+    ctx.fillRect(rx - 6, jy + Math.round(jet * 0.6), 2, Math.round(jet * 0.4));
+    ctx.fillRect(rx + 3, jy, 4, Math.round(jet * 0.6));
+    ctx.fillRect(rx + 4, jy + Math.round(jet * 0.6), 2, Math.round(jet * 0.4));
+    ctx.restore();
+
+    // High-detail Metal Slug Supply Pod sprite (2x HD) with clean sprite-pulsing (no circle halo!)
+    const dx = Math.round(rx - sw / 2);
+    const dy = Math.round(ry - sh / 2);
+    ctx.drawImage(spr, dx, dy, sw, sh);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.14 + 0.3 * (0.5 + 0.5 * Math.sin(this.age * 10));
+    ctx.drawImage(spr, dx, dy, sw, sh);
+    ctx.restore();
+
+    // Crisp pixel L-corner target brackets around supply pod
+    const pad = 2;
+    const bl = 5;
+    ctx.fillStyle = accent;
+    // Top-left
+    ctx.fillRect(dx - pad, dy - pad, bl, 1);
+    ctx.fillRect(dx - pad, dy - pad, 1, bl);
+    // Top-right
+    ctx.fillRect(dx + sw + pad - bl, dy - pad, bl, 1);
+    ctx.fillRect(dx + sw + pad - 1, dy - pad, 1, bl);
+    // Bottom-left
+    ctx.fillRect(dx - pad, dy + sh + pad - 1, bl, 1);
+    ctx.fillRect(dx - pad, dy + sh + pad - bl, 1, bl);
+    // Bottom-right
+    ctx.fillRect(dx + sw + pad - bl, dy + sh + pad - 1, bl, 1);
+    ctx.fillRect(dx + sw + pad - 1, dy + sh + pad - bl, 1, bl);
+
+    // Crisp floating supply callout tag above pod
+    ctx.save();
+    ctx.font = 'bold 6px monospace';
+    ctx.textAlign = 'center';
+    const label = isHp ? '+ REPAIR' : '★ POWER UP';
+    ctx.fillStyle = '#000000';
+    ctx.fillText(label, rx + 0.5, Math.round(ry - sh / 2 - 5.5));
+    ctx.fillStyle = accent;
+    ctx.fillText(label, rx, Math.round(ry - sh / 2 - 6));
+    ctx.restore();
+
+    if (this.hitFlash > 0) {
+      const wm = (isHp ? world.sprites.whiteMasks?.crateRepair : world.sprites.whiteMasks?.cratePower) || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.82;
+      ctx.drawImage(wm, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+      ctx.restore();
+    }
+  }
+}
+
+// Armored Rail-Turret firing readable Ikaruga-style geometric cyan/magenta patterns
+class RailTurret {
+  constructor(x, pattern = 'fan') {
+    this.x = x;
+    this.y = TRAIN_DECK_Y - 16;
+    this.hp = 90;
+    this.maxHp = 90;
+    this.radius = 16;
+    this.pattern = pattern; // 'fan' | 'ring' | 'spiral'
+    this.age = 0;
+    this.fireCd = 0.65;
+    this.phaseToggle = 0;
+    this.hitFlash = 0;
+    this.recoil = 0;
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 13 + r && Math.abs(y - this.y) <= 11 + r;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.08;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 20, true);
+      world.registerKill(this.x, this.y, 450, 'TURRET');
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 20);
+    // Scroll slowly along the speeding train roof, pausing briefly in firing zone
+    const spd = this.x > 330 ? 68 : this.x > 160 ? 28 : 52;
+    this.x -= spd * dt;
+
+    this.fireCd -= dt;
+    if (this.fireCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 16) {
+      this.recoil = 4.0;
+      const style = this.phaseToggle % 2 === 0 ? 'cyan' : 'magenta';
+      this.phaseToggle++;
+
+      if (this.pattern === 'fan') {
+        this.fireCd = 1.15;
+        const aim = Math.atan2(world.player.y - (this.y - 6), world.player.x - this.x);
+        const count = 5;
+        for (let i = 0; i < count; i++) {
+          const a = aim + (i - (count - 1) / 2) * 0.22;
+          world.spawnEnemyBullet(this.x, this.y - 7, Math.cos(a) * 84, Math.sin(a) * 84, style, 3.5);
+        }
+      } else if (this.pattern === 'ring') {
+        this.fireCd = 1.45;
+        const count = 7;
+        const offset = this.phaseToggle * 0.18;
+        // Forward-left arc only (no shooting backwards behind the turret!)
+        for (let i = 0; i < count; i++) {
+          const a = Math.PI * 0.58 + (i / (count - 1)) * (Math.PI * 0.48) + offset * 0.08;
+          world.spawnEnemyBullet(this.x, this.y - 7, Math.cos(a) * 74, Math.sin(a) * 74, style, 3.5);
+        }
+      } else {
+        // Tight geometric twin-helix burst (forward-left)
+        this.fireCd = 0.36;
+        const a = Math.PI * 0.85 + Math.sin(this.age * 2.4) * 0.35;
+        world.spawnEnemyBullet(this.x, this.y - 8, Math.cos(a) * 88, Math.sin(a) * 88, style, 3.3);
+        world.spawnEnemyBullet(
+          this.x,
+          this.y - 8,
+          Math.cos(a + 0.3) * 88,
+          Math.sin(a + 0.3) * 88,
+          style === 'cyan' ? 'magenta' : 'cyan',
+          3.3
+        );
+      }
+    }
+
+    if (this.x < -32) this.dead = true;
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.railTurret;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const dx = Math.round(this.x - sw / 2 + this.recoil);
+    const dy = Math.round(TRAIN_DECK_Y - sh + 1);
+    ctx.drawImage(spr, dx, dy, sw, sh);
+
+    // Crisp pixel charge glint & muzzle burst (no smooth circles!)
+    const charging = this.fireCd < 0.25;
+    if (charging || this.recoil > 2.2) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      if (charging) {
+        const lx = Math.round(dx + sw * 0.42);
+        const ly = Math.round(dy + sh * 0.34);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(lx - 5, ly - 1, 10, 2);
+        ctx.fillRect(lx - 1, ly - 5, 2, 10);
+      }
+      if (this.recoil > 2.2) {
+        ctx.fillStyle = PALETTE.c2;
+        ctx.fillRect(dx - 3, Math.round(dy + sh * 0.48 - 3), 6, 6);
+      }
+      ctx.restore();
+    }
+
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.railTurret || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, dx, dy, sw, sh);
+      ctx.restore();
+    }
+  }
+}
+
+class TunnelMine {
+  constructor(x, y, vx, vy) {
+    this.x = x;
+    this.y = y;
+    this.vx = vx;
+    this.vy = vy;
+    this.hp = 18;
+    this.maxHp = 18;
+    this.radius = 8;
+    this.age = Math.random() * 2;
+    this.hitFlash = 0;
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    const dx = x - this.x;
+    const dy = y - this.y;
+    return dx * dx + dy * dy <= (this.radius + r) ** 2;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.06;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 10, false);
+      world.registerKill(this.x, this.y, 175);
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    // Gently home toward player altitude
+    const dy = world.player.y - this.y;
+    this.vy += clamp(dy * 1.4, -70, 70) * dt;
+    this.vy *= Math.pow(0.96, dt * 60);
+    this.x += this.vx * dt;
+    this.y = clamp(this.y + this.vy * dt, 24, TRAIN_DECK_Y - 12);
+
+    if (this.x < -24) this.dead = true;
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.tunnelMine;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const rx = Math.round(this.x);
+    const ry = Math.round(this.y);
+
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.rotate(this.age * 1.4);
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    // Clean sprite-pulsing danger glow (no circle blob!)
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = this.hitFlash > 0 ? 0.7 : 0.15 + 0.32 * (0.5 + 0.5 * Math.sin(this.age * 14));
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    ctx.restore();
+  }
+}
+
+// =========================================================
+// NEW ENEMY TYPES: HEAVY GUNSHIP, SHIELD WALKER, INTERCEPTOR
+// =========================================================
+
+class HeavyGunship {
+  constructor(y = 72) {
+    this.x = WIDTH + 44;
+    this.y = y;
+    this.baseY = y;
+    this.targetX = 355 + Math.random() * 55;
+    this.hp = 145;
+    this.maxHp = 145;
+    this.radius = 24;
+    this.age = 0;
+    this.fireCd = 1.1;
+    this.burstToggle = 0;
+    this.hitFlash = 0;
+    this.recoil = 0;
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 28 + r && Math.abs(y - this.y) <= 17 + r;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.08;
+    this.x += 2.2; // Heavy armor impact recoil
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.triggerHitstop(3);
+      world.spawnExplosion(this.x, this.y, 28, true);
+      world.registerKill(this.x, this.y, 600, 'HOVER-MECH DOWN!');
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 18);
+
+    if (this.age < 9.5) {
+      this.x += (this.targetX - this.x) * Math.min(1, dt * 2.6);
+      this.y = this.baseY + Math.sin(this.age * 2.1) * 14;
+    } else {
+      this.x -= 95 * dt;
+    }
+
+    if (this.hp < this.maxHp * 0.5 && Math.random() < 0.4) {
+      world.spawnSmoke(this.x + 12, this.y - 4, -40, -18, 5);
+    }
+
+    this.fireCd -= dt;
+    if (this.fireCd <= 0 && this.x < WIDTH - 10 && this.x > world.player.x + 20) {
+      this.recoil = 5.0;
+      this.burstToggle++;
+      if (this.burstToggle % 2 === 1) {
+        this.fireCd = 1.25;
+        const aim = Math.atan2(world.player.y - (this.y + 8), world.player.x - (this.x - 18));
+        for (let i = -1; i <= 1; i++) {
+          const a = aim + i * 0.16;
+          world.spawnEnemyBullet(this.x - 20, this.y + 8, Math.cos(a) * 98, Math.sin(a) * 98, 'cyan', 3.6);
+        }
+      } else {
+        this.fireCd = 1.55;
+        for (let i = 0; i < 6; i++) {
+          const a = Math.PI * 0.65 + (i / 5) * Math.PI * 0.7;
+          world.spawnEnemyBullet(this.x - 10, this.y + 10, Math.cos(a) * 78, Math.sin(a) * 78, 'magenta', 3.8);
+        }
+      }
+    }
+
+    if (this.x < -50) this.dead = true;
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.heavyGunship;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const hoverTilt = Math.cos(this.age * 2.1) * 0.08 + this.recoil * 0.02;
+    const rx = Math.round(this.x + this.recoil);
+    const ry = Math.round(this.y);
+
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.rotate(hoverTilt);
+
+    // Stepped pixel-art cyan wing-binder plasma plumes
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const jetLen = Math.round(12 + Math.sin(this.age * 42) * 4 + this.recoil * 2.5);
+    const jx = Math.round(sw * 0.36);
+    ctx.fillStyle = PALETTE.c2;
+    ctx.fillRect(jx, -9, Math.round(jetLen * 0.55), 5);
+    ctx.fillRect(jx + Math.round(jetLen * 0.55), -8, Math.round(jetLen * 0.45), 3);
+    ctx.fillRect(jx - 2, 3, Math.round(jetLen * 0.5), 4);
+    ctx.fillRect(jx - 2 + Math.round(jetLen * 0.5), 4, Math.round(jetLen * 0.4), 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(jx, -8, Math.round(jetLen * 0.4), 3);
+    ctx.restore();
+
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+
+    if (this.recoil > 2.5) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = PALETTE.c3;
+      ctx.fillRect(Math.round(-sw * 0.48), 6, 8, 6);
+      ctx.restore();
+    }
+
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.heavyGunship || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+class ShieldWalker {
+  constructor(x) {
+    this.x = x;
+    this.y = TRAIN_DECK_Y - 22;
+    this.hp = 115;
+    this.maxHp = 115;
+    this.radius = 20;
+    this.age = 0;
+    this.shieldUp = true;
+    this.stateTimer = 2.0;
+    this.hitFlash = 0;
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 18 + r && Math.abs(y - this.y) <= 21 + r;
+  }
+
+  takeDamage(dmg, world, heavy = false, hx = null) {
+    // Front cyan riot shield deflects 70% of non-heavy frontal shots while shield is raised!
+    const fromFront = hx !== null && hx < this.x - 4;
+    if (this.shieldUp && fromFront && !heavy) {
+      this.hp -= dmg * 0.3;
+      world.spawnSparks(this.x - 16, this.y, 4, PALETTE.c2);
+    } else {
+      this.hp -= dmg;
+      this.hitFlash = 0.08;
+    }
+
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 22, true);
+      world.registerKill(this.x, this.y, 550, 'STRIDER DOWN!');
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    const spd = this.x > 340 ? 64 : this.x > 190 ? 22 : 48;
+    this.x -= spd * dt;
+
+    this.stateTimer -= dt;
+    if (this.stateTimer <= 0 && this.x < WIDTH - 16 && this.x > world.player.x + 18) {
+      this.shieldUp = !this.shieldUp;
+      this.stateTimer = this.shieldUp ? 1.9 : 1.1;
+      if (!this.shieldUp) {
+        // Drops shield to fire a readable 3-orb forward burst!
+        for (let i = 0; i < 3; i++) {
+          world.spawnEnemyBullet(this.x - 18, this.y - 6 + i * 5, -110 - i * 10, (i - 1) * 12, 'cyan', 3.6);
+        }
+      }
+    }
+
+    if (this.x < -36) this.dead = true;
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.shieldWalker;
+    const parts = world.sprites.walkerParts;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const stride = this.age * 9.5;
+    const bob = -Math.abs(Math.sin(stride)) * 2.5;
+    const rx = Math.round(this.x);
+    const ry = Math.round(TRAIN_DECK_Y - sh / 2 + 1 + bob);
+
+    // Grounded shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+    ctx.fillRect(rx - 15, TRAIN_DECK_Y - 1, 30, 3);
+
+    ctx.save();
+    ctx.translate(rx, ry);
+
+    if (parts) {
+      const sSin = Math.sin(stride);
+      const sCos = Math.cos(stride);
+      // Articulated hydraulic back & front legs
+      ctx.save();
+      ctx.translate(sw * 0.14 + sSin * 3.8, sh * 0.14 + Math.min(0, sCos * 2.4));
+      ctx.rotate(-sSin * 0.22);
+      ctx.drawImage(parts.backLeg, -parts.backLeg.width * 0.25, 0, parts.backLeg.width * 0.5, parts.backLeg.height * 0.5);
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(-sw * 0.12 - sSin * 3.8, sh * 0.14 + Math.min(0, -sCos * 2.4));
+      ctx.rotate(sSin * 0.22);
+      ctx.drawImage(parts.frontLeg, -parts.frontLeg.width * 0.25, 0, parts.frontLeg.width * 0.5, parts.frontLeg.height * 0.5);
+      ctx.restore();
+
+      // Upper torso leans forward when shielding, leans back aggressively when firing!
+      ctx.save();
+      ctx.rotate(this.shieldUp ? -0.07 : 0.12);
+      ctx.drawImage(parts.torso, Math.round(-sw / 2), Math.round(-sh / 2), parts.torso.width * 0.5, parts.torso.height * 0.5);
+      ctx.restore();
+    } else {
+      ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    }
+
+    // Pulsing neon cyan energy shield barrier when raised
+    if (this.shieldUp) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const shAlpha = 0.35 + 0.2 * Math.sin(this.age * 16);
+      ctx.fillStyle = `rgba(0, 245, 255, ${shAlpha})`;
+      ctx.fillRect(-sw / 2 - 4, -16, 5, 32);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-sw / 2 - 2, -13, 1.5, 26);
+      ctx.restore();
+    }
+
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.heavyGunship || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+class Interceptor {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.baseY = y;
+    this.hp = 30;
+    this.maxHp = 30;
+    this.radius = 12;
+    this.age = 0;
+    this.fired = false;
+    this.hitFlash = 0;
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 18 + r && Math.abs(y - this.y) <= 10 + r;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.07;
+    this.x += 3.8; // Crisp aerial stagger on hit
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 14, false);
+      world.registerKill(this.x, this.y, 300);
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    this.x -= 195 * dt;
+    this.y = this.baseY + Math.sin(this.age * 5.2) * 20;
+
+    // Fires a forward-left magenta spread burst only while ahead of the player
+    if (!this.fired && this.x < 350 && this.x > Math.max(160, world.player.x + 28)) {
+      this.fired = true;
+      for (let i = -1; i <= 1; i++) {
+        const a = Math.PI + i * 0.25;
+        world.spawnEnemyBullet(this.x - 10, this.y + 4, Math.cos(a) * 102, Math.sin(a) * 102 + 24, 'magenta', 3.4);
+      }
+    }
+
+    if (this.x < -40) this.dead = true;
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.interceptor;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const pitch = clamp(-Math.cos(this.age * 5.2) * 0.24, -0.28, 0.28);
+    const rx = Math.round(this.x);
+    const ry = Math.round(this.y);
+
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.rotate(pitch);
+
+    // Stepped pixel-art magenta plasma exhaust
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const jet = Math.round(14 + Math.sin(this.age * 55) * 5);
+    const jx = Math.round(sw * 0.36);
+    ctx.fillStyle = PALETTE.m2;
+    ctx.fillRect(jx, -3, Math.round(jet * 0.55), 6);
+    ctx.fillRect(jx + Math.round(jet * 0.55), -1, Math.round(jet * 0.45), 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(jx, -1, Math.round(jet * 0.45), 2);
+    ctx.restore();
+
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.scoutDrone || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+// =========================================================
+// MID-BOSS: KILN-04 (Bipedal Loader with Destructible Rear Fuel Tank)
+// =========================================================
+
+class Kiln04MidBoss {
+  constructor() {
+    this.name = 'MID-BOSS: KILN-04';
+    this.x = WIDTH + 54;
+    this.y = TRAIN_DECK_Y - 32;
+    this.facing = -1; // -1 facing left, +1 facing right
+    this.hp = 540;
+    this.maxHp = 540;
+    this.tankHp = 135;
+    this.tankMaxHp = 135;
+    this.radius = 28;
+
+    this.state = 'enter'; // enter, flame, telegraph, dash, recover
+    this.stateTimer = 1.2;
+    this.fireTimer = 0;
+    this.age = 0;
+    this.hitFlash = 0;
+    this.tankFlash = 0;
+    this.dead = false;
+  }
+
+  getTankCenter() {
+    // Rear fuel tank sits opposite the facing direction
+    return {
+      x: this.x - this.facing * 24,
+      y: this.y - 2,
+    };
+  }
+
+  getTargetPoints() {
+    const t = this.getTankCenter();
+    return [
+      { x: t.x, y: t.y },
+      { x: this.x, y: this.y },
+    ];
+  }
+
+  hitTest(x, y, r) {
+    const t = this.getTankCenter();
+    const hitTank = Math.abs(x - t.x) <= 9 + r && Math.abs(y - t.y) <= 12 + r;
+    const hitBody = Math.abs(x - this.x) <= 20 + r && Math.abs(y - this.y) <= 20 + r;
+    return hitTank || hitBody;
+  }
+
+  takeDamage(dmg, world, heavy = false, hx = null, hy = null) {
+    if (this.dead) return;
+    const t = this.getTankCenter();
+    const hitTank = hx !== null && Math.abs(hx - t.x) <= 12 && Math.abs(hy - t.y) <= 14;
+
+    if (hitTank) {
+      this.tankHp -= dmg * 1.2;
+      this.tankFlash = 0.09;
+      world.spawnSparks(t.x, t.y, 4, PALETTE.f2);
+      if (this.tankHp <= 0) {
+        // INSTANT KILL BONUS!
+        this.dead = true;
+        this.hp = 0;
+        audio.playArmorBreak();
+        world.triggerHitstop(3);
+        world.triggerFlash(0.6, PALETTE.f2);
+        world.spawnExplosion(t.x, t.y, 30, true);
+        world.spawnExplosion(this.x, this.y, 32, true);
+        world.partBreaks++;
+        world.cancelEnemyBullets(50);
+        world.registerKill(this.x, this.y - 16, 5000, 'FUEL TANK INSTA-KILL!');
+        return;
+      }
+    } else {
+      this.hp -= dmg;
+      this.hitFlash = 0.07;
+      if (this.hp <= 0) {
+        this.dead = true;
+        world.triggerHitstop(2);
+        world.spawnExplosion(this.x, this.y, 34, true);
+        world.cancelEnemyBullets(50);
+        world.registerKill(this.x, this.y - 12, 2500, 'KILN-04 DOWN!');
+      }
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.tankFlash > 0) this.tankFlash -= dt;
+
+    // Damaged smoke trail
+    if ((this.hp < this.maxHp * 0.5 || this.tankHp < this.tankMaxHp * 0.5) && Math.random() < 0.35) {
+      const t = this.getTankCenter();
+      world.spawnSmoke(t.x, t.y - 6, -35, -28, 5);
+    }
+
+    this.stateTimer -= dt;
+
+    if (this.state === 'enter') {
+      this.x += (385 - this.x) * Math.min(1, dt * 4);
+      if (this.stateTimer <= 0) {
+        this.state = 'flame';
+        this.stateTimer = 2.6;
+        this.fireTimer = 0.25;
+      }
+    } else if (this.state === 'flame') {
+      // Sweeping flame-jet arcs
+      this.facing = world.player.x < this.x ? -1 : 1;
+      this.fireTimer -= dt;
+      if (this.fireTimer <= 0) {
+        this.fireTimer = 0.16;
+        const sweep = Math.sin(this.age * 3.8) * 0.58 - 0.18;
+        const baseAng = this.facing === -1 ? Math.PI - sweep : sweep;
+        const spd = 112;
+        world.spawnEnemyBullet(
+          this.x + this.facing * 20,
+          this.y + 1,
+          Math.cos(baseAng) * spd,
+          Math.sin(baseAng) * spd,
+          'flame',
+          4.2
+        );
+      }
+      if (this.stateTimer <= 0) {
+        this.state = 'telegraph';
+        this.stateTimer = 0.85;
+        audio.playWarning();
+      }
+    } else if (this.state === 'telegraph') {
+      // Lock facing direction & rev up sparks
+      if (Math.random() < 0.6) {
+        world.spawnSparks(this.x, TRAIN_DECK_Y - 2, 2, PALETTE.y2);
+      }
+      if (this.stateTimer <= 0) {
+        this.state = 'dash';
+        this.stateTimer = 0.82;
+        world.addShake(4, this.facing, 0);
+      }
+    } else if (this.state === 'dash') {
+      // Fast horizontal loader charge across the train roof!
+      this.x += this.facing * 320 * dt;
+      if (Math.random() < 0.7) {
+        world.spawnSmoke(this.x - this.facing * 18, TRAIN_DECK_Y - 4, -this.facing * 40, -18, 5);
+      }
+      if (this.x < 56) {
+        this.x = 56;
+        this.state = 'recover';
+        this.stateTimer = 1.6; // Big window to shoot the exposed rear fuel tank!
+      } else if (this.x > WIDTH - 56) {
+        this.x = WIDTH - 56;
+        this.state = 'recover';
+        this.stateTimer = 1.5;
+      } else if (this.stateTimer <= 0) {
+        this.state = 'recover';
+        this.stateTimer = 1.5;
+      }
+    } else if (this.state === 'recover') {
+      // Keeps facing away briefly so player can punish the rear fuel tank!
+      if (this.stateTimer <= 0) {
+        this.facing = world.player.x < this.x ? -1 : 1;
+        this.state = 'flame';
+        this.stateTimer = 2.4;
+      }
+    }
+  }
+
+  getHudHealthRatio() {
+    return clamp(this.hp / this.maxHp, 0, 1);
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.kilnBoss;
+    const parts = world.sprites.kilnParts;
+    if (!spr) return;
+    const strideFreq = this.state === 'dash' ? 24 : 7;
+    const stride = this.age * strideFreq;
+    const bob = -Math.abs(Math.sin(stride)) * (this.state === 'dash' ? 3.5 : 1.8);
+    const vibX = this.state === 'telegraph' ? (Math.random() - 0.5) * 3.5 : 0;
+    const rx = Math.round(this.x + vibX);
+    const ry = Math.round(this.y + bob);
+
+    // Grounded shadow on train roof
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.fillRect(rx - 26, TRAIN_DECK_Y - 2, 52, 4);
+
+    ctx.save();
+    ctx.translate(rx, ry);
+    if (this.facing === 1) {
+      ctx.scale(-1, 1);
+    }
+
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+
+    if (parts) {
+      const sSin = Math.sin(stride);
+      const sCos = Math.cos(stride);
+      const amp = this.state === 'dash' ? 6.5 : 2.5;
+      // Pumping heavy piston legs
+      ctx.save();
+      ctx.translate(sw * 0.14 + sSin * amp, sh * 0.16 + Math.min(0, sCos * 3));
+      ctx.rotate(-sSin * (this.state === 'dash' ? 0.3 : 0.14));
+      ctx.drawImage(parts.backLeg, -parts.backLeg.width * 0.25, 0, parts.backLeg.width * 0.5, parts.backLeg.height * 0.5);
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(-sw * 0.12 - sSin * amp, sh * 0.16 + Math.min(0, -sCos * 3));
+      ctx.rotate(sSin * (this.state === 'dash' ? 0.3 : 0.14));
+      ctx.drawImage(parts.frontLeg, -parts.frontLeg.width * 0.25, 0, parts.frontLeg.width * 0.5, parts.frontLeg.height * 0.5);
+      ctx.restore();
+
+      // Heaving heavy tactical torso (leans forward during charge!)
+      ctx.save();
+      const torsoLean = this.state === 'dash' ? -0.14 : this.state === 'telegraph' ? 0.08 : Math.sin(this.age * 5) * 0.03;
+      ctx.rotate(torsoLean);
+      ctx.drawImage(parts.torso, Math.round(-sw / 2), Math.round(-sh / 2), parts.torso.width * 0.5, parts.torso.height * 0.5);
+      ctx.restore();
+    } else {
+      ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    }
+
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.kilnBoss || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.82;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      ctx.restore();
+    } else if (this.tankFlash > 0) {
+      const wm = world.sprites.whiteMasks?.kilnBoss || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Weakpoint callout arrow on rear yellow fuel tank
+    const t = this.getTankCenter();
+    if (Math.floor(this.age * 6) % 2 === 0) {
+      ctx.fillStyle = PALETTE.y3;
+      ctx.font = 'bold 6px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('▼ TANK', Math.round(t.x), Math.round(t.y - 22));
+    }
+
+    // Telegraph dash warning banner
+    if (this.state === 'telegraph') {
+      ctx.save();
+      ctx.fillStyle = Math.floor(this.age * 20) % 2 === 0 ? PALETTE.y2 : PALETTE.f1;
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(this.facing === -1 ? '<< CHARGE! <<' : '>> CHARGE! >>', rx, ry - 38);
+      ctx.restore();
+    }
+  }
+}
+
+// =========================================================
+// STAGE 1 BOSS: IRONCLAD LEVIATHAN (Multi-Part Locomotive Fortress)
+// =========================================================
+
+class IroncladLeviathan {
+  constructor() {
+    this.name = 'BOSS: IRONCLAD LEVIATHAN';
+    this.x = WIDTH + 80;
+    this.y = TRAIN_DECK_Y - 58;
+    this.radius = 52;
+
+    // Phase 1 destructible parts
+    this.gatlingHp = 340;
+    this.gatlingMaxHp = 340;
+    this.gatlingAlive = true;
+    this.gatlingFlash = 0;
+
+    this.missileHp = 340;
+    this.missileMaxHp = 340;
+    this.missileAlive = true;
+    this.missileFlash = 0;
+
+    // Phase 2 exposed reactor core
+    this.phase = 1;
+    this.coreHp = 520;
+    this.coreMaxHp = 520;
+    this.coreFlash = 0;
+
+    this.age = 0;
+    this.gatlingCd = 1.2;
+    this.missileCd = 1.8;
+    this.coreCd = 0.25;
+    this.gatlingRecoil = 0;
+    this.missileRecoil = 0;
+    this.spiralAngle = 0;
+    this.dead = false;
+    this.dyingTimer = 0;
+  }
+
+  getGatlingPos() {
+    return { x: this.x - 42, y: this.y - 24 };
+  }
+
+  getMissilePos() {
+    return { x: this.x + 18, y: this.y - 44 };
+  }
+
+  getCorePos() {
+    return { x: this.x - 18, y: this.y + 6 };
+  }
+
+  getTargetPoints() {
+    const pts = [];
+    if (this.gatlingAlive) pts.push(this.getGatlingPos());
+    if (this.missileAlive) pts.push(this.getMissilePos());
+    if (this.phase === 2) pts.push(this.getCorePos());
+    return pts.length ? pts : [{ x: this.x, y: this.y }];
+  }
+
+  hitTest(x, y, r) {
+    if (this.dyingTimer > 0) return false;
+    if (this.gatlingAlive) {
+      const g = this.getGatlingPos();
+      if (Math.abs(x - g.x) <= 22 + r && Math.abs(y - g.y) <= 13 + r) return true;
+    }
+    if (this.missileAlive) {
+      const m = this.getMissilePos();
+      if (Math.abs(x - m.x) <= 18 + r && Math.abs(y - m.y) <= 14 + r) return true;
+    }
+    if (this.phase === 2) {
+      const c = this.getCorePos();
+      if (Math.abs(x - c.x) <= 18 + r && Math.abs(y - c.y) <= 18 + r) return true;
+    }
+    // Armored hull absorbs hits (sparks)
+    return Math.abs(x - this.x) <= 56 + r && Math.abs(y - this.y) <= 52 + r;
+  }
+
+  takeDamage(dmg, world, heavy = false, hx = null, hy = null) {
+    if (this.dead || this.dyingTimer > 0) return;
+
+    const g = this.getGatlingPos();
+    const m = this.getMissilePos();
+    const c = this.getCorePos();
+
+    // If AoE (Thermal Vent) with no specific impact point, damage active weakpoints
+    if (hx === null || hy === null) {
+      if (this.gatlingAlive) this._damageGatling(dmg * 0.75, world);
+      if (this.missileAlive) this._damageMissile(dmg * 0.75, world);
+      if (this.phase === 2) this._damageCore(dmg, world);
+      return;
+    }
+
+    if (this.gatlingAlive && Math.abs(hx - g.x) <= 26 && Math.abs(hy - g.y) <= 18) {
+      this._damageGatling(dmg, world);
+      return;
+    }
+    if (this.missileAlive && Math.abs(hx - m.x) <= 24 && Math.abs(hy - m.y) <= 20) {
+      this._damageMissile(dmg, world);
+      return;
+    }
+    if (this.phase === 2 && Math.abs(hx - c.x) <= 26 && Math.abs(hy - c.y) <= 26) {
+      this._damageCore(dmg, world);
+      return;
+    }
+
+    // Glancing hit on armored hull -> tiny chip damage to active phase
+    if (this.phase === 2) {
+      this._damageCore(dmg * 0.25, world);
+    } else if (this.gatlingAlive) {
+      this._damageGatling(dmg * 0.15, world);
+    } else if (this.missileAlive) {
+      this._damageMissile(dmg * 0.15, world);
+    }
+  }
+
+  _damageGatling(dmg, world) {
+    this.gatlingHp -= dmg;
+    this.gatlingFlash = 0.08;
+    if (this.gatlingHp <= 0 && this.gatlingAlive) {
+      this.gatlingAlive = false;
+      this.gatlingHp = 0;
+      const g = this.getGatlingPos();
+      audio.playArmorBreak();
+      world.triggerHitstop(3);
+      world.addShake(9, 1, 0);
+      world.spawnExplosion(g.x, g.y, 26, true);
+      world.spawnDebrisSprite(world.sprites.leviathanGatlingArm, g.x, g.y, -45, -110, 0.5);
+      world.partBreaks++;
+      world.addScore(2500, g.x, g.y - 12, 'PART BREAK!', PALETTE.y3, false);
+      this._checkPhase2(world);
+    }
+  }
+
+  _damageMissile(dmg, world) {
+    this.missileHp -= dmg;
+    this.missileFlash = 0.08;
+    if (this.missileHp <= 0 && this.missileAlive) {
+      this.missileAlive = false;
+      this.missileHp = 0;
+      const m = this.getMissilePos();
+      audio.playArmorBreak();
+      world.triggerHitstop(3);
+      world.addShake(9, 1, 0);
+      world.spawnExplosion(m.x, m.y, 26, true);
+      world.spawnDebrisSprite(world.sprites.leviathanMissilePod, m.x, m.y, -25, -130, 0.5);
+      world.partBreaks++;
+      world.addScore(2500, m.x, m.y - 12, 'PART BREAK!', PALETTE.y3, false);
+      this._checkPhase2(world);
+    }
+  }
+
+  _checkPhase2(world) {
+    if (!this.gatlingAlive && !this.missileAlive && this.phase === 1) {
+      this.phase = 2;
+      const c = this.getCorePos();
+      world.spawnDebrisSprite(world.sprites.leviathanCoreDoor, c.x, c.y, -75, -80, 0.5);
+      world.spawnExplosion(c.x, c.y, 24, true);
+      world.cancelEnemyBullets(50);
+      world.triggerFlash(0.5, PALETTE.c2);
+      world.showBanner('CORE EXPOSED!', 'DESTROY THE LEVIATHAN REACTOR', 2.4);
+      audio.playWarning();
+    }
+  }
+
+  _damageCore(dmg, world) {
+    this.coreHp -= dmg;
+    this.coreFlash = 0.08;
+    if (this.coreHp <= 0 && this.dyingTimer <= 0) {
+      this.coreHp = 0;
+      this.dyingTimer = 2.2;
+      world.enemyBullets.length = 0; // Clear all bullets on boss meltdown
+      world.triggerHitstop(3);
+      world.triggerFlash(0.75, '#ffffff');
+      audio.playArmorBreak();
+      world.showBanner('REACTOR MELTDOWN!', 'IRONCLAD LEVIATHAN DESTROYED', 2.6);
+    }
+  }
+
+  getHudHealthRatio() {
+    const total = this.gatlingMaxHp + this.missileMaxHp + this.coreMaxHp;
+    const cur = this.gatlingHp + this.missileHp + this.coreHp;
+    return clamp(cur / total, 0, 1);
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.gatlingFlash > 0) this.gatlingFlash -= dt;
+    if (this.missileFlash > 0) this.missileFlash -= dt;
+    if (this.coreFlash > 0) this.coreFlash -= dt;
+    if (this.gatlingRecoil > 0) this.gatlingRecoil = Math.max(0, this.gatlingRecoil - dt * 18);
+    if (this.missileRecoil > 0) this.missileRecoil = Math.max(0, this.missileRecoil - dt * 16);
+
+    // Track sparks grinding along the speeding train roof
+    if (Math.random() < 0.45) {
+      world.spawnSparks(this.x - 35 + Math.random() * 80, TRAIN_DECK_Y - 1, 1, PALETTE.y2, -80, -25);
+    }
+
+    // Meltdown sequence
+    if (this.dyingTimer > 0) {
+      this.dyingTimer -= dt;
+      this.x += 12 * dt;
+      if (Math.random() < 0.45) {
+        world.spawnExplosion(
+          this.x + (Math.random() - 0.5) * 90,
+          this.y + (Math.random() - 0.5) * 80,
+          14,
+          true
+        );
+      }
+      if (this.dyingTimer <= 0) {
+        this.dead = true;
+        world.spawnExplosion(this.x, this.y, 48, true);
+        world.registerKill(this.x, this.y, 10000, 'LEVIATHAN DOWN!');
+        world.stageClear = true;
+        world.clearTime = world.stageTime;
+      }
+      return;
+    }
+
+    // Roll into arena from right, then heave rhythmically with the speeding train
+    const targetX = 398 + Math.sin(this.age * 1.1) * 14;
+    this.x += (targetX - this.x) * Math.min(1, dt * 2.5);
+
+    // Smokestack exhaust + damaged part smoke trails
+    if (Math.random() < 0.45) {
+      world.spawnSmoke(this.x - 16, this.y - 56, -75, -24, 6);
+      world.spawnSmoke(this.x + 12, this.y - 54, -80, -28, 7);
+    }
+    if (!this.gatlingAlive || this.gatlingHp < this.gatlingMaxHp * 0.5) {
+      const g = this.getGatlingPos();
+      if (Math.random() < 0.45) world.spawnSmoke(g.x, g.y, -55, -25, 5);
+    }
+    if (!this.missileAlive || this.missileHp < this.missileMaxHp * 0.5) {
+      const m = this.getMissilePos();
+      if (Math.random() < 0.45) world.spawnSmoke(m.x, m.y, -50, -30, 5);
+    }
+    if (this.phase === 2 && this.coreHp < this.coreMaxHp * 0.65 && Math.random() < 0.55) {
+      const c = this.getCorePos();
+      world.spawnSmoke(c.x, c.y, -60, -20, 6);
+    }
+
+    // Phase 1 Attacks
+    if (this.phase === 1) {
+      if (this.gatlingAlive) {
+        this.gatlingCd -= dt;
+        if (this.gatlingCd <= 0) {
+          this.gatlingCd = 0.95;
+          this.gatlingRecoil = 6.0;
+          const g = this.getGatlingPos();
+          const aim = Math.atan2(world.player.y - g.y, world.player.x - g.x);
+          for (let i = -2; i <= 2; i++) {
+            const a = aim + i * 0.14;
+            world.spawnEnemyBullet(
+              g.x - 18,
+              g.y,
+              Math.cos(a) * 98,
+              Math.sin(a) * 98,
+              i % 2 === 0 ? 'cyan' : 'magenta',
+              3.5
+            );
+          }
+        }
+      }
+      if (this.missileAlive) {
+        this.missileCd -= dt;
+        if (this.missileCd <= 0) {
+          this.missileCd = 1.55;
+          this.missileRecoil = 5.0;
+          const m = this.getMissilePos();
+          const count = 8;
+          for (let i = 0; i < count; i++) {
+            const a = Math.PI * 0.68 + (i / (count - 1)) * (Math.PI * 0.62);
+            const spd = 72 + (i % 2) * 18;
+            world.spawnEnemyBullet(
+              m.x - 10,
+              m.y,
+              Math.cos(a) * spd,
+              Math.sin(a) * spd,
+              i % 2 === 0 ? 'magenta' : 'cyan',
+              3.8
+            );
+          }
+        }
+      }
+    } else {
+      // Phase 2: Dense Ikaruga-style dual spiral + radial bursts from Exposed Core!
+      this.coreCd -= dt;
+      this.spiralAngle += dt * 2.15;
+      if (this.coreCd <= 0) {
+        this.coreCd = 0.16;
+        const c = this.getCorePos();
+        const arms = 4;
+        for (let i = 0; i < arms; i++) {
+          const a = this.spiralAngle + (i * Math.PI * 2) / arms;
+          const style = i % 2 === 0 ? 'cyan' : 'magenta';
+          world.spawnEnemyBullet(c.x, c.y, Math.cos(a) * 86, Math.sin(a) * 86, style, 3.6);
+        }
+      }
+    }
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.leviathanBoss;
+    if (!spr) return;
+    const rx = Math.round(this.x);
+    const ry = Math.round(this.y + Math.sin(this.age * 16) * 1.2);
+
+    // Massive Metal Slug tracked locomotive hull (2x HD sprite)
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(TRAIN_DECK_Y - sh + 4 + Math.sin(this.age * 16) * 1.2), sw, sh);
+
+    // Core Bay: Armored Blast-Shutter Door (Phase 1) or Pulsing Additive Reactor Core Glow (Phase 2)
+    const c = this.getCorePos();
+    if (this.phase === 1) {
+      const door = world.sprites.leviathanCoreDoor;
+      const dw = door.width * 0.5;
+      const dh = door.height * 0.5;
+      ctx.drawImage(door, Math.round(c.x - dw / 2), Math.round(c.y - dh / 2), dw, dh);
+    } else {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const pulse = 16 + Math.sin(this.age * 14) * 5;
+      const grad = ctx.createRadialGradient(c.x, c.y, 2, c.x, c.y, pulse + 10);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.4, PALETTE.c2);
+      grad.addColorStop(0.8, 'rgba(255, 94, 0, 0.5)');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(Math.round(c.x), Math.round(c.y), pulse + 10, 0, Math.PI * 2);
+      ctx.fill();
+      if (this.coreFlash > 0) {
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = 0.7;
+        ctx.beginPath();
+        ctx.arc(Math.round(c.x), Math.round(c.y), 16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Destructible 2x HD Metal Slug Missile Pod mount (with recoil)
+    if (this.missileAlive) {
+      const m = this.getMissilePos();
+      const mspr = world.sprites.leviathanMissilePod;
+      const mw = mspr.width * 0.5;
+      const mh = mspr.height * 0.5;
+      const mx = Math.round(m.x - mw / 2 + this.missileRecoil);
+      const my = Math.round(m.y - mh / 2);
+      ctx.drawImage(mspr, mx, my, mw, mh);
+      if (this.missileFlash > 0) {
+        const wm = world.sprites.whiteMasks?.leviathanMissilePod || mspr;
+        ctx.save();
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(wm, mx, my, mw, mh);
+        ctx.restore();
+      }
+    }
+
+    // Destructible 2x HD Metal Slug Gatling Arm mount (with recoil + muzzle flash)
+    if (this.gatlingAlive) {
+      const g = this.getGatlingPos();
+      const gspr = world.sprites.leviathanGatlingArm;
+      const gw = gspr.width * 0.5;
+      const gh = gspr.height * 0.5;
+      const gx = Math.round(g.x - gw / 2 + this.gatlingRecoil);
+      const gy = Math.round(g.y - gh / 2);
+      ctx.drawImage(gspr, gx, gy, gw, gh);
+      if (this.gatlingRecoil > 3.2) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = PALETTE.y3;
+        ctx.beginPath();
+        ctx.arc(gx + 2, gy + gh * 0.5, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      if (this.gatlingFlash > 0) {
+        const wm = world.sprites.whiteMasks?.leviathanGatlingArm || gspr;
+        ctx.save();
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(wm, gx, gy, gw, gh);
+        ctx.restore();
+      }
+    }
+  }
+}
+
+// =========================================================
+// STAGE 1 DIRECTOR: "SCRAPYARD EXPRESS"
+// =========================================================
+
+export class Stage1Director {
+  constructor() {
+    this.scrollFar = 0;
+    this.scrollMid = 0;
+    this.scrollTrain = 0;
+    this.bridgeArchScroll = 0;
+    this.bridgeBlend = 0;
+
+    this.phase = 0; // 1..5
+    this.waveTimer = 0.6;
+    this.bridgeWaveIdx = 0;
+    this.crateTimer = 2.5;
+    this.supplyTimer = 11.0; // Floating Health & Weapon Power-Up supply crates
+    this.kilnSpawned = false;
+    this.kilnDefeated = false;
+    this.leviathanSpawned = false;
+    this.sectionName = 'THE DROP';
+  }
+
+  update(dt, world) {
+    // Parallax scrolling speeds (accelerates during Sector 4: The Bridge Run!)
+    const speedBoost = 1 + this.bridgeBlend * 0.45;
+    this.scrollFar = (this.scrollFar + 18 * speedBoost * dt) % (WIDTH * 2);
+    this.scrollMid = (this.scrollMid + 84 * speedBoost * dt) % 180;
+    const carW = (world && world.sprites && world.sprites.trainCar ? world.sprites.trainCar.width * 0.5 : 176) - 4;
+    this.scrollTrain = (this.scrollTrain + 235 * speedBoost * dt) % carW;
+    this.bridgeArchScroll = (this.bridgeArchScroll + 360 * dt) % 180;
+
+    if (world.stageClear || world.gameOver) return;
+
+    // Periodic Floating Supply Crates (Health Recovery & Weapon Power-Ups) across all sectors!
+    this.supplyTimer -= dt;
+    if (this.supplyTimer <= 0) {
+      this.supplyTimer = 15.5 + Math.random() * 4.5;
+      const needHp = world.player.hp <= 3;
+      const needPwr = world.player.weaponLevel < 3;
+      let dropType = 'power';
+      if (needHp && (!needPwr || Math.random() < 0.62)) {
+        dropType = 'health';
+      } else if (!needPwr) {
+        dropType = 'health';
+      }
+      world.enemies.push(new FloatingSupplyCrate(WIDTH + 22, 54 + Math.random() * 92, dropType));
+    }
+
+    const t = world.stageTime;
+
+    // -----------------------------------------
+    // PHASE 1: 0:00–0:45 (THE DROP)
+    // -----------------------------------------
+    if (t < 45) {
+      if (this.phase !== 1) {
+        this.phase = 1;
+        this.sectionName = 'THE DROP';
+        world.showBanner('STAGE 1: SCRAPYARD EXPRESS', 'SECTOR 1 // THE DROP', 2.8);
+      }
+
+      this.waveTimer -= dt;
+      if (this.waveTimer <= 0) {
+        this.waveTimer = 2.3;
+        const roll = Math.random();
+        if (t > 24 && roll < 0.28) {
+          // Heavy Assault Gunship mini-threat
+          world.enemies.push(new HeavyGunship(58 + Math.random() * 54));
+        } else if (t > 12 && roll < 0.6) {
+          // High-speed Delta-Wing Interceptor V-formation
+          const yBase = 48 + Math.random() * 75;
+          world.enemies.push(new Interceptor(WIDTH + 20, yBase));
+          world.enemies.push(new Interceptor(WIDTH + 52, clamp(yBase - 22, 32, 165)));
+          world.enemies.push(new Interceptor(WIDTH + 52, clamp(yBase + 22, 32, 165)));
+        } else {
+          // Classic Scout Drone squad
+          const yBase = 48 + Math.random() * 115;
+          const count = 3 + Math.floor(Math.random() * 2);
+          const isSwooper = t > 18 && Math.random() < 0.45;
+          for (let i = 0; i < count; i++) {
+            world.enemies.push(
+              new ScoutDrone(WIDTH + 20 + i * 26, clamp(yBase + (i - 1) * 16, 34, 178), isSwooper ? 'swooper' : 'sine')
+            );
+          }
+        }
+      }
+
+      this.crateTimer -= dt;
+      if (this.crateTimer <= 0) {
+        this.crateTimer = 4.2 + Math.random() * 2.2;
+        if (t > 20 && Math.random() < 0.4) {
+          world.enemies.push(new ShieldWalker(WIDTH + 24));
+        } else {
+          world.enemies.push(new CargoCrate(WIDTH + 20));
+        }
+      }
+      return;
+    }
+
+    // -----------------------------------------
+    // PHASE 2: 0:45–1:30 (THE GAUNTLET)
+    // -----------------------------------------
+    if (t < 90) {
+      if (this.phase !== 2) {
+        this.phase = 2;
+        this.sectionName = 'THE GAUNTLET';
+        this.waveTimer = 0.8;
+        world.showBanner('SECTOR 2 // THE GAUNTLET', 'GRAZE PATTERNS TO COOL REACTOR', 2.6);
+      }
+
+      // 2.5s pacing breather before KILN-04 enters so player can collect pickups & brace!
+      if (t < 87.5) {
+        this.waveTimer -= dt;
+        if (this.waveTimer <= 0) {
+          this.waveTimer = 3.1;
+          const stepNum = Math.floor((t - 45) / 3.2);
+          const patterns = ['fan', 'ring', 'spiral'];
+          const pat = patterns[stepNum % patterns.length];
+
+          // Alternate Rail-Turrets and Shielded Striders on the train roof
+          if (stepNum % 3 === 1) {
+            world.enemies.push(new ShieldWalker(WIDTH + 26));
+          } else {
+            world.enemies.push(new RailTurret(WIDTH + 22, pat));
+          }
+
+          // Air support: Heavy Gunship or Interceptor / Drone escorts
+          if (stepNum % 4 === 2) {
+            world.enemies.push(new HeavyGunship(54 + Math.random() * 48));
+          } else if (Math.random() < 0.5) {
+            world.enemies.push(new Interceptor(WIDTH + 30, 48 + Math.random() * 56));
+            world.enemies.push(new Interceptor(WIDTH + 68, 72 + Math.random() * 56));
+          } else {
+            world.enemies.push(new ScoutDrone(WIDTH + 30, 52 + Math.random() * 60, 'swooper'));
+            world.enemies.push(new ScoutDrone(WIDTH + 60, 80 + Math.random() * 60, 'sine'));
+          }
+        }
+      }
+      return;
+    }
+
+    // -----------------------------------------
+    // PHASE 3: 1:30–2:00 (MID-BOSS: KILN-04)
+    // -----------------------------------------
+    if (!this.kilnDefeated) {
+      if (this.phase !== 3) {
+        this.phase = 3;
+        this.sectionName = 'MID-BOSS: KILN-04';
+        audio.setMusicMode('midboss');
+        audio.playWarning();
+        world.showBanner('WARNING // KILN-04', 'DESTROY REAR FUEL TANK FOR INSTA-KILL', 2.8);
+      }
+
+      if (!this.kilnSpawned) {
+        this.kilnSpawned = true;
+        const kiln = new Kiln04MidBoss();
+        world.enemies.push(kiln);
+        world.activeBoss = kiln;
+      } else if (!world.activeBoss || world.activeBoss.dead) {
+        this.kilnDefeated = true;
+        // Smoothly advance timeline to 2:00 (120s) if defeated early so pacing stays electric!
+        if (world.stageTime < 118.5) {
+          world.stageTime = 118.5;
+        }
+      }
+      return;
+    }
+
+    // -----------------------------------------
+    // PHASE 4: 2:00–2:30 (THE BRIDGE RUN — AERIAL INTERCEPT)
+    // -----------------------------------------
+    if (t < 150) {
+      if (this.phase !== 4) {
+        this.phase = 4;
+        this.sectionName = 'THE BRIDGE RUN';
+        this.waveTimer = 0.7;
+        this.bridgeWaveIdx = 0;
+        audio.setMusicMode('stage');
+        world.showBanner('SECTOR 4 // THE BRIDGE RUN', 'HIGH-SPEED AERIAL INTERCEPT — SAVE OVERHEAT!', 2.8);
+      }
+
+      // High visibility! Smoothly bring in rushing viaduct steel arches & speed lines
+      world.tunnelDarkness = 0;
+      this.bridgeBlend = clamp(this.bridgeBlend + dt * 1.6, 0, 1);
+
+      // 2.5s pacing breather before IRONCLAD LEVIATHAN arrives!
+      if (t < 147.5) {
+        this.waveTimer -= dt;
+        if (this.waveTimer <= 0) {
+          this.bridgeWaveIdx++;
+          const pat = this.bridgeWaveIdx % 4;
+
+          if (pat === 1) {
+            // Orbital-Frame Striker V-formation + diagonal Proximity Mine cluster
+            this.waveTimer = 2.4;
+            const yBase = 58 + Math.random() * 55;
+            world.enemies.push(new Interceptor(WIDTH + 20, yBase));
+            world.enemies.push(new Interceptor(WIDTH + 54, clamp(yBase - 24, 34, 165)));
+            world.enemies.push(new Interceptor(WIDTH + 54, clamp(yBase + 24, 34, 165)));
+            for (let i = 0; i < 3; i++) {
+              world.enemies.push(
+                new TunnelMine(WIDTH + 80 + i * 24, clamp(120 + (i - 1) * 26, 40, TRAIN_DECK_Y - 22), -125, 0)
+              );
+            }
+          } else if (pat === 2) {
+            // Heavy Orbital Hover-Mech + Shielded Strider on train deck
+            this.waveTimer = 3.0;
+            world.enemies.push(new HeavyGunship(56 + Math.random() * 48));
+            world.enemies.push(new ShieldWalker(WIDTH + 28));
+            world.enemies.push(new ScoutDrone(WIDTH + 40, 125, 'swooper'));
+          } else if (pat === 3) {
+            // High-speed Drone & Striker crossfire + tight Mine wall (juicy Overheat target!)
+            this.waveTimer = 2.5;
+            world.enemies.push(new Interceptor(WIDTH + 20, 48));
+            world.enemies.push(new Interceptor(WIDTH + 48, 138));
+            for (let i = 0; i < 4; i++) {
+              world.enemies.push(
+                new TunnelMine(WIDTH + 30 + i * 18, 48 + i * 34, -138, (Math.random() - 0.5) * 24)
+              );
+            }
+          } else {
+            // Twin Orbital Hover-Mech Pincer Escort!
+            this.waveTimer = 3.6;
+            world.enemies.push(new HeavyGunship(52));
+            world.enemies.push(new HeavyGunship(136));
+          }
+        }
+      }
+      return;
+    }
+
+    // -----------------------------------------
+    // PHASE 5: 2:30+ (BOSS: IRONCLAD LEVIATHAN)
+    // -----------------------------------------
+    world.tunnelDarkness = 0;
+    this.bridgeBlend = clamp(this.bridgeBlend - dt * 1.4, 0, 1);
+
+    if (this.phase !== 5) {
+      this.phase = 5;
+      this.sectionName = 'BOSS: LEVIATHAN';
+      audio.setMusicMode('boss');
+      audio.playWarning();
+      world.showBanner('WARNING // IRONCLAD LEVIATHAN', 'SHEAR OFF WEAPON MOUNTS TO EXPOSE CORE', 3.0);
+    }
+
+    if (!this.leviathanSpawned) {
+      this.leviathanSpawned = true;
+      const boss = new IroncladLeviathan();
+      world.enemies.push(boss);
+      world.activeBoss = boss;
+    }
+  }
+
+  renderBackground(ctx, world) {
+    // 1. Painted Metal Slug Industrial Canyon & Refinery Backdrop (seamless mirror-scroll)
+    if (world.sprites && world.sprites.bgCanyon) {
+      const bg = world.sprites.bgCanyon;
+      const off = Math.floor(this.scrollFar) % (WIDTH * 2);
+      // Draw normal tile, then horizontally mirrored tile for seamless infinite canyon scroll
+      const drawMirrored = (xPos, mirrored) => {
+        if (xPos + WIDTH < 0 || xPos > WIDTH) return;
+        ctx.save();
+        if (mirrored) {
+          ctx.translate(xPos + WIDTH, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(bg, 0, 0, WIDTH, 232);
+        } else {
+          ctx.drawImage(bg, xPos, 0, WIDTH, 232);
+        }
+        ctx.restore();
+      };
+      drawMirrored(-off, false);
+      drawMirrored(WIDTH - off, true);
+      drawMirrored(WIDTH * 2 - off, false);
+    } else {
+      ctx.fillStyle = '#1b141e';
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    }
+
+    // 2. Cool Twilight Indigo/Cyan Atmospheric Depth Haze (high contrast against warm fire, gold, & magenta!)
+    const hazeGrad = ctx.createLinearGradient(0, 0, 0, TRAIN_DECK_Y);
+    hazeGrad.addColorStop(0, 'rgba(10, 18, 42, 0.42)');
+    hazeGrad.addColorStop(0.55, 'rgba(18, 28, 56, 0.24)');
+    hazeGrad.addColorStop(1, 'rgba(8, 16, 34, 0.52)');
+    ctx.fillStyle = hazeGrad;
+    ctx.fillRect(0, 0, WIDTH, TRAIN_DECK_Y);
+
+    // Subtle sweeping twilight searchlights in the distant refinery sky
+    const tLight = performance.now() * 0.0007;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 2; i++) {
+      const lx = i === 0 ? 120 : 350;
+      const sway = Math.sin(tLight + i * 2.1) * 75;
+      ctx.fillStyle = 'rgba(0, 210, 255, 0.045)';
+      ctx.beginPath();
+      ctx.moveTo(lx - 8, TRAIN_DECK_Y);
+      ctx.lineTo(lx + 8, TRAIN_DECK_Y);
+      ctx.lineTo(lx + sway + 46, 0);
+      ctx.lineTo(lx + sway - 46, 0);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 3. Fast Midground Steel Trestle Pylons & Rushing Spark Streaks
+    const midOff = Math.floor(this.scrollMid);
+    for (let x = -midOff; x < WIDTH + 180; x += 180) {
+      ctx.fillStyle = 'rgba(12, 18, 32, 0.78)';
+      ctx.fillRect(x, 0, 12, TRAIN_DECK_Y);
+      ctx.fillStyle = 'rgba(65, 95, 138, 0.5)';
+      ctx.fillRect(x + 2, 0, 2, TRAIN_DECK_Y);
+      // Cyan + amber industrial beacon lights on girder
+      ctx.fillStyle = PALETTE.c2;
+      ctx.fillRect(x + 4, 24, 4, 3);
+      ctx.fillStyle = PALETTE.y2;
+      ctx.fillRect(x + 4, 52, 4, 2);
+    }
+
+    // Diagonal rushing embers/sparks across the dusk air
+    const tEmber = performance.now() * 0.001;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 14; i++) {
+      const ex = (WIDTH - ((tEmber * (140 + (i % 4) * 35) + i * 73) % (WIDTH + 40))) + 20;
+      const ey = ((i * 37 + tEmber * 22) % (TRAIN_DECK_Y - 12));
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 220, 130, 0.45)' : 'rgba(255, 110, 35, 0.4)';
+      ctx.fillRect(Math.round(ex), Math.round(ey), 4 + (i % 3), 1);
+    }
+    ctx.restore();
+
+    // 4. Sector 4: High-Speed Steel Viaduct Bridge Arches & Wind Speed-Lines (100% High Visibility!)
+    if (this.bridgeBlend > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = this.bridgeBlend * 0.85;
+      const bOff = Math.floor(this.bridgeArchScroll);
+      // Upper steel bridge truss beam
+      ctx.fillStyle = '#182235';
+      ctx.fillRect(0, 0, WIDTH, 10);
+      ctx.fillStyle = '#3c5278';
+      ctx.fillRect(0, 9, WIDTH, 2);
+
+      // Rushing diagonal suspension cables & vertical viaduct ribs
+      ctx.strokeStyle = 'rgba(72, 106, 152, 0.55)';
+      ctx.lineWidth = 2;
+      for (let x = -bOff; x < WIDTH + 180; x += 180) {
+        ctx.fillStyle = '#162033';
+        ctx.fillRect(x, 0, 14, TRAIN_DECK_Y);
+        ctx.fillStyle = '#4f6d9c';
+        ctx.fillRect(x + 2, 0, 2, TRAIN_DECK_Y);
+        // Diagonal bridge truss bracing
+        ctx.beginPath();
+        ctx.moveTo(x + 14, 10);
+        ctx.lineTo(x + 90, TRAIN_DECK_Y);
+        ctx.moveTo(x + 180, 10);
+        ctx.lineTo(x + 90, TRAIN_DECK_Y);
+        ctx.stroke();
+        // Crisp cyan navigation strobe on each bridge tower
+        ctx.fillStyle = PALETTE.c2;
+        ctx.fillRect(x + 4, 14, 6, 3);
+      }
+
+      // High-speed horizontal wind streaks across the exposed canyon bridge
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = 'rgba(180, 235, 255, 0.22)';
+      const wt = performance.now() * 0.001;
+      for (let i = 0; i < 8; i++) {
+        const wx = WIDTH - ((wt * (420 + i * 35) + i * 97) % (WIDTH + 80)) + 40;
+        const wy = 24 + ((i * 29) % (TRAIN_DECK_Y - 40));
+        ctx.fillRect(Math.round(wx), wy, 26 + (i % 3) * 14, 1);
+      }
+      ctx.restore();
+    }
+
+    // 5. Speeding Metal Slug Armored Freight Train Cars along TRAIN_DECK_Y
+    ctx.fillStyle = '#0d0f17';
+    ctx.fillRect(0, TRAIN_DECK_Y, WIDTH, HEIGHT - TRAIN_DECK_Y);
+
+    if (world.sprites && world.sprites.trainCar) {
+      const car = world.sprites.trainCar;
+      const cw = car.width * 0.5;
+      const ch = car.height * 0.5;
+      const step = cw - 4;
+      const trainOff = Math.floor(this.scrollTrain) % step;
+      for (let x = -trainOff - step; x < WIDTH + step; x += step) {
+        ctx.drawImage(car, x, TRAIN_DECK_Y - 2, cw, ch);
+      }
+    }
+
+    // Crisp bright steel rail gleam + rushing track bed at bottom edge
+    ctx.fillStyle = PALETTE.g3;
+    ctx.fillRect(0, HEIGHT - 5, WIDTH, 2);
+    ctx.fillStyle = '#141722';
+    ctx.fillRect(0, HEIGHT - 3, WIDTH, 3);
+  }
+
+  renderLightingOverlay(ctx, world) {
+    // Darkened tunnel lighting pass (keeps player heat aura & bullets glowing brightly)
+    if (world.tunnelDarkness > 0.02) {
+      ctx.save();
+      ctx.fillStyle = `rgba(6, 8, 16, ${world.tunnelDarkness * 0.62})`;
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+      // Headlight / glow cutout around player mech
+      ctx.globalCompositeOperation = 'lighter';
+      const px = Math.round(world.player.x);
+      const py = Math.round(world.player.y);
+      const grad = ctx.createRadialGradient(px + 20, py, 6, px + 20, py, 95);
+      grad.addColorStop(0, 'rgba(255, 220, 150, 0.22)');
+      grad.addColorStop(1, 'rgba(255, 220, 150, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(px + 20, py, 95, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}

@@ -1,0 +1,1851 @@
+import { PALETTE } from './sprites.js';
+import { audio } from './audio.js';
+
+export const WIDTH = 480;
+export const HEIGHT = 270;
+export const TRAIN_DECK_Y = 216;
+
+export const LOADOUT_OPTIONS = {
+  mainGun: [
+    { id: 'gatling', name: 'GATLING', desc: 'FAST STEADY FIRE  / LOW HEAT' },
+    { id: 'scattergun', name: 'SCATTERGUN', desc: 'WIDE SPREAD / HIGH CLOSE DPS' },
+    { id: 'plasma', name: 'PLASMA', desc: 'PIERCING BOLTS / HIGH HEAT' },
+  ],
+  shoulder: [
+    { id: 'missiles', name: 'LOCK-ON MISSILES', desc: '4 HOMING WARHEADS / HIGH HEAT' },
+    { id: 'railgun', name: 'HEAVY RAILGUN', desc: 'PIERCING SLUG / MASSIVE IMPACT' },
+  ],
+  booster: [
+    { id: 'fury', name: 'FURY CORE', desc: '+30% HEAT CHARGE / WIDER OVERHEAT BLAST' },
+    { id: 'cryo', name: 'CRYO-PACK', desc: '0.9s SHORT LOCKOUT / FASTER COOLING' },
+  ],
+};
+
+export function clamp(v, min, max) {
+  return v < min ? min : v > max ? max : v;
+}
+
+export function distSq(ax, ay, bx, by) {
+  const dx = ax - bx;
+  const dy = ay - by;
+  return dx * dx + dy * dy;
+}
+
+export class GameWorld {
+  constructor(sprites, loadout) {
+    this.sprites = sprites;
+    this.loadout = { ...loadout };
+
+    this.player = new Player(this, loadout);
+    this.playerBullets = [];
+    this.enemyBullets = [];
+    this.enemies = [];
+    this.particles = [];
+    this.casings = [];
+    this.afterimages = [];
+    this.shockwaves = [];
+    this.floatingTexts = [];
+    this.railBeams = [];
+    this.pickups = [];
+    this.explosionSprites = [];
+    this.hitSplashes = [];
+    this.scorchMarks = [];
+    this.shrapnel = [];
+
+    // Juice & timing (Steve Swink Game Feel: spring camera lead + directional recoil shake + scaled hitstop)
+    this.hitstop = 0;
+    this.shakeMag = 0;
+    this.shakeDirX = 0;
+    this.shakeDirY = 0;
+    this.shakePhase = 0;
+    this.camLeadX = 0;
+    this.camLeadY = 0;
+    this.flashAlpha = 0;
+    this.flashColor = '#ffffff';
+    this.damageVignette = 0;
+
+    // Scoring & progression
+    this.score = 0;
+    this.chain = 1;
+    this.chainTimer = 0;
+    this.maxChain = 1;
+    this.hitsTaken = 0;
+    this.grazeCount = 0;
+    this.partBreaks = 0;
+    this.stageTime = 0;
+    this.clearTime = 0;
+    this.stageClear = false;
+    this.gameOver = false;
+
+    // Atmosphere
+    this.tunnelDarkness = 0; // 0..1 controlled by stage1.js
+    this.bannerText = '';
+    this.bannerSub = '';
+    this.bannerTimer = 0;
+    this.activeBoss = null;
+  }
+
+  triggerHitstop(frames = 2) {
+    this.hitstop = Math.max(this.hitstop, frames / 60);
+  }
+
+  addShake(mag, dx = 0, dy = 0) {
+    if (mag >= this.shakeMag) {
+      this.shakeMag = Math.min(14, mag);
+      this.shakeDirX = dx;
+      this.shakeDirY = dy;
+    }
+  }
+
+  triggerFlash(alpha = 0.5, color = '#ffffff') {
+    this.flashAlpha = Math.max(this.flashAlpha, alpha);
+    this.flashColor = color;
+  }
+
+  showBanner(title, sub = '', duration = 2.6) {
+    this.bannerText = title;
+    this.bannerSub = sub;
+    this.bannerTimer = duration;
+  }
+
+  addScore(basePoints, x = null, y = null, label = null, color = PALETTE.y2, useMultiplier = true) {
+    const redMult = this.player.isRedZone() ? 2 : 1;
+    const mult = useMultiplier ? this.chain * redMult : 1;
+    const pts = Math.round(basePoints * mult);
+    this.score += pts;
+    if (x !== null && y !== null) {
+      const text = label ? `${label} +${pts}` : `+${pts}`;
+      this.addFloatingText(x, y, text, color, label ? 1.15 : 0.75);
+    }
+    return pts;
+  }
+
+  registerKill(x, y, basePoints, label = null) {
+    this.addScore(basePoints, x, y, label, PALETTE.y3, true);
+    this.chain = Math.min(8, this.chain + 1);
+    this.maxChain = Math.max(this.maxChain, this.chain);
+    this.chainTimer = 2.0;
+    this.triggerHitstop(1); // Subtle 1-frame kinesthetic snap on every kill
+    audio.playChainKill(this.chain);
+  }
+
+  cancelEnemyBullets(bonusPerBullet = 50) {
+    // Classic CAVE / Treasure bullet-cancel: converts all active enemy bullets into score sparks!
+    let count = 0;
+    for (let i = this.enemyBullets.length - 1; i >= 0; i--) {
+      const b = this.enemyBullets[i];
+      this.score += bonusPerBullet * this.chain;
+      this.spawnSparks(b.x, b.y, 3, PALETTE.c2);
+      count++;
+    }
+    this.enemyBullets.length = 0;
+    if (count > 0) {
+      this.addFloatingText(WIDTH / 2, 74, `BULLET CANCEL x${count}!`, PALETTE.c2, 1.15);
+    }
+  }
+
+  addFloatingText(x, y, text, color = '#ffffff', life = 0.9) {
+    this.floatingTexts.push({
+      x,
+      y,
+      vy: -26,
+      text,
+      color,
+      life,
+      maxLife: life,
+    });
+  }
+
+  spawnCasing(x, y) {
+    this.casings.push({
+      x,
+      y,
+      vx: -35 - Math.random() * 55,
+      vy: -55 - Math.random() * 45,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 22,
+      life: 1.4,
+      bounced: false,
+    });
+  }
+
+  spawnExplosion(x, y, count = 14, heavy = false) {
+    audio.playExplosion(heavy);
+    if (heavy) {
+      this.addShake(9.5, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2);
+      this.triggerHitstop(2);
+      this.triggerFlash(0.22, '#fff5cc');
+    } else {
+      this.addShake(4.2, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4);
+    }
+
+    // Permanence (Vlambeer): stamp persistent scorch crater on the speeding train roof!
+    if (y >= TRAIN_DECK_Y - 64) {
+      this.scorchMarks.push({
+        x,
+        w: heavy ? 30 + Math.random() * 14 : 18 + Math.random() * 10,
+        glow: 1.0,
+      });
+    }
+
+    // Permanence (Vlambeer): flying dark steel shrapnel chunks that bounce off the train deck!
+    const chunkCount = heavy ? 8 : 4;
+    for (let k = 0; k < chunkCount; k++) {
+      this.shrapnel.push({
+        x: x + (Math.random() - 0.5) * 10,
+        y: y + (Math.random() - 0.5) * 10,
+        vx: -40 + (Math.random() - 0.5) * 180,
+        vy: -70 - Math.random() * 110,
+        size: heavy ? 3 + Math.random() * 3 : 2 + Math.random() * 2.5,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 18,
+        bounces: 0,
+        life: 1.5 + Math.random() * 0.6,
+      });
+    }
+
+    // Authentic 8-sprite Metal Slug chained & contextual explosions!
+    const primaryPool = ['fireball', 'burst', 'plasma', 'nova', 'electric'];
+    const bursts = heavy ? 4 : 2;
+    for (let b = 0; b < bursts; b++) {
+      const ox = b === 0 ? 0 : (Math.random() - 0.5) * (heavy ? 32 : 14);
+      const oy = b === 0 ? 0 : (Math.random() - 0.5) * (heavy ? 24 : 12);
+      const style =
+        heavy && b === 0
+          ? 'nova'
+          : primaryPool[(Math.floor(Math.random() * primaryPool.length) + b) % primaryPool.length];
+      this.explosionSprites.push({
+        x: x + ox,
+        y: y + oy,
+        age: -b * (heavy ? 0.065 : 0.055),
+        duration: heavy ? 0.58 + Math.random() * 0.12 : 0.42 + Math.random() * 0.1,
+        scale: heavy ? 0.88 + Math.random() * 0.36 : (b === 0 ? 0.68 : 0.48) + Math.random() * 0.18,
+        rot: Math.random() * Math.PI * 2,
+        flipX: Math.random() < 0.5 ? -1 : 1,
+        flipY: Math.random() < 0.5 ? -1 : 1,
+        style,
+        useRingMid: Math.random() < 0.65,
+        isPillar: false,
+      });
+    }
+
+    // Upright towering Metal Slug Blast Pillar whenever an explosion hits near the train deck!
+    if (y >= TRAIN_DECK_Y - 62) {
+      this.explosionSprites.push({
+        x: x + (Math.random() - 0.5) * 8,
+        y: TRAIN_DECK_Y - (heavy ? 30 : 22),
+        age: -0.02,
+        duration: heavy ? 0.62 : 0.48,
+        scale: heavy ? 1.05 : 0.72,
+        rot: 0,
+        flipX: Math.random() < 0.5 ? -1 : 1,
+        flipY: 1,
+        style: 'pillar',
+        useRingMid: false,
+        isPillar: true,
+      });
+    }
+
+    // Crisp pixel embers & flying debris sparks (no smooth circles!)
+    const sparkCount = Math.min(count, heavy ? 22 : 11);
+    for (let i = 0; i < sparkCount; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = (heavy ? 45 : 30) + Math.random() * (heavy ? 145 : 90);
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 8,
+        y: y + (Math.random() - 0.5) * 8,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 12,
+        size: 1.5 + Math.random() * 2,
+        color: i % 3 === 0 ? PALETTE.f3 : i % 2 === 0 ? PALETTE.f2 : PALETTE.f1,
+        life: 0.22 + Math.random() * 0.26,
+        maxLife: 0.48,
+        additive: true,
+        drag: 0.92,
+        gravity: 95,
+      });
+    }
+  }
+
+  spawnSparks(x, y, count = 6, color = PALETTE.y3, baseVx = 0, baseVy = 0) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 40 + Math.random() * 110;
+      this.particles.push({
+        x,
+        y,
+        vx: baseVx + Math.cos(a) * spd,
+        vy: baseVy + Math.sin(a) * spd,
+        size: 1.5 + Math.random() * 1.5,
+        color: i % 2 === 0 ? color : '#ffffff',
+        life: 0.15 + Math.random() * 0.16,
+        maxLife: 0.3,
+        additive: true,
+        drag: 0.93,
+        gravity: 90,
+      });
+    }
+  }
+
+  spawnSmoke(x, y, vx = -40, vy = -22, size = 5) {
+    this.particles.push({
+      x: x + (Math.random() - 0.5) * 4,
+      y: y + (Math.random() - 0.5) * 4,
+      vx: vx + (Math.random() - 0.5) * 16,
+      vy: vy + (Math.random() - 0.5) * 12,
+      size,
+      color: Math.random() < 0.4 ? PALETTE.g1 : PALETTE.g2,
+      life: 0.45 + Math.random() * 0.3,
+      maxLife: 0.75,
+      additive: false,
+      drag: 0.97,
+      gravity: -14,
+    });
+  }
+
+  spawnEnemyBullet(x, y, vx, vy, style = 'cyan', radius = 3.5) {
+    this.enemyBullets.push({
+      x,
+      y,
+      vx,
+      vy,
+      style, // 'cyan', 'magenta', 'flame', 'orb'
+      radius,
+      grazed: false,
+      age: 0,
+    });
+  }
+
+  spawnPickup(x, y, type = 'health') {
+    this.pickups.push({
+      x,
+      y,
+      vx: -32,
+      vy: -38,
+      type, // 'health' | 'power'
+      age: 0,
+      life: 11.0,
+    });
+  }
+
+  spawnDebrisSprite(sprite, x, y, vx = -30, vy = -85, scale = 1) {
+    this.particles.push({
+      x,
+      y,
+      vx,
+      vy,
+      sprite,
+      scale,
+      rot: 0,
+      vrot: (Math.random() < 0.5 ? -1 : 1) * (4 + Math.random() * 4),
+      life: 1.6,
+      maxLife: 1.6,
+      additive: false,
+      drag: 0.99,
+      gravity: 220,
+      isDebris: true,
+    });
+  }
+
+  update(dt, input) {
+    // Input buffering stays responsive even during hitstop frames!
+    if (!this.gameOver && !this.player.isDying) {
+      if (input.overheatPressed) this.player.overheatBuffer = 0.13;
+      if (input.shoulder) this.player.shoulderBuffer = 0.11;
+    }
+
+    // Hitstop freezes combat simulation for crisp impact weight
+    if (this.hitstop > 0) {
+      this.hitstop -= dt;
+      this.shakePhase += dt * 75;
+      this.shakeMag = Math.max(0, this.shakeMag - dt * 16);
+      return;
+    }
+
+    if (!this.stageClear && !this.gameOver) {
+      this.stageTime += dt;
+    }
+
+    if (this.bannerTimer > 0) this.bannerTimer -= dt;
+    if (this.flashAlpha > 0) this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.8);
+    if (this.damageVignette > 0) this.damageVignette = Math.max(0, this.damageVignette - dt * 2.2);
+    if (this.shakeMag > 0) {
+      this.shakePhase += dt * 75;
+      this.shakeMag = Math.max(0, this.shakeMag - dt * 26);
+    }
+
+    // Smooth camera lead responding to player velocity (Swink spatial elasticity)
+    if (!this.gameOver) {
+      const targetLeadX = clamp(-this.player.vx * 0.032, -8, 8);
+      const targetLeadY = clamp(-this.player.vy * 0.022, -5, 5);
+      const camEase = 1 - Math.exp(-7 * dt);
+      this.camLeadX += (targetLeadX - this.camLeadX) * camEase;
+      this.camLeadY += (targetLeadY - this.camLeadY) * camEase;
+    }
+
+    // Kill chain decay
+    if (this.chainTimer > 0) {
+      this.chainTimer -= dt;
+      if (this.chainTimer <= 0) {
+        this.chain = 1;
+        this.chainTimer = 0;
+      }
+    }
+
+    // Update Player
+    if (!this.gameOver) {
+      this.player.update(dt, input);
+    }
+
+    // Update Railgun beams
+    for (let i = this.railBeams.length - 1; i >= 0; i--) {
+      const rb = this.railBeams[i];
+      rb.life -= dt;
+      if (rb.life <= 0) this.railBeams.splice(i, 1);
+    }
+
+    // Update Shockwaves (including Thermal Vent bullet-erasing wave)
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.r += sw.speed * dt;
+      sw.life -= dt;
+      if (sw.isThermal) {
+        const r2 = sw.r * sw.r;
+        // Erase enemy bullets inside expanding shockwave -> 50 bonus pts scaled by kill chain
+        for (let j = this.enemyBullets.length - 1; j >= 0; j--) {
+          const b = this.enemyBullets[j];
+          if (distSq(sw.x, sw.y, b.x, b.y) <= r2) {
+            const pts = 50 * this.chain;
+            this.score += pts;
+            this.spawnSparks(b.x, b.y, 3, PALETTE.c2);
+            this.enemyBullets.splice(j, 1);
+          }
+        }
+        // Heavy AoE damage once per enemy/part
+        for (const e of this.enemies) {
+          if (e.dead || sw.hitSet.has(e)) continue;
+          if (distSq(sw.x, sw.y, e.x, e.y) <= (sw.r + (e.radius || 16)) ** 2) {
+            sw.hitSet.add(e);
+            e.takeDamage(140, this, true, sw.x, sw.y);
+          }
+        }
+      }
+      if (sw.life <= 0 || sw.r >= sw.maxR) {
+        this.shockwaves.splice(i, 1);
+      }
+    }
+
+    // Update Player Bullets
+    for (let i = this.playerBullets.length - 1; i >= 0; i--) {
+      const b = this.playerBullets[i];
+      b.age += dt;
+      if (b.homing) {
+        // Lock-on missile guidance
+        let target = null;
+        let bestD2 = Infinity;
+        for (const e of this.enemies) {
+          if (e.dead || e.untargetable) continue;
+          const pts = e.getTargetPoints ? e.getTargetPoints() : [{ x: e.x, y: e.y }];
+          for (const pt of pts) {
+            const d2 = distSq(b.x, b.y, pt.x, pt.y);
+            if (d2 < bestD2) {
+              bestD2 = d2;
+              target = pt;
+            }
+          }
+        }
+        if (target) {
+          const desired = Math.atan2(target.y - b.y, target.x - b.x);
+          const cur = Math.atan2(b.vy, b.vx);
+          let diff = desired - cur;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const turn = clamp(diff, -8.5 * dt, 8.5 * dt);
+          const spd = Math.min(390, Math.hypot(b.vx, b.vy) + 340 * dt);
+          const na = cur + turn;
+          b.vx = Math.cos(na) * spd;
+          b.vy = Math.sin(na) * spd;
+        }
+        if (Math.random() < 0.65) {
+          this.spawnSmoke(b.x - 4, b.y, -25, 0, 3);
+        }
+      }
+
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      if (b.x < -30 || b.x > WIDTH + 40 || b.y < -30 || b.y > HEIGHT + 30 || b.age > b.maxAge) {
+        this.playerBullets.splice(i, 1);
+        continue;
+      }
+
+      // Check collision with enemies
+      let consumed = false;
+      for (const e of this.enemies) {
+        if (e.dead) continue;
+        if (b.pierce && b.hitSet && b.hitSet.has(e)) continue;
+        if (e.hitTest && e.hitTest(b.x, b.y, b.radius)) {
+          e.takeDamage(b.damage, this, b.heavy, b.x, b.y);
+          if (b.heatOnHit) {
+            this.player.addHeat(b.heatOnHit);
+          }
+          // Crisp 2-frame Vlambeer armor impact splash right at the hit point!
+          this.hitSplashes.push({
+            x: b.x,
+            y: b.y,
+            size: b.heavy ? 9 : 6,
+            color: b.color || PALETTE.y3,
+            life: 0.055,
+            maxLife: 0.055,
+          });
+          this.spawnSparks(b.x, b.y, b.heavy ? 7 : 4, b.color);
+          audio.playHit();
+          if (b.pierce) {
+            if (!b.hitSet) b.hitSet = new Set();
+            b.hitSet.add(e);
+          } else {
+            consumed = true;
+            break;
+          }
+        }
+      }
+      if (consumed) {
+        this.playerBullets.splice(i, 1);
+      }
+    }
+
+    // Update Enemies
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      e.update(dt, this);
+      if (e.dead) {
+        if (this.activeBoss === e) this.activeBoss = null;
+        this.enemies.splice(i, 1);
+      }
+    }
+
+    // Update Enemy Bullets + Graze & Player Hit Detection (shmups.system11.org precision standard!)
+    // Tight 14x14px core hurtbox + forgiving 0.55x bullet core collision for fair weaving, with 9px graze rim
+    const p = this.player;
+    const hurtHalfW = 7;
+    const hurtHalfH = 7;
+    const grazePad = 9;
+
+    for (let i = this.enemyBullets.length - 1; i >= 0; i--) {
+      const b = this.enemyBullets[i];
+      b.age += dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      if (b.x < -24 || b.x > WIDTH + 24 || b.y < -24 || b.y > HEIGHT + 24 || b.age > 8) {
+        this.enemyBullets.splice(i, 1);
+        continue;
+      }
+
+      if (!this.gameOver && !p.isDying) {
+        const dx = Math.abs(b.x - p.x);
+        const dy = Math.abs(b.y - p.y);
+        const br = b.radius * 0.55; // Forgiving inner bullet core (CAVE / Treasure standard)
+        const isHit = dx <= hurtHalfW + br && dy <= hurtHalfH + br;
+        const isGraze = dx <= hurtHalfW + grazePad + b.radius && dy <= hurtHalfH + grazePad + b.radius;
+
+        if (isHit) {
+          if (p.invulnTimer <= 0) {
+            p.takeHit();
+            this.enemyBullets.splice(i, 1);
+            continue;
+          }
+        } else if (!b.grazed && isGraze) {
+          b.grazed = true;
+          p.onGraze(b.x, b.y);
+        }
+      }
+    }
+
+    // Enemy body contact check
+    if (!this.gameOver && !p.isDying && p.invulnTimer <= 0) {
+      for (const e of this.enemies) {
+        if (e.dead || e.noBodyDamage) continue;
+        if (e.hitTest && e.hitTest(p.x, p.y, 6)) {
+          p.takeHit();
+          break;
+        }
+      }
+    }
+
+    // Update Brass Shell Casings
+    for (let i = this.casings.length - 1; i >= 0; i--) {
+      const c = this.casings[i];
+      c.vy += 310 * dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.rot += c.vrot * dt;
+      c.life -= dt;
+      if (c.y >= TRAIN_DECK_Y - 1 && !c.bounced) {
+        c.y = TRAIN_DECK_Y - 1;
+        c.vy = -c.vy * 0.42;
+        c.vx -= 60; // swept backward by speeding train roof
+        c.bounced = true;
+      }
+      if (c.life <= 0 || c.x < -10) {
+        this.casings.splice(i, 1);
+      }
+    }
+
+    // Update Afterimages
+    for (let i = this.afterimages.length - 1; i >= 0; i--) {
+      const a = this.afterimages[i];
+      a.life -= dt;
+      if (a.life <= 0) this.afterimages.splice(i, 1);
+    }
+
+    // Update Particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.life -= dt;
+      if (pt.life <= 0) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      pt.vy += pt.gravity * dt;
+      const damp = Math.pow(pt.drag, dt * 60);
+      pt.vx *= damp;
+      pt.vy *= damp;
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      if (pt.isDebris) {
+        pt.rot += pt.vrot * dt;
+        if (Math.random() < 0.45) {
+          this.spawnSparks(pt.x, pt.y, 1, PALETTE.f2);
+        }
+      }
+    }
+
+    // Update Floating Pickups (Health Recovery & Weapon Power-Ups) with soft magnet pull
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const pk = this.pickups[i];
+      pk.age += dt;
+      pk.life -= dt;
+
+      // Gentle float + hover bob
+      pk.vy += (-Math.sin(pk.age * 4) * 18 - pk.vy) * Math.min(1, dt * 3);
+      pk.vx += (-36 - pk.vx) * Math.min(1, dt * 2);
+
+      // Magnetic pull toward player when close
+      if (!this.gameOver && !p.isDying) {
+        const dx = p.x - pk.x;
+        const dy = p.y - pk.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 78 && d > 1) {
+          const pull = (1 - d / 78) * 320;
+          pk.vx += (dx / d) * pull * dt * 8;
+          pk.vy += (dy / d) * pull * dt * 8;
+        }
+        if (d < 22) {
+          p.collectPickup(pk.type);
+          this.pickups.splice(i, 1);
+          continue;
+        }
+      }
+
+      pk.x += pk.vx * dt;
+      pk.y = clamp(pk.y + pk.vy * dt, 26, TRAIN_DECK_Y - 16);
+
+      if (pk.life <= 0 || pk.x < -24) {
+        this.pickups.splice(i, 1);
+      }
+    }
+
+    // Update Hit Splashes, Train Scorch Marks & Bouncing Shrapnel Chunks (Vlambeer permanence!)
+    for (let i = this.hitSplashes.length - 1; i >= 0; i--) {
+      this.hitSplashes[i].life -= dt;
+      if (this.hitSplashes[i].life <= 0) this.hitSplashes.splice(i, 1);
+    }
+
+    for (let i = this.scorchMarks.length - 1; i >= 0; i--) {
+      const sc = this.scorchMarks[i];
+      sc.x -= 235 * dt; // Locked to the speeding train car roof!
+      sc.glow = Math.max(0, sc.glow - dt * 0.9);
+      if (sc.x + sc.w < -20) this.scorchMarks.splice(i, 1);
+    }
+
+    for (let i = this.shrapnel.length - 1; i >= 0; i--) {
+      const sh = this.shrapnel[i];
+      sh.vy += 340 * dt;
+      sh.x += sh.vx * dt;
+      sh.y += sh.vy * dt;
+      sh.rot += sh.vrot * dt;
+      sh.life -= dt;
+      if (sh.y >= TRAIN_DECK_Y - 1) {
+        sh.y = TRAIN_DECK_Y - 1;
+        if (sh.bounces < 2) {
+          sh.vy = -Math.abs(sh.vy) * 0.45;
+          sh.vx -= 75;
+          sh.bounces++;
+          this.spawnSparks(sh.x, TRAIN_DECK_Y - 1, 2, PALETTE.f2, -60, -25);
+        } else {
+          sh.vy = 0;
+          sh.vx = -235; // Rides backward on the speeding train roof!
+          sh.vrot = 0;
+        }
+      }
+      if (sh.life <= 0 || sh.x < -20) this.shrapnel.splice(i, 1);
+    }
+
+    // Update Metal Slug Sprite Explosions
+    for (let i = this.explosionSprites.length - 1; i >= 0; i--) {
+      const ex = this.explosionSprites[i];
+      ex.age += dt;
+      ex.y -= 10 * dt; // Slight upward billow
+      if (ex.age >= ex.duration) {
+        this.explosionSprites.splice(i, 1);
+      }
+    }
+
+    // Update Floating Texts
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = this.floatingTexts[i];
+      ft.y += ft.vy * dt;
+      ft.vy *= Math.pow(0.92, dt * 60);
+      ft.life -= dt;
+      if (ft.life <= 0) this.floatingTexts.splice(i, 1);
+    }
+  }
+
+  renderEntities(ctx) {
+    // 0. Persistent Scorch Craters & Ember Streaks on the Speeding Train Roof (Vlambeer Permanence!)
+    for (const sc of this.scorchMarks) {
+      const sx = Math.round(sc.x - sc.w / 2);
+      ctx.fillStyle = 'rgba(10, 10, 14, 0.82)';
+      ctx.fillRect(sx, TRAIN_DECK_Y - 2, Math.round(sc.w), 4);
+      if (sc.glow > 0.05) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = `rgba(255, 110, 20, ${sc.glow * 0.75})`;
+        ctx.fillRect(sx + 3, TRAIN_DECK_Y - 1, Math.max(2, Math.round(sc.w - 6)), 2);
+        ctx.restore();
+      }
+    }
+
+    // 1. Afterimages (crisp tinted mech ghost)
+    for (const a of this.afterimages) {
+      const alpha = (a.life / a.maxLife) * 0.55;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.globalCompositeOperation = 'lighter';
+      if (this.sprites.playerMech) {
+        const mw = this.sprites.playerMech.width * 0.5;
+        const mh = this.sprites.playerMech.height * 0.5;
+        ctx.drawImage(this.sprites.playerMech, Math.round(a.x - mw / 2), Math.round(a.y - mh / 2), mw, mh);
+      } else {
+        ctx.fillStyle = a.color;
+        ctx.fillRect(Math.round(a.x - 10), Math.round(a.y - 12), 20, 24);
+      }
+      ctx.restore();
+    }
+
+    // 2. Enemies
+    for (const e of this.enemies) {
+      e.render(ctx, this);
+    }
+
+    // 3. Player (hidden once final core detonation blows it apart)
+    if (!this.gameOver && !this.player.detonated) {
+      this.player.render(ctx);
+    }
+
+    // 4. Brass Shell Casings
+    ctx.fillStyle = PALETTE.y2;
+    for (const c of this.casings) {
+      ctx.save();
+      ctx.translate(Math.round(c.x), Math.round(c.y));
+      ctx.rotate(c.rot);
+      ctx.fillStyle = PALETTE.y2;
+      ctx.fillRect(-2, -1, 4, 2);
+      ctx.fillStyle = PALETTE.y3;
+      ctx.fillRect(-1, -1, 2, 1);
+      ctx.restore();
+    }
+
+    // 4b. Bouncing Dark Steel Shrapnel Chunks
+    for (const sh of this.shrapnel) {
+      ctx.save();
+      ctx.translate(Math.round(sh.x), Math.round(sh.y));
+      ctx.rotate(sh.rot);
+      ctx.fillStyle = PALETTE.g0;
+      ctx.fillRect(-sh.size / 2, -sh.size / 2, sh.size, sh.size);
+      ctx.fillStyle = PALETTE.g3;
+      ctx.fillRect(-sh.size / 2 + 0.5, -sh.size / 2 + 0.5, Math.max(1, sh.size - 1.5), Math.max(1, sh.size * 0.5));
+      ctx.restore();
+    }
+
+    // 5. Railgun Beams
+    for (const rb of this.railBeams) {
+      const t = rb.life / rb.maxLife;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = PALETTE.y2;
+      ctx.globalAlpha = t * 0.7;
+      ctx.fillRect(Math.round(rb.x), Math.round(rb.y - 6 * t), WIDTH - rb.x, Math.max(1, Math.round(12 * t)));
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = t;
+      ctx.fillRect(Math.round(rb.x), Math.round(rb.y - 2 * t), WIDTH - rb.x, Math.max(1, Math.round(4 * t)));
+      ctx.restore();
+    }
+
+    // 6. Player Bullets (semi-transparent 0.82 alpha so player fire NEVER hides enemy bullets!)
+    ctx.save();
+    ctx.globalAlpha = 0.82;
+    for (const b of this.playerBullets) {
+      ctx.save();
+      if (b.kind === 'plasma') {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = PALETTE.c1;
+        ctx.fillRect(Math.round(b.x - 11), Math.round(b.y - 3.5), 22, 7);
+        ctx.fillStyle = PALETTE.c2;
+        ctx.fillRect(Math.round(b.x - 9), Math.round(b.y - 2), 18, 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(b.x - 7), Math.round(b.y - 1), 15, 2);
+      } else if (b.kind === 'missile') {
+        const ang = Math.atan2(b.vy, b.vx);
+        const mspr = this.sprites.playerMissile;
+        ctx.translate(Math.round(b.x), Math.round(b.y));
+        ctx.rotate(ang);
+        if (mspr) {
+          const mw = mspr.width * 0.5;
+          const mh = mspr.height * 0.5;
+          ctx.drawImage(mspr, Math.round(-mw / 2), Math.round(-mh / 2), mw, mh);
+        } else {
+          ctx.fillStyle = PALETTE.g4;
+          ctx.fillRect(-6, -2.5, 9, 5);
+        }
+      } else if (b.kind === 'scatter') {
+        ctx.fillStyle = PALETTE.f0;
+        ctx.fillRect(Math.round(b.x - 4.5), Math.round(b.y - 3), 9, 6);
+        ctx.fillStyle = PALETTE.f2;
+        ctx.fillRect(Math.round(b.x - 3.5), Math.round(b.y - 2), 7, 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(b.x - 2), Math.round(b.y - 1), 5, 2);
+      } else {
+        // Chunky Gatling heavy tracer slug
+        ctx.fillStyle = PALETTE.f1;
+        ctx.fillRect(Math.round(b.x - 7), Math.round(b.y - 2.2), 14, 4.4);
+        ctx.fillStyle = PALETTE.y3;
+        ctx.fillRect(Math.round(b.x - 5), Math.round(b.y - 1.4), 11, 2.8);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(b.x - 2), Math.round(b.y - 0.8), 7, 1.6);
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // 6b. 2-Frame Bright Armor Impact Splashes right where shots connect!
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const hs of this.hitSplashes) {
+      const t = clamp(hs.life / hs.maxLife, 0, 1);
+      const s = Math.round(hs.size * (0.7 + 0.5 * (1 - t)));
+      const hx = Math.round(hs.x);
+      const hy = Math.round(hs.y);
+      ctx.fillStyle = hs.color;
+      ctx.fillRect(hx - s, hy - 1.5, s * 2, 3);
+      ctx.fillRect(hx - 1.5, hy - s, 3, s * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(hx - Math.round(s * 0.5), hy - Math.round(s * 0.5), s, s);
+    }
+    ctx.restore();
+
+    // 7. Non-additive particles (crisp pixel smoke & sheared debris — zero smooth circles!)
+    for (const pt of this.particles) {
+      if (pt.additive) continue;
+      if (pt.isDebris && pt.sprite) {
+        const sc = pt.scale || 1;
+        const dw = pt.sprite.width * sc;
+        const dh = pt.sprite.height * sc;
+        ctx.save();
+        ctx.translate(Math.round(pt.x), Math.round(pt.y));
+        ctx.rotate(pt.rot);
+        ctx.drawImage(pt.sprite, -dw / 2, -dh / 2, dw, dh);
+        ctx.restore();
+      } else {
+        const alpha = clamp(pt.life / pt.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.72;
+        ctx.fillStyle = pt.color;
+        const s = Math.max(2, Math.round(pt.size * (0.7 + 0.5 * (1 - alpha))));
+        ctx.fillRect(Math.round(pt.x - s / 2), Math.round(pt.y - s / 2), s, s);
+        ctx.restore();
+      }
+    }
+
+    // 7b. Authentic 8-Sprite Metal Slug Explosions (Pillar, Nova, Electric, Burst, Plasma, Fireball, Ring, Smoke!)
+    for (const ex of this.explosionSprites) {
+      if (ex.age < 0) continue;
+      const t = clamp(ex.age / ex.duration, 0, 1);
+
+      let spr = this.sprites.explosionFireball;
+      if (ex.isPillar) {
+        spr = t < 0.68 ? this.sprites.explosionPillar : this.sprites.explosionSmoke;
+      } else if (t < 0.36) {
+        spr =
+          ex.style === 'burst'
+            ? this.sprites.explosionBurst
+            : ex.style === 'plasma'
+              ? this.sprites.explosionPlasma
+              : ex.style === 'nova'
+                ? this.sprites.explosionNova
+                : ex.style === 'electric'
+                  ? this.sprites.explosionElectric
+                  : this.sprites.explosionFireball;
+      } else if (t < 0.68) {
+        spr = ex.useRingMid ? this.sprites.explosionRing : this.sprites.explosionFireball;
+      } else {
+        spr = this.sprites.explosionSmoke;
+      }
+      if (!spr) continue;
+
+      // Pop up fast, expand gently, fade cleanly at the end
+      const popScale = t < 0.16 ? 0.55 + (t / 0.16) * 0.45 : 1.0 + (t - 0.16) * 0.28;
+      const w = spr.width * 0.5 * ex.scale * popScale;
+      const h = spr.height * 0.5 * ex.scale * popScale;
+      const alpha = t > 0.74 ? clamp((1 - t) / 0.26, 0, 1) : 1;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(Math.round(ex.x), Math.round(ex.y));
+      ctx.rotate(ex.rot);
+      ctx.scale(ex.flipX || 1, ex.flipY || 1);
+      ctx.drawImage(spr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
+      // Brief white-hot ignition punch on first 16% of blast
+      if (t < 0.16) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = (1 - t / 0.16) * 0.8;
+        ctx.drawImage(spr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
+      }
+      ctx.restore();
+    }
+
+    // 8. Additive pixel sparks & embers (crisp squares, no smooth circles!)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const pt of this.particles) {
+      if (!pt.additive) continue;
+      const alpha = clamp(pt.life / pt.maxLife, 0, 1);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pt.color;
+      const s = Math.max(1, Math.round(pt.size * alpha + 1));
+      ctx.fillRect(Math.round(pt.x - s / 2), Math.round(pt.y - s / 2), s, s);
+    }
+    ctx.restore();
+
+    // 9. Hand-Drawn Pixel-Art Overheat Shockwave Ring (replaces smooth vector ctx.arc circle!)
+    const waveSpr = this.sprites.fxOverheatWave;
+    for (const sw of this.shockwaves) {
+      const alpha = clamp(sw.life / sw.maxLife, 0, 1);
+      if (waveSpr) {
+        const diam = sw.r * 2.15;
+        ctx.save();
+        ctx.globalAlpha = clamp(alpha * 1.35, 0, 1);
+        ctx.translate(Math.round(sw.x), Math.round(sw.y));
+        ctx.rotate((1 - alpha) * (sw.isThermal ? 1.8 : 0.9));
+        ctx.drawImage(waveSpr, Math.round(-diam / 2), Math.round(-diam / 2), Math.round(diam), Math.round(diam));
+        if (sw.isThermal && alpha > 0.35) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = (alpha - 0.35) * 0.9;
+          ctx.drawImage(waveSpr, Math.round(-diam / 2), Math.round(-diam / 2), Math.round(diam), Math.round(diam));
+        }
+        ctx.restore();
+      }
+    }
+
+    // 10b. Floating Health & Weapon Power-Up Pickups (clean sprite-pulsing + pixel sparkles, ZERO circles!)
+    const nowSec = performance.now() * 0.001;
+    for (const pk of this.pickups) {
+      const px = Math.round(pk.x);
+      const py = Math.round(pk.y + Math.sin(nowSec * 9 + pk.age * 5) * 3.0);
+      const isHp = pk.type === 'health';
+      const spr = isHp ? this.sprites.pickupRepair : this.sprites.pickupPower;
+      const pulseAlpha = 0.18 + 0.42 * (0.5 + 0.5 * Math.sin(nowSec * 12 + pk.age * 6));
+      const sparkleCol = isHp ? '#88ffbb' : '#fff5b8';
+
+      if (spr) {
+        const sw = spr.width * 0.5;
+        const sh = spr.height * 0.5;
+        const dx = Math.round(px - sw / 2);
+        const dy = Math.round(py - sh / 2);
+        ctx.drawImage(spr, dx, dy, sw, sh);
+        // Clean sprite-shaped bright pulse directly on the item (no circular blob!)
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = pulseAlpha;
+        ctx.drawImage(spr, dx, dy, sw, sh);
+        ctx.restore();
+      }
+
+      // Tiny crisp pixel sparkles orbiting the canister
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let s = 0; s < 3; s++) {
+        const ang = nowSec * 4.5 + (s * Math.PI * 2) / 3;
+        const sx = px + Math.cos(ang) * 14;
+        const sy = py + Math.sin(ang) * 10;
+        ctx.fillStyle = sparkleCol;
+        ctx.fillRect(Math.round(sx - 1), Math.round(sy - 1), 2, 2);
+      }
+      ctx.restore();
+
+      // Crisp micro-tag below pickup so it screams "COLLECT!"
+      ctx.save();
+      ctx.font = 'bold 6px monospace';
+      ctx.textAlign = 'center';
+      const tag = isHp ? '+1 ARMOR' : 'PWR UP';
+      ctx.fillStyle = '#000000';
+      ctx.fillText(tag, px + 0.5, py + 17.5);
+      ctx.fillStyle = sparkleCol;
+      ctx.fillText(tag, px, py + 17);
+      ctx.restore();
+    }
+
+    // 11. Floating Score / Callout Text
+    ctx.font = 'bold 7px monospace';
+    ctx.textAlign = 'center';
+    for (const ft of this.floatingTexts) {
+      const alpha = clamp(ft.life / ft.maxLife, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#000000';
+      ctx.fillText(ft.text, Math.round(ft.x) + 1, Math.round(ft.y) + 1);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+      ctx.restore();
+    }
+  }
+
+  // Strict STG Layer Priority (shmups.system11.org): Hand-drawn Pixel-Art Enemy Bullets
+  // ALWAYS render on the topmost combat layer — ZERO smooth vector circles!
+  renderTopBulletLayer(ctx) {
+    const nowSec = performance.now() * 0.001;
+    for (const b of this.enemyBullets) {
+      const bx = b.x;
+      const by = b.y;
+      const spr =
+        b.style === 'cyan'
+          ? this.sprites.bulletCyan
+          : b.style === 'flame'
+            ? this.sprites.bulletFlame
+            : this.sprites.bulletMagenta;
+
+      // CAVE-style 0.11s crisp pixel cross-glint on bullet spawn!
+      if (b.age < 0.11) {
+        const st = 1 - b.age / 0.11;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = st * 0.9;
+        ctx.fillStyle = '#ffffff';
+        const gSize = Math.round(b.radius * 2.2 * st + 2);
+        ctx.fillRect(Math.round(bx - gSize), Math.round(by - 1), gSize * 2, 2);
+        ctx.fillRect(Math.round(bx - 1), Math.round(by - gSize), 2, gSize * 2);
+        ctx.restore();
+      }
+
+      if (spr) {
+        const pulseScale = 1 + 0.12 * Math.sin(nowSec * 18 + b.age * 14);
+        const w = spr.width * 0.5 * pulseScale;
+        const h = spr.height * 0.5 * pulseScale;
+        ctx.save();
+        ctx.translate(Math.round(bx), Math.round(by));
+        ctx.rotate(b.age * (b.style === 'flame' ? 6 : 3.5));
+        ctx.drawImage(spr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
+        // Clean sprite-shaped bright energy pulse directly on the bullet sprite
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.22 + 0.25 * (0.5 + 0.5 * Math.sin(nowSec * 22 + b.age * 14));
+        ctx.drawImage(spr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
+        ctx.restore();
+      }
+    }
+
+    // Precision Touhou/CAVE focus hitbox indicator ONLY while holding Manual Vent/Slow (C/L)!
+    const p = this.player;
+    if (!this.gameOver && !p.isDying && p.isVenting) {
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(Math.round(p.x - 2), Math.round(p.y - 2), 4, 4);
+      ctx.strokeStyle = PALETTE.c2;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(p.x - 6.5), Math.round(p.y - 6.5), 13, 13);
+      ctx.restore();
+    }
+  }
+}
+
+export class Player {
+  constructor(world, loadout) {
+    this.world = world;
+    this.loadout = loadout;
+
+    this.x = 76;
+    this.y = TRAIN_DECK_Y - 14;
+    this.vx = 0;
+    this.vy = 0;
+
+    this.hp = 5;
+    this.maxHp = 5;
+    this.weaponLevel = 1; // Upgrades up to LV3 via floating Weapon Power-Up crates!
+    this.invulnTimer = 1.0;
+    this.hitFlashTimer = 0;
+    this.isDying = false;
+    this.dyingTimer = 0;
+    this.dyingBlastCd = 0;
+    this.detonated = false;
+
+    // Heat system (0..100 — locks at 100% OVERHEAT READY until player detonates with Shift/Space!)
+    this.heat = 0;
+    this.coolDelayTimer = 0;
+    this.lockoutTimer = 0;
+    this.lockoutDuration = loadout.booster === 'cryo' ? 0.9 : 1.5;
+    this.isVenting = false;
+    this.ventSoundTimer = 0;
+    this.overheatReadyNotified = false;
+
+    // Weapon cooldowns & animation
+    this.primaryCd = 0;
+    this.shoulderCd = 0;
+    this.shoulderMaxCd = loadout.shoulder === 'missiles' ? 2.4 : 2.8;
+    this.recoil = 0;
+    this.muzzleFlash = 0;
+
+    // Input Buffering (Swink real-time control forgiveness)
+    this.overheatBuffer = 0;
+    this.shoulderBuffer = 0;
+
+    // Bullet Graze micro-speed boost
+    this.grazeSpeedTimer = 0;
+
+    // Multi-part sprite animation state
+    this.legCycle = 0;
+    this.torsoTilt = 0;
+    this.shoulderRecoil = 0;
+    this.squashX = 1;
+    this.squashY = 1;
+    this.wasOnDeck = true;
+  }
+
+  isRedZone() {
+    return this.heat >= 80 && this.lockoutTimer <= 0;
+  }
+
+  isOverheatReady() {
+    return this.heat >= 100 && this.lockoutTimer <= 0;
+  }
+
+  addHeat(amount) {
+    if (this.lockoutTimer > 0) return;
+    const gainMult = this.loadout.booster === 'fury' ? 1.3 : 1.0;
+    const prev = this.heat;
+    this.heat = Math.min(100, this.heat + amount * gainMult);
+    this.coolDelayTimer = this.loadout.booster === 'cryo' ? 0.35 : 0.5;
+    if (this.heat >= 100 && prev < 100) {
+      this.overheatReadyNotified = true;
+      audio.playConfirm();
+      this.world.addFloatingText(this.x, this.y - 24, 'OVERHEAT READY! [SPACE]', PALETTE.y3, 1.4);
+      this.world.spawnSparks(this.x, this.y, 14, PALETTE.f2);
+    }
+  }
+
+  triggerThermalVent() {
+    this.heat = 100;
+    this.lockoutTimer = this.lockoutDuration;
+    this.overheatReadyNotified = false;
+    // Brief invulnerability on detonation so point-blank Overheat saves feel heroic!
+    this.invulnTimer = Math.max(this.invulnTimer, 0.45);
+    this.squashX = 1.24;
+    this.squashY = 0.8;
+    audio.playThermalVent();
+    this.world.triggerHitstop(4);
+    this.world.addShake(11, 0, 0);
+    this.world.triggerFlash(0.45, '#fff3c4');
+    this.world.addFloatingText(this.x, this.y - 24, 'OVERHEAT BLAST!', PALETTE.f3, 1.3);
+
+    const blastRadius = this.loadout.booster === 'fury' ? 275 : 225;
+    this.world.shockwaves.push({
+      x: this.x,
+      y: this.y,
+      r: 8,
+      maxR: blastRadius,
+      speed: 560,
+      color: PALETTE.f2,
+      life: 0.48,
+      maxLife: 0.48,
+      isThermal: true,
+      hitSet: new Set(),
+    });
+
+    this.world.spawnExplosion(this.x, this.y, 18, true);
+    this.world.spawnSparks(this.x, this.y, 28, PALETTE.f2);
+  }
+
+  collectPickup(type) {
+    audio.playPickup(type);
+    if (type === 'health') {
+      if (this.hp < this.maxHp) {
+        this.hp = Math.min(this.maxHp, this.hp + 1);
+        this.world.spawnSparks(this.x, this.y, 14, '#00ff88');
+        this.world.addFloatingText(this.x, this.y - 22, '+1 ARMOR!', '#00ff88', 1.2);
+      } else {
+        this.heat = Math.max(0, this.heat - 30);
+        this.world.addScore(1500, this.x, this.y - 22, 'FULL ARMOR BONUS', '#00ff88', false);
+        this.world.spawnSparks(this.x, this.y, 14, '#00ff88');
+      }
+    } else {
+      if (this.weaponLevel < 3) {
+        this.weaponLevel += 1;
+        this.world.spawnSparks(this.x, this.y, 18, PALETTE.y3);
+        this.world.addFloatingText(this.x, this.y - 22, `WEAPON LV ${this.weaponLevel}!`, PALETTE.y3, 1.35);
+      } else {
+        this.world.addScore(2000, this.x, this.y - 22, 'MAX POWER BONUS', PALETTE.y3, false);
+        this.world.spawnSparks(this.x, this.y, 18, PALETTE.y3);
+      }
+    }
+  }
+
+  onGraze(bx, by) {
+    this.world.grazeCount++;
+    this.world.score += 25 * this.world.chain;
+    // Grazing cools heat below 100%, but never accidentally un-charges a locked 100% Overheat!
+    if (this.lockoutTimer <= 0 && this.heat < 100) {
+      this.heat = Math.max(0, this.heat - 8);
+    }
+    this.grazeSpeedTimer = 0.38;
+    audio.playGraze();
+    // Directional graze spark streak away from bullet + crisp micro-feedback
+    const dx = this.x - bx;
+    const dy = this.y - by;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    this.world.addShake(1.6, dx / len, dy / len);
+    this.world.spawnSparks((this.x + bx) * 0.5, (this.y + by) * 0.5, 7, PALETTE.c2, (dx / len) * 65, (dy / len) * 65);
+  }
+
+  takeHit() {
+    if (this.invulnTimer > 0 || this.isDying) return;
+    this.hp -= 1;
+    this.world.hitsTaken += 1;
+    this.world.chain = 1;
+    this.world.chainTimer = 0;
+    this.invulnTimer = 0.9;
+
+    // Visceral physical knockback + squash jolt + pure white sprite flash + crimson vignette
+    this.vx = -145;
+    this.vy = -48;
+    this.squashX = 0.76;
+    this.squashY = 1.26;
+    this.hitFlashTimer = 0.085;
+    this.world.damageVignette = 1.0;
+
+    audio.playPlayerHit();
+    this.world.triggerHitstop(4);
+    this.world.addShake(12, -1, 0);
+    this.world.triggerFlash(0.55, PALETTE.m2);
+    this.world.spawnSparks(this.x, this.y, 26, PALETTE.m2, -45, -20);
+    this.world.spawnSparks(this.x, this.y, 12, PALETTE.y3, -30, -35);
+    this.world.spawnSmoke(this.x, this.y, -40, -25, 6);
+    this.world.shockwaves.push({
+      x: this.x,
+      y: this.y,
+      r: 4,
+      maxR: 46,
+      speed: 220,
+      color: PALETTE.m2,
+      life: 0.24,
+      maxLife: 0.24,
+      isThermal: false,
+    });
+    this.world.addFloatingText(this.x, this.y - 22, 'HULL DAMAGE!', PALETTE.m2, 1.15);
+
+    if (this.hp <= 0) {
+      // Trigger dramatic 1.85s chain-explosion meltdown before Game Over screen!
+      this.isDying = true;
+      this.hitFlashTimer = 0; // Keep mech & fiery explosions 100% clear (no white washout)
+      this.dyingTimer = 1.85;
+      this.dyingBlastCd = 0.05;
+      this.detonated = false;
+      this.vx = -55;
+      this.vy = -45;
+      audio.playArmorBreak();
+      this.world.triggerHitstop(4);
+      this.world.addShake(11, -1, 0);
+      this.world.addFloatingText(this.x, this.y - 24, 'CRITICAL MELTDOWN!', PALETTE.f2, 1.2);
+    }
+  }
+
+  update(dt, input) {
+    // Dramatic multi-stage death explosion sequence before Game Over
+    if (this.isDying) {
+      this.dyingTimer -= dt;
+      if (!this.detonated) {
+        // Stagger & tumble with rapid chain explosions across the chassis
+        this.vy += 120 * dt;
+        this.x = clamp(this.x + this.vx * dt, 22, WIDTH - 24);
+        this.y = clamp(this.y + this.vy * dt, 34, TRAIN_DECK_Y - 19);
+        this.torsoTilt += dt * 2.2;
+
+        this.dyingBlastCd -= dt;
+        if (this.dyingBlastCd <= 0) {
+          this.dyingBlastCd = 0.14;
+          const ox = (Math.random() - 0.5) * 32;
+          const oy = (Math.random() - 0.5) * 28;
+          this.world.spawnExplosion(this.x + ox, this.y + oy, 14, false);
+          this.world.spawnSparks(this.x + ox, this.y + oy, 8, PALETTE.f2);
+          this.world.spawnSmoke(this.x, this.y, -45, -28, 6);
+        }
+
+        // Final massive core detonation at 0.75s remaining
+        if (this.dyingTimer <= 0.75) {
+          this.detonated = true;
+          this.world.triggerHitstop(3);
+          this.world.addShake(14, 0, 0);
+          this.world.triggerFlash(0.28, '#ffd480');
+          audio.playThermalVent();
+
+          // Multi-layered fireball + expanding shockwave ring
+          this.world.spawnExplosion(this.x, this.y, 44, true);
+          this.world.spawnExplosion(this.x - 14, this.y - 8, 22, true);
+          this.world.spawnExplosion(this.x + 14, this.y + 6, 22, true);
+          this.world.shockwaves.push({
+            x: this.x,
+            y: this.y,
+            r: 6,
+            maxR: 135,
+            speed: 320,
+            color: PALETTE.f2,
+            life: 0.45,
+            maxLife: 0.45,
+            isThermal: false,
+          });
+
+          // Blow the mech's articulated armor parts apart as spinning sparking debris!
+          const parts = this.world.sprites.playerParts;
+          if (parts) {
+            this.world.spawnDebrisSprite(parts.torso, this.x, this.y - 6, -35, -145, 0.5);
+            this.world.spawnDebrisSprite(parts.gunArm, this.x + 10, this.y, 85, -125, 0.5);
+            this.world.spawnDebrisSprite(parts.frontLeg, this.x + 4, this.y + 10, 45, -95, 0.5);
+            this.world.spawnDebrisSprite(parts.backLeg, this.x - 6, this.y + 10, -75, -105, 0.5);
+          }
+        }
+      }
+
+      if (this.dyingTimer <= 0) {
+        this.world.gameOver = true;
+      }
+      return;
+    }
+    if (this.invulnTimer > 0) this.invulnTimer -= dt;
+    if (this.hitFlashTimer > 0) this.hitFlashTimer -= dt;
+    if (this.primaryCd > 0) this.primaryCd -= dt;
+    if (this.shoulderCd > 0) this.shoulderCd -= dt;
+    if (this.overheatBuffer > 0) this.overheatBuffer -= dt;
+    if (this.shoulderBuffer > 0) this.shoulderBuffer -= dt;
+    if (this.grazeSpeedTimer > 0) this.grazeSpeedTimer -= dt;
+    if (this.muzzleFlash > 0) this.muzzleFlash -= dt;
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 32);
+    if (this.shoulderRecoil > 0) this.shoulderRecoil = Math.max(0, this.shoulderRecoil - dt * 24);
+    // Spring squash & stretch smoothly back to 1.0
+    const sqEase = 1 - Math.exp(-16 * dt);
+    this.squashX += (1 - this.squashX) * sqEase;
+    this.squashY += (1 - this.squashY) * sqEase;
+
+    // Input direction
+    let ix = 0;
+    let iy = 0;
+    if (input.left) ix -= 1;
+    if (input.right) ix += 1;
+    if (input.up) iy -= 1;
+    if (input.down) iy += 1;
+    const mag = Math.hypot(ix, iy);
+    if (mag > 0) {
+      ix /= mag;
+      iy /= mag;
+    }
+
+    // Manual Vent (C or L)
+    this.isVenting = input.vent && this.lockoutTimer <= 0;
+
+    // Player-triggered OVERHEAT BLAST (Shift or Space) when meter is charged to 100%!
+    if ((input.overheatPressed || this.overheatBuffer > 0) && this.isOverheatReady()) {
+      this.overheatBuffer = 0;
+      this.triggerThermalVent();
+    }
+
+    // Movement physics: Steve Swink asymmetric Attack / Counter-Thrust / Release envelope!
+    let baseSpeed = 172;
+    if (this.grazeSpeedTimer > 0) baseSpeed *= 1.28;
+    if (this.isVenting) baseSpeed *= 0.45;
+    const targetVx = ix * baseSpeed;
+    const targetVy = iy * baseSpeed;
+
+    // Fast attack when accelerating, extra-snappy counter-thrust on reversal, weighty glide on release
+    const rateX = ix === 0 ? 17 : ix * this.vx < 0 ? 44 : 28;
+    const rateY = iy === 0 ? 17 : iy * this.vy < 0 ? 44 : 28;
+    this.vx += (targetVx - this.vx) * (1 - Math.exp(-rateX * dt));
+    this.vy += (targetVy - this.vy) * (1 - Math.exp(-rateY * dt));
+
+    // Subtle cyan speed-streak particle while graze micro-boost is active
+    if (this.grazeSpeedTimer > 0 && Math.random() < 0.45) {
+      this.world.particles.push({
+        x: this.x - 10,
+        y: this.y + (Math.random() - 0.5) * 18,
+        vx: -130,
+        vy: 0,
+        size: 1.5,
+        color: PALETTE.c2,
+        life: 0.12,
+        maxLife: 0.12,
+        additive: true,
+        drag: 0.96,
+        gravity: 0,
+      });
+    }
+
+    this.x = clamp(this.x + this.vx * dt, 22, WIDTH - 24);
+    this.y = clamp(this.y + this.vy * dt, 34, TRAIN_DECK_Y - 19);
+
+    // Articulated leg stride vs hover + tactile landing squash & liftoff spark burst
+    const onDeck = this.y >= TRAIN_DECK_Y - 22;
+    if (onDeck && !this.wasOnDeck) {
+      this.squashX = 1.18;
+      this.squashY = 0.84;
+      this.world.addShake(1.4, 0, 1);
+      this.world.spawnSparks(this.x, TRAIN_DECK_Y - 1, 7, PALETTE.y2, -65, -28);
+    } else if (!onDeck && this.wasOnDeck) {
+      // Hover thruster liftoff stretch & deck sparks
+      this.squashX = 0.88;
+      this.squashY = 1.14;
+      this.world.spawnSparks(this.x - 4, TRAIN_DECK_Y - 1, 6, this.loadout.booster === 'cryo' ? PALETTE.c2 : PALETTE.f2, -55, -18);
+    }
+    this.wasOnDeck = onDeck;
+    if (onDeck) {
+      this.legCycle += dt * (12.5 + (this.vx / 160) * 4.5);
+      if (Math.random() < 0.25) {
+        this.world.particles.push({
+          x: this.x - 4,
+          y: TRAIN_DECK_Y - 1,
+          vx: -90 - Math.random() * 40,
+          vy: -12 - Math.random() * 20,
+          size: 1.5,
+          color: PALETTE.y2,
+          life: 0.14,
+          maxLife: 0.14,
+          additive: true,
+          drag: 0.95,
+          gravity: 80,
+        });
+      }
+    }
+
+    // Smooth torso tilt
+    const targetTilt = clamp(this.vx * 0.0012 + this.vy * 0.0005, -0.22, 0.24);
+    this.torsoTilt += (targetTilt - this.torsoTilt) * (1 - Math.exp(-16 * dt));
+
+    // Heat cooling & Thermal Vent lockout drain
+    // IMPORTANT: Once heat reaches 100%, it STAYS CHARGED until the player triggers Overheat!
+    if (this.lockoutTimer > 0) {
+      this.lockoutTimer -= dt;
+      this.heat = Math.max(0, (this.lockoutTimer / this.lockoutDuration) * 100);
+      if (Math.random() < 0.7) {
+        this.world.spawnSmoke(this.x - 4, this.y - 6, -45, -35, 4);
+      }
+      if (this.lockoutTimer <= 0) {
+        this.lockoutTimer = 0;
+        this.heat = 0;
+      }
+    } else if (this.isVenting) {
+      const ventRate = this.loadout.booster === 'cryo' ? 88 : 68;
+      this.heat = Math.max(0, this.heat - ventRate * dt);
+      this.ventSoundTimer -= dt;
+      if (this.heat > 2 && this.ventSoundTimer <= 0) {
+        this.ventSoundTimer = 0.09;
+        audio.playVentTick();
+        this.world.particles.push({
+          x: this.x - 6,
+          y: this.y - 2,
+          vx: -65 - Math.random() * 35,
+          vy: (Math.random() - 0.5) * 40,
+          size: 3.5,
+          color: PALETTE.c3,
+          life: 0.22,
+          maxLife: 0.22,
+          additive: true,
+          drag: 0.94,
+          gravity: -15,
+        });
+      }
+    } else if (this.heat < 100) {
+      if (this.coolDelayTimer > 0) {
+        this.coolDelayTimer -= dt;
+      } else if (this.heat > 0) {
+        const passiveRate = this.loadout.booster === 'cryo' ? 36 : 20;
+        this.heat = Math.max(0, this.heat - passiveRate * dt);
+      }
+    }
+
+    // Weapons (disabled during Thermal Vent lockout or Manual Vent)
+    if (this.lockoutTimer <= 0 && !this.isVenting) {
+      if (input.fire && this.primaryCd <= 0) {
+        this.firePrimary();
+      }
+      if ((input.shoulder || this.shoulderBuffer > 0) && this.shoulderCd <= 0) {
+        this.shoulderBuffer = 0;
+        this.fireShoulder();
+      }
+    }
+  }
+
+  firePrimary() {
+    const red = this.isRedZone();
+    const rateMult = red ? 1.35 : 1.0;
+    const dmgMult = (red ? 1.25 : 1.0) * (1 + (this.weaponLevel - 1) * 0.14);
+    const mx = this.x + 22;
+    const my = this.y + 2;
+    const lv = this.weaponLevel;
+
+    if (this.loadout.mainGun === 'gatling') {
+      this.primaryCd = 0.082 / rateMult;
+      this.recoil = 3.2;
+      this.muzzleFlash = 0.045;
+      const offsets = lv === 1 ? [[0, 0]] : lv === 2 ? [[-4, -0.02], [4, 0.02]] : [[-5, -0.07], [0, 0], [5, 0.07]];
+      for (const [oy, ang] of offsets) {
+        const spread = ang + (Math.random() - 0.5) * 0.05;
+        this.world.playerBullets.push({
+          x: mx,
+          y: my + oy + (Math.random() - 0.5) * 1.5,
+          vx: Math.cos(spread) * 515,
+          vy: Math.sin(spread) * 515,
+          damage: (lv === 1 ? 9 : lv === 2 ? 7.5 : 6.8) * dmgMult,
+          heatOnHit: lv === 1 ? 4.2 : lv === 2 ? 3.2 : 2.6,
+          radius: 3,
+          kind: 'gatling',
+          color: PALETTE.y3,
+          age: 0,
+          maxAge: 1.2,
+        });
+      }
+      this.world.spawnCasing(this.x + 2, this.y - 1);
+      // Vlambeer micro-screenshake on rapid primary fire!
+      this.world.addShake(1.05, -1, (Math.random() - 0.5) * 0.4);
+      audio.playGatling(red);
+    } else if (this.loadout.mainGun === 'scattergun') {
+      this.primaryCd = 0.32 / rateMult;
+      this.recoil = 6.0;
+      this.muzzleFlash = 0.075;
+      const angles =
+        lv === 1
+          ? [-0.24, -0.12, 0, 0.12, 0.24]
+          : lv === 2
+            ? [-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3]
+            : [-0.34, -0.25, -0.17, -0.08, 0, 0.08, 0.17, 0.25, 0.34];
+      for (const a of angles) {
+        const spd = 415 + Math.random() * 45;
+        this.world.playerBullets.push({
+          x: mx,
+          y: my,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          damage: 9.5 * dmgMult,
+          heatOnHit: 3.6,
+          radius: 3.5,
+          kind: 'scatter',
+          color: PALETTE.f2,
+          heavy: false,
+          age: 0,
+          maxAge: 0.44,
+        });
+      }
+      this.world.spawnCasing(this.x + 1, this.y - 1);
+      this.world.spawnCasing(this.x + 3, this.y - 2);
+      // Physical Newtonian shotgun recoil kickback!
+      this.vx -= 44;
+      this.squashX = 0.92;
+      this.squashY = 1.07;
+      this.world.addShake(4.0, -1, 0);
+      audio.playScattergun(red);
+    } else if (this.loadout.mainGun === 'plasma') {
+      this.primaryCd = 0.24 / rateMult;
+      this.recoil = 5.0;
+      this.muzzleFlash = 0.07;
+      const lanes = lv === 1 ? [[0, 0]] : lv === 2 ? [[-5, 0], [5, 0]] : [[-7, -0.06], [0, 0], [7, 0.06]];
+      for (const [oy, ang] of lanes) {
+        this.world.playerBullets.push({
+          x: mx + 2,
+          y: my + oy,
+          vx: Math.cos(ang) * 465,
+          vy: Math.sin(ang) * 465,
+          damage: (lv === 1 ? 28 : lv === 2 ? 21 : 18) * dmgMult,
+          heatOnHit: 16,
+          radius: 5.5,
+          kind: 'plasma',
+          pierce: true,
+          heavy: true,
+          color: PALETTE.c2,
+          age: 0,
+          maxAge: 1.4,
+        });
+      }
+      this.world.addShake(2.4, -1, 0);
+      audio.playPlasma(red);
+    }
+  }
+
+  fireShoulder() {
+    const red = this.isRedZone();
+    const dmgMult = red ? 1.25 : 1.0;
+    this.shoulderCd = this.shoulderMaxCd;
+    this.shoulderRecoil = 5.5;
+
+    if (this.loadout.shoulder === 'missiles') {
+      const launchAngles = [-1.1, -0.55, 0.45, 0.95];
+      for (const a of launchAngles) {
+        this.world.playerBullets.push({
+          x: this.x + 4,
+          y: this.y - 10,
+          vx: Math.cos(a) * 145,
+          vy: Math.sin(a) * 145,
+          damage: 26 * dmgMult,
+          heatOnHit: 12,
+          radius: 4.5,
+          kind: 'missile',
+          homing: true,
+          heavy: true,
+          color: PALETTE.f1,
+          age: 0,
+          maxAge: 3.0,
+        });
+      }
+      audio.playMissileLaunch();
+      this.world.addShake(3.0, -1, 0);
+    } else if (this.loadout.shoulder === 'railgun') {
+      // Instant piercing high-energy railgun beam across screen
+      const beamY = this.y - 8;
+      const beamX = this.x + 12;
+      this.world.railBeams.push({
+        x: beamX,
+        y: beamY,
+        life: 0.22,
+        maxLife: 0.22,
+      });
+
+      let hitHeavy = false;
+      for (const e of this.world.enemies) {
+        if (e.dead) continue;
+        // Sample along horizontal rail line
+        for (let sx = beamX; sx <= WIDTH; sx += 12) {
+          if (e.hitTest && e.hitTest(sx, beamY, 9)) {
+            e.takeDamage(95 * dmgMult, this.world, true, sx, beamY);
+            this.addHeat(34);
+            this.world.spawnSparks(sx, beamY, 10, PALETTE.y3);
+            hitHeavy = true;
+            break;
+          }
+        }
+      }
+      if (hitHeavy) this.world.triggerHitstop(3);
+      // Heavy electromagnetic railgun recoil impulse!
+      this.vx -= 68;
+      this.squashX = 0.88;
+      this.squashY = 1.12;
+      audio.playRailgun();
+      this.world.addShake(6.5, -1, 0);
+    }
+  }
+
+  render(ctx) {
+    const sprites = this.world.sprites;
+    const px = Math.round(this.x);
+    const py = Math.round(this.y);
+
+    // Blink during invulnerability frames (ONLY after the bright white hit-flash completes!)
+    if (
+      this.hitFlashTimer <= 0 &&
+      this.invulnTimer > 0 &&
+      Math.floor(this.invulnTimer * 24) % 2 === 0
+    ) {
+      return;
+    }
+
+    const onDeck = this.y >= TRAIN_DECK_Y - 22;
+    const strideBob = onDeck ? -Math.abs(Math.sin(this.legCycle)) * 2.5 : Math.sin(performance.now() * 0.008) * 1.5;
+
+    // 0. Grounded contact shadow on the train roof
+    const deckDist = Math.max(0, TRAIN_DECK_Y - (this.y + 19));
+    if (deckDist < 55) {
+      const sAlpha = clamp(0.45 * (1 - deckDist / 55), 0, 0.45);
+      const sW = Math.round(20 * (1 - deckDist / 90));
+      ctx.fillStyle = `rgba(0, 0, 0, ${sAlpha})`;
+      ctx.fillRect(px - sW, TRAIN_DECK_Y - 1, sW * 2, 3);
+    }
+
+    // 1. Diegetic Pixel-Art Heat Embers (replaces smooth radial-gradient circle aura!)
+    if (this.heat > 55 && this.lockoutTimer <= 0 && Math.random() < (this.isRedZone() ? 0.55 : 0.22)) {
+      this.world.particles.push({
+        x: this.x + (Math.random() - 0.5) * 24,
+        y: this.y + (Math.random() - 0.5) * 20,
+        vx: -28 + (Math.random() - 0.5) * 20,
+        vy: -28 - Math.random() * 28,
+        size: this.isOverheatReady() ? 2.2 : 1.5,
+        color: this.isOverheatReady() ? '#ffffff' : this.isRedZone() ? PALETTE.y3 : PALETTE.f1,
+        life: 0.22 + Math.random() * 0.16,
+        maxLife: 0.38,
+        additive: true,
+        drag: 0.96,
+        gravity: -20,
+      });
+    }
+
+    // 2. Stepped 90s Pixel-Art Plasma Thruster Plume (no smooth vector triangle!)
+    const nowT = performance.now() * 0.001;
+    const flicker = Math.floor(nowT * 36) % 2 === 0 ? 1.0 : 0.72;
+    const thrustLen = Math.round((this.isOverheatReady() ? 22 : onDeck ? 8 : 15) * flicker);
+    const jetCol = this.loadout.booster === 'cryo' ? PALETTE.c2 : PALETTE.f1;
+    const tx = px - 18;
+    const ty = Math.round(py - 4 + strideBob);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = jetCol;
+    ctx.fillRect(tx - Math.round(thrustLen * 0.45), ty - 4, Math.round(thrustLen * 0.45), 8);
+    ctx.fillRect(tx - Math.round(thrustLen * 0.8), ty - 2, Math.round(thrustLen * 0.38), 4);
+    ctx.fillRect(tx - thrustLen, ty - 1, Math.round(thrustLen * 0.25), 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(tx - Math.round(thrustLen * 0.55), ty - 2, Math.round(thrustLen * 0.55), 4);
+    ctx.restore();
+
+    // 3. Articulated Multi-Part Metal Slug Player Mech Rig!
+    const parts = sprites.playerParts;
+    const mw = sprites.playerMech ? sprites.playerMech.width * 0.5 : 48;
+    const mh = sprites.playerMech ? sprites.playerMech.height * 0.5 : 44;
+
+    ctx.save();
+    ctx.translate(px, Math.round(py + strideBob));
+    ctx.scale(this.squashX, this.squashY);
+
+    if (parts) {
+      const whiteFlash = this.hitFlashTimer > 0 && sprites.playerWhite;
+      const white = sprites.playerWhite;
+
+      // --- Articulated Legs (scissor stride on train roof vs swept-back hover tuck!) ---
+      const legSin = Math.sin(this.legCycle);
+      const legCos = Math.cos(this.legCycle);
+      const backLegX = onDeck ? legSin * 4.5 : -3.5;
+      const backLegY = onDeck ? Math.min(0, legCos * 3.0) : -1.0;
+      const backRot = onDeck ? legSin * 0.24 : 0.28;
+
+      const frontLegX = onDeck ? -legSin * 4.5 : -1.5;
+      const frontLegY = onDeck ? Math.min(0, -legCos * 3.0) : 0.5;
+      const frontRot = onDeck ? -legSin * 0.24 : 0.22;
+
+      const drawWithWhiteFlash = (normalSpr, whiteSpr, dx, dy, dw, dh) => {
+        ctx.drawImage(normalSpr, dx, dy, dw, dh);
+        if (whiteFlash && whiteSpr) {
+          ctx.save();
+          ctx.globalAlpha = 0.62;
+          ctx.drawImage(whiteSpr, dx, dy, dw, dh);
+          ctx.restore();
+        }
+      };
+
+      // Back leg
+      ctx.save();
+      ctx.translate(-mw * 0.24 + backLegX, mh * 0.08 + backLegY);
+      ctx.rotate(backRot);
+      drawWithWhiteFlash(parts.backLeg, white?.backLeg, -parts.backLeg.width * 0.25, 0, parts.backLeg.width * 0.5, parts.backLeg.height * 0.5);
+      ctx.restore();
+
+      // Front leg
+      ctx.save();
+      ctx.translate(mw * 0.08 + frontLegX, mh * 0.08 + frontLegY);
+      ctx.rotate(frontRot);
+      drawWithWhiteFlash(parts.frontLeg, white?.frontLeg, -parts.frontLeg.width * 0.25, 0, parts.frontLeg.width * 0.5, parts.frontLeg.height * 0.5);
+      ctx.restore();
+
+      // --- Tilting Upper Torso + Shoulder Rig ---
+      const breathBob = Math.sin(nowT * 7) * 0.8;
+      ctx.save();
+      ctx.translate(0, breathBob);
+      ctx.rotate(this.torsoTilt);
+
+      // Recoiling Metal Slug Shoulder Rig
+      const shoulderSpr =
+        this.loadout.shoulder === 'missiles' ? sprites.shoulderMissiles : sprites.shoulderRailgun;
+      const shoulderWhite =
+        this.loadout.shoulder === 'missiles' ? white?.shoulderMissiles : white?.shoulderRailgun;
+      if (shoulderSpr) {
+        const sw = shoulderSpr.width * 0.5;
+        const sh = shoulderSpr.height * 0.5;
+        const sy = this.loadout.shoulder === 'missiles' ? -29 : -26;
+        drawWithWhiteFlash(shoulderSpr, shoulderWhite, Math.round(-14 - this.shoulderRecoil), sy, sw, sh);
+      }
+
+      // Upper Torso Chassis
+      const tw = parts.torso.width * 0.5;
+      const th = parts.torso.height * 0.5;
+      drawWithWhiteFlash(parts.torso, white?.torso, Math.round(-mw / 2), Math.round(-mh / 2), tw, th);
+
+      // Pulsing Cyan Cockpit Visor Gleam
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = `rgba(0, 245, 255, ${0.28 + 0.18 * Math.sin(nowT * 10)})`;
+      ctx.beginPath();
+      ctx.arc(3, -7, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // --- Independent Recoiling Weapon Arm (swaps full Metal Slug sprite per Main Gun!) ---
+      const gunRecoilX = -this.recoil * 1.15;
+      const gunJitterY = this.recoil > 0.5 ? (Math.random() - 0.5) * 1.6 : 0;
+      const activeGunSpr =
+        this.loadout.mainGun === 'scattergun'
+          ? sprites.weaponScattergun
+          : this.loadout.mainGun === 'plasma'
+            ? sprites.weaponPlasma
+            : parts.gunArm;
+      const activeGunWhite =
+        this.loadout.mainGun === 'scattergun'
+          ? white?.scattergun
+          : this.loadout.mainGun === 'plasma'
+            ? white?.plasma
+            : white?.gunArm;
+      const gw = activeGunSpr.width * 0.5;
+      const gh = activeGunSpr.height * 0.5;
+      const gx = Math.round(-mw / 2 + mw * 0.54 + gunRecoilX);
+      const gy = Math.round(-mh / 2 + mh * 0.36 + gunJitterY);
+      drawWithWhiteFlash(activeGunSpr, activeGunWhite, gx, gy, gw, gh);
+
+      // White-hot Red Zone rim glow (only when not flashing pure white from damage)
+      if (!whiteFlash && this.isRedZone()) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.28 + 0.16 * Math.sin(nowT * 30);
+        ctx.drawImage(parts.torso, Math.round(-mw / 2), Math.round(-mh / 2), tw, th);
+        ctx.drawImage(activeGunSpr, gx, gy, gw, gh);
+      }
+
+      // Crisp pixel-art starburst muzzle flash at barrel tip (no smooth circle!)
+      if (this.muzzleFlash > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const mfCol = this.loadout.mainGun === 'plasma' ? PALETTE.c2 : PALETTE.y3;
+        const fx = Math.round(24 + gunRecoilX);
+        const fy = Math.round(2 + gunJitterY);
+        const sz = this.loadout.mainGun === 'scattergun' ? 8 : 5;
+        ctx.fillStyle = mfCol;
+        ctx.fillRect(fx - 1, fy - sz, 3, sz * 2);
+        ctx.fillRect(fx - 2, fy - 2, sz * 2 + 2, 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(fx, fy - 2, 5, 4);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    } else if (sprites.playerMech) {
+      ctx.drawImage(sprites.playerMech, Math.round(-mw / 2), Math.round(-mh / 2), mw, mh);
+    }
+
+    ctx.restore();
+  }
+}
