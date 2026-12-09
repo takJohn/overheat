@@ -1959,11 +1959,6 @@ export class Stage1Director {
       ctx.fillRect(x, 0, 12, TRAIN_DECK_Y);
       ctx.fillStyle = 'rgba(65, 95, 138, 0.5)';
       ctx.fillRect(x + 2, 0, 2, TRAIN_DECK_Y);
-      // Cyan + amber industrial beacon lights on girder
-      ctx.fillStyle = PALETTE.c2;
-      ctx.fillRect(x + 4, 24, 4, 3);
-      ctx.fillStyle = PALETTE.y2;
-      ctx.fillRect(x + 4, 52, 4, 2);
     }
 
     // Diagonal rushing embers/sparks across the dusk air
@@ -2004,9 +1999,6 @@ export class Stage1Director {
         ctx.moveTo(x + 180, 10);
         ctx.lineTo(x + 90, TRAIN_DECK_Y);
         ctx.stroke();
-        // Crisp cyan navigation strobe on each bridge tower
-        ctx.fillStyle = PALETTE.c2;
-        ctx.fillRect(x + 4, 14, 6, 3);
       }
 
       // High-speed horizontal wind streaks across the exposed canyon bridge
