@@ -2219,16 +2219,13 @@ export class Player {
       ctx.translate(0, breathBob);
       ctx.rotate(this.torsoTilt);
 
-      // Recoiling Metal Slug Shoulder Rig
-      const shoulderSpr =
-        this.loadout.shoulder === 'missiles' ? sprites.shoulderMissiles : sprites.shoulderRailgun;
-      const shoulderWhite =
-        this.loadout.shoulder === 'missiles' ? white?.shoulderMissiles : white?.shoulderRailgun;
+      // Recoiling Metal Slug Shoulder Missile Pod
+      const shoulderSpr = sprites.shoulderMissiles;
+      const shoulderWhite = white?.shoulderMissiles;
       if (shoulderSpr) {
         const sw = shoulderSpr.width * 0.5;
         const sh = shoulderSpr.height * 0.5;
-        const sy = this.loadout.shoulder === 'missiles' ? -29 : -26;
-        drawWithWhiteFlash(shoulderSpr, shoulderWhite, Math.round(-14 - this.shoulderRecoil), sy, sw, sh);
+        drawWithWhiteFlash(shoulderSpr, shoulderWhite, Math.round(-14 - this.shoulderRecoil), -29, sw, sh);
       }
 
       // Upper Torso Chassis
@@ -2245,21 +2242,11 @@ export class Player {
       ctx.fillRect(2, -8, 3, 1);
       ctx.restore();
 
-      // --- Independent Recoiling Weapon Arm (swaps full Metal Slug sprite per Main Gun!) ---
+      // --- Independent Recoiling Vulcan Weapon Arm ---
       const gunRecoilX = -this.recoil * 1.15;
       const gunJitterY = this.recoil > 0.5 ? (Math.random() - 0.5) * 1.6 : 0;
-      const activeGunSpr =
-        this.loadout.mainGun === 'scattergun'
-          ? sprites.weaponScattergun
-          : this.loadout.mainGun === 'plasma'
-            ? sprites.weaponPlasma
-            : parts.gunArm;
-      const activeGunWhite =
-        this.loadout.mainGun === 'scattergun'
-          ? white?.scattergun
-          : this.loadout.mainGun === 'plasma'
-            ? white?.plasma
-            : white?.gunArm;
+      const activeGunSpr = parts.gunArm;
+      const activeGunWhite = white?.gunArm;
       const gw = activeGunSpr.width * 0.5;
       const gh = activeGunSpr.height * 0.5;
       const gx = Math.round(-mw / 2 + mw * 0.54 + gunRecoilX);

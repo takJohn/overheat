@@ -213,8 +213,62 @@ function processChromaSprite(img, targetW, targetH, preserveAspect = true, clear
   return out;
 }
 
-export async function loadSprites() {
+export async function loadSprites(onProgress = null) {
   const sprites = {};
+
+  const assetUrls = [
+    '/assets/bg_canyon.jpg',
+    '/assets/player_mech.jpg',
+    '/assets/train_car.jpg',
+    '/assets/scout_drone.jpg',
+    '/assets/rail_turret.jpg',
+    '/assets/kiln_boss.jpg',
+    '/assets/leviathan_boss.jpg',
+    '/assets/heavy_gunship.jpg',
+    '/assets/shield_walker.jpg',
+    '/assets/interceptor.jpg',
+    '/assets/shoulder_missiles.jpg',
+    '/assets/crate_cargo.jpg',
+    '/assets/crate_repair.jpg',
+    '/assets/crate_power.jpg',
+    '/assets/pickup_repair.jpg',
+    '/assets/pickup_power.jpg',
+    '/assets/boss_gatling.jpg',
+    '/assets/boss_missile_pod.jpg',
+    '/assets/boss_core_door.jpg',
+    '/assets/tunnel_mine.jpg',
+    '/assets/explosion_fireball.jpg',
+    '/assets/explosion_smoke.jpg',
+    '/assets/explosion_plasma.jpg',
+    '/assets/explosion_burst.jpg',
+    '/assets/explosion_ring.jpg',
+    '/assets/bullet_cyan.jpg',
+    '/assets/bullet_magenta.jpg',
+    '/assets/bullet_flame.jpg',
+    '/assets/player_missile.jpg',
+    '/assets/fx_overheat_wave.jpg',
+    '/assets/explosion_pillar.jpg',
+    '/assets/explosion_nova.jpg',
+    '/assets/explosion_electric.jpg',
+    '/assets/mech_razorwing.jpg',
+    '/assets/mech_juggernaut.jpg',
+    '/assets/player_plasma.jpg',
+    '/assets/fx_thruster_orange.jpg',
+    '/assets/fx_thruster_cyan.jpg',
+    '/assets/fx_muzzle_flash.jpg',
+    '/assets/logo_overheat.jpg',
+    '/assets/fx_solar_beam.jpg',
+    '/assets/player_grenade.jpg',
+  ];
+
+  let loadedCount = 0;
+  const totalAssets = assetUrls.length;
+  const loadTracked = (url) =>
+    loadImage(url).then((img) => {
+      loadedCount += 1;
+      if (onProgress) onProgress(loadedCount, totalAssets);
+      return img;
+    });
 
   const [
     bgImg,
@@ -227,10 +281,7 @@ export async function loadSprites() {
     gunshipImg,
     walkerImg,
     interceptorImg,
-    scatterImg,
-    plasmaImg,
     missilesImg,
-    railgunImg,
     crateCargoImg,
     crateRepairImg,
     cratePowerImg,
@@ -262,53 +313,7 @@ export async function loadSprites() {
     titleLogoImg,
     fxSolarBeamImg,
     playerGrenadeImg,
-  ] = await Promise.all([
-    loadImage('/assets/bg_canyon.jpg'),
-    loadImage('/assets/player_mech.jpg'),
-    loadImage('/assets/train_car.jpg'),
-    loadImage('/assets/scout_drone.jpg'),
-    loadImage('/assets/rail_turret.jpg'),
-    loadImage('/assets/kiln_boss.jpg'),
-    loadImage('/assets/leviathan_boss.jpg'),
-    loadImage('/assets/heavy_gunship.jpg'),
-    loadImage('/assets/shield_walker.jpg'),
-    loadImage('/assets/interceptor.jpg'),
-    loadImage('/assets/weapon_scattergun.jpg'),
-    loadImage('/assets/weapon_plasma.jpg'),
-    loadImage('/assets/shoulder_missiles.jpg'),
-    loadImage('/assets/shoulder_railgun.jpg'),
-    loadImage('/assets/crate_cargo.jpg'),
-    loadImage('/assets/crate_repair.jpg'),
-    loadImage('/assets/crate_power.jpg'),
-    loadImage('/assets/pickup_repair.jpg'),
-    loadImage('/assets/pickup_power.jpg'),
-    loadImage('/assets/boss_gatling.jpg'),
-    loadImage('/assets/boss_missile_pod.jpg'),
-    loadImage('/assets/boss_core_door.jpg'),
-    loadImage('/assets/tunnel_mine.jpg'),
-    loadImage('/assets/explosion_fireball.jpg'),
-    loadImage('/assets/explosion_smoke.jpg'),
-    loadImage('/assets/explosion_plasma.jpg'),
-    loadImage('/assets/explosion_burst.jpg'),
-    loadImage('/assets/explosion_ring.jpg'),
-    loadImage('/assets/bullet_cyan.jpg'),
-    loadImage('/assets/bullet_magenta.jpg'),
-    loadImage('/assets/bullet_flame.jpg'),
-    loadImage('/assets/player_missile.jpg'),
-    loadImage('/assets/fx_overheat_wave.jpg'),
-    loadImage('/assets/explosion_pillar.jpg'),
-    loadImage('/assets/explosion_nova.jpg'),
-    loadImage('/assets/explosion_electric.jpg'),
-    loadImage('/assets/mech_razorwing.jpg'),
-    loadImage('/assets/mech_juggernaut.jpg'),
-    loadImage('/assets/player_plasma.jpg'),
-    loadImage('/assets/fx_thruster_orange.jpg'),
-    loadImage('/assets/fx_thruster_cyan.jpg'),
-    loadImage('/assets/fx_muzzle_flash.jpg'),
-    loadImage('/assets/logo_overheat.jpg'),
-    loadImage('/assets/fx_solar_beam.jpg'),
-    loadImage('/assets/player_grenade.jpg'),
-  ]);
+  ] = await Promise.all(assetUrls.map(loadTracked));
 
   // Painted Metal Slug canyon backdrop at 2x HD (960x464) color-graded into
   // cool twilight navy/steel dusk so warm amber/orange fire, hazard yellow, and cyan/magenta pop!
@@ -334,20 +339,14 @@ export async function loadSprites() {
   sprites.shieldWalker = processChromaSprite(walkerImg, 92, 88, true);
   sprites.interceptor = processChromaSprite(interceptorImg, 84, 52, true);
 
-  // Metal Slug-caliber Loadout Weapon Sprites (exact 1:1 native 960x540 gameplay scale)
-  sprites.weaponScattergun = processChromaSprite(scatterImg, 54, 28, true);
-  sprites.weaponPlasma = processChromaSprite(plasmaImg, 58, 26, true);
+  // Metal Slug-caliber Shoulder Rig Sprite (exact 1:1 native 960x540 gameplay scale)
   sprites.shoulderMissiles = processChromaSprite(missilesImg, 44, 32, true);
-  sprites.shoulderRailgun = processChromaSprite(railgunImg, 68, 24, true);
 
   // Exact 1:1 native Retina (340x340) Mech Select Preview sprites (ZERO fractional scaling or upscaling!)
   sprites.playerMechHiRes = processChromaSprite(mechImg, 250, 230, true);
   sprites.mechRazorwingHiRes = processChromaSprite(mechRazorwingImg, 260, 250, true);
   sprites.mechJuggernautHiRes = processChromaSprite(mechJuggernautImg, 272, 252, true);
-  sprites.weaponScattergunHiRes = processChromaSprite(scatterImg, 144, 76, true);
-  sprites.weaponPlasmaHiRes = processChromaSprite(plasmaImg, 154, 70, true);
   sprites.shoulderMissilesHiRes = processChromaSprite(missilesImg, 114, 84, true);
-  sprites.shoulderRailgunHiRes = processChromaSprite(railgunImg, 180, 64, true);
 
   // Metal Slug-caliber Crates & Floating Supply Pods (2x HD)
   sprites.crateCargo = processChromaSprite(crateCargoImg, 60, 54, true, true);
@@ -432,10 +431,7 @@ export async function loadSprites() {
     frontLeg: makeWhiteMask(sprites.playerParts.frontLeg),
     torso: makeWhiteMask(sprites.playerParts.torso),
     gunArm: makeWhiteMask(sprites.playerParts.gunArm),
-    scattergun: makeWhiteMask(sprites.weaponScattergun),
-    plasma: makeWhiteMask(sprites.weaponPlasma),
     shoulderMissiles: makeWhiteMask(sprites.shoulderMissiles),
-    shoulderRailgun: makeWhiteMask(sprites.shoulderRailgun),
     razorwing: makeWhiteMask(sprites.mechRazorwing),
     juggernaut: makeWhiteMask(sprites.mechJuggernaut),
   };

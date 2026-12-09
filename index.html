@@ -557,8 +557,17 @@
       transition: transform 0.1s ease;
     }
 
-    .cta-btn:hover {
+    .cta-btn:hover:not(:disabled) {
       transform: scale(1.03);
+    }
+
+    .cta-btn:disabled {
+      background: linear-gradient(180deg, #343d52 0%, #1e2433 100%);
+      border-color: rgba(138, 153, 184, 0.45);
+      color: #a9b8d4;
+      box-shadow: none;
+      cursor: wait;
+      opacity: 0.9;
     }
 
     /* ================= MECH HANGAR SELECT ================= */
@@ -1396,7 +1405,7 @@
             </div>
           </div>
 
-          <button id="btn-start" class="cta-btn">▶ LAUNCH SORTIE [ENTER / Z]</button>
+          <button id="btn-start" class="cta-btn" disabled>LOADING ASSETS... 0%</button>
         </div>
         <div class="hazard-strip"></div>
       </div>

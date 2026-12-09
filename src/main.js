@@ -39,14 +39,14 @@ window.addEventListener(
   'touchstart',
   () => {
     enableTouchMode();
-    audio.init();
+    if (sprites) audio.init();
   },
   { passive: true }
 );
 window.addEventListener(
   'touchend',
   () => {
-    audio.init();
+    if (sprites) audio.init();
   },
   { passive: true }
 );
@@ -70,6 +70,7 @@ window.addEventListener('keydown', (e) => {
   if (PREVENT_DEFAULT_CODES.has(e.code)) {
     e.preventDefault();
   }
+  if (!sprites) return;
   audio.init();
   if (e.code === 'KeyM' && !keys.has(e.code)) {
     audio.toggleMusic();
@@ -161,7 +162,9 @@ function resumeRun() {
 }
 
 // Allow optional click on CTA buttons, mech cards & pause buttons as well as keyboard shortcuts
-document.getElementById('btn-start')?.addEventListener('click', () => {
+const btnStart = document.getElementById('btn-start');
+btnStart?.addEventListener('click', () => {
+  if (!sprites) return;
   audio.init();
   if (gameState === 'TITLE') enterLoadout();
 });
@@ -496,14 +499,27 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-loadSprites()
+ui.renderHighScores();
+
+loadSprites((done, total) => {
+  if (btnStart) {
+    const pct = Math.round((done / total) * 100);
+    btnStart.textContent = pct < 100 ? `LOADING ASSETS... ${pct}%` : 'PREPARING HANGAR...';
+  }
+})
   .then((loaded) => {
     sprites = loaded;
+    if (btnStart) {
+      btnStart.disabled = false;
+      btnStart.textContent = '▶ LAUNCH SORTIE [ENTER / Z]';
+    }
     ui.setScreen('TITLE');
     ui.renderTitleLogo(sprites);
-    ui.renderHighScores();
     requestAnimationFrame(frame);
   })
   .catch((err) => {
     console.error('Failed to load sprites:', err);
+    if (btnStart) {
+      btnStart.textContent = 'ASSET LOAD ERROR — RELOAD PAGE';
+    }
   });
