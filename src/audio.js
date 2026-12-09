@@ -364,60 +364,63 @@ class SoundEngine {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
 
-    // 1. ZERO-LATENCY hypersonic Gauss Cannon thunderclap (skips leading silence in WAVs!)
-    this._playSample('railgun', 2.2, 0.92, 0.02, 0, 0.14);
-    this._playSample('armorBreak', 1.25, 0.78, 0.02, 0, 0.04);
-    this._playSample('explosionLg', 1.1, 1.22, 0.02, 0, 0.0);
-    this._playSample('plasma', 1.2, 0.74, 0.02, 0, 0.0);
-    this._subDrop(260, 24, 0.52, 1.35);
+    // 1. Massive low-end artillery/Gauss thunderclap (pitched way down for huge bass weight!)
+    this._playSample('explosionLg', 1.65, 0.56, 0.02, 0, 0.0);
+    this._playSample('scattergun1', 1.5, 0.48, 0.02, 0, 0.08);
+    this._playSample('armorBreak', 1.35, 0.52, 0.02, 0, 0.04);
 
-    // 2. Supersonic whip-crack transient right at 0ms
+    // 2. Chest-rattling dual sub-bass cannon drop (135Hz -> 24Hz)
+    this._subDrop(135, 24, 0.68, 1.85);
+    this._subDrop(88, 22, 0.72, 1.5);
+
+    // 3. Deep low-passed shockwave rumble (pure bass boom, zero shrill pea-shooter treble!)
     if (this.noiseBuffer) {
       const nSrc = this.ctx.createBufferSource();
       nSrc.buffer = this.noiseBuffer;
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(2600, now);
-      bp.Q.value = 0.9;
+      const lpNoise = this.ctx.createBiquadFilter();
+      lpNoise.type = 'lowpass';
+      lpNoise.frequency.setValueAtTime(420, now);
+      lpNoise.frequency.exponentialRampToValueAtTime(75, now + 0.55);
+      lpNoise.Q.value = 1.8;
       const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(1.3, now);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-      nSrc.connect(bp);
-      bp.connect(ng);
+      ng.gain.setValueAtTime(1.6, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+      nSrc.connect(lpNoise);
+      lpNoise.connect(ng);
       ng.connect(this.master);
       nSrc.start(now);
-      nSrc.stop(now + 0.16);
+      nSrc.stop(now + 0.6);
     }
 
-    // 3. Overdriven dual-coil electromagnetic rail roar (cuts straight through the metal BGM!)
+    // 4. Overdriven sub-bass electromagnetic growl (220Hz -> 36Hz, heavy lowpass at 520Hz)
     const shaper = this.ctx.createWaveShaper();
     const curve = new Float32Array(256);
     for (let i = 0; i < 256; i++) {
       const x = (i * 2) / 256 - 1;
-      curve[i] = Math.tanh(x * 3.5);
+      curve[i] = Math.tanh(x * 4.5);
     }
     shaper.curve = curve;
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(4400, now);
-    lp.frequency.exponentialRampToValueAtTime(220, now + 0.6);
-    lp.Q.value = 4.2;
+    lp.frequency.setValueAtTime(540, now);
+    lp.frequency.exponentialRampToValueAtTime(95, now + 0.64);
+    lp.Q.value = 3.2;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.95, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+    g.gain.setValueAtTime(1.25, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.66);
     shaper.connect(lp);
     lp.connect(g);
     g.connect(this.master);
 
-    for (const detune of [1.0, 1.018]) {
+    for (const freq of [220, 112]) {
       const osc = this.ctx.createOscillator();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(1120 * detune, now);
-      osc.frequency.exponentialRampToValueAtTime(92 * detune, now + 0.58);
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.22, now + 0.62);
       osc.connect(shaper);
       osc.start(now);
-      osc.stop(now + 0.62);
+      osc.stop(now + 0.66);
     }
   }
 
