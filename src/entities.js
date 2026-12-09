@@ -34,7 +34,7 @@ export const MECH_ROSTER = [
     code: 'VX-09',
     name: 'RAZORWING',
     role: 'INTERCEPTOR // HIGH-SPEED DPS',
-    maxHp: 4,
+    maxHp: 3,
     speed: 226,
     accel: 38,
     mainGun: 'plasma',
