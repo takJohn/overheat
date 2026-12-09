@@ -674,7 +674,7 @@ export class GameWorld {
 
         if (isHit) {
           if (p.invulnTimer <= 0) {
-            p.takeHit(b.x, b.y);
+            p.takeHit(b.x, b.y, 'bullet');
             this.enemyBullets.splice(i, 1);
             continue;
           }
@@ -685,12 +685,12 @@ export class GameWorld {
       }
     }
 
-    // Enemy body contact check
+    // Enemy & train-roof obstacle contact check
     if (!this.gameOver && !p.isDying && p.invulnTimer <= 0) {
       for (const e of this.enemies) {
         if (e.dead || e.noBodyDamage) continue;
         if (e.hitTest && e.hitTest(p.x, p.y, 6)) {
-          p.takeHit((p.x + e.x) * 0.5, (p.y + e.y) * 0.5);
+          p.takeHit((p.x + e.x) * 0.5, (p.y + e.y) * 0.5, e.breakOnRam ? 'crate' : 'collision');
           if (e.breakOnRam && e.takeDamage) {
             e.takeDamage(999, this);
           }
@@ -1285,7 +1285,7 @@ export class GameWorld {
     const p = this.player;
     const beamActive = p && p.megaBeamTimer > 0;
 
-    // 1. Distinct Graze vs. Hit Impact Marks (cyan graze ring+label vs. crimson X-impact)
+    // 1. Distinct Graze rings + single combined GRAZE xN counter, vs. color-coded Hit Impact X-marks
     for (const g of this.grazeMarks) {
       const t = 1 - g.life / g.maxLife;
       const alpha = Math.max(0, 1 - t);
@@ -1298,10 +1298,26 @@ export class GameWorld {
       ctx.beginPath();
       ctx.arc(Math.round(g.x), Math.round(g.y), r, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Combined rapid-graze counter (GRAZE / GRAZE x2 / GRAZE x3...) so rapid grazes never stack into clutter
+    if (p && !this.gameOver && !p.isDying && p.grazeBurstTimer > 0 && p.grazeBurstCount > 0) {
+      const fade = Math.min(1, p.grazeBurstTimer / 0.25);
+      const label = p.grazeBurstCount > 1 ? `GRAZE x${p.grazeBurstCount}` : 'GRAZE';
+      const gx = clamp(Math.round(p.x), 36, WIDTH - 36);
+      const gy = Math.max(44, Math.round(p.y - 22));
+      ctx.save();
+      ctx.globalAlpha = fade;
       ctx.font = 'bold 6.5px monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#9efcff';
-      ctx.fillText('GRAZE', Math.round(g.x), Math.round(g.y - 6 - t * 8));
+      ctx.fillStyle = '#07090f';
+      ctx.fillText(label, gx - 1, gy);
+      ctx.fillText(label, gx + 1, gy);
+      ctx.fillText(label, gx, gy - 1);
+      ctx.fillText(label, gx, gy + 1);
+      ctx.fillStyle = '#7cf8ff';
+      ctx.fillText(label, gx, gy);
       ctx.restore();
     }
 
@@ -1312,15 +1328,17 @@ export class GameWorld {
       const hy = Math.round(h.y);
       const r = 5 + t * 15;
       const arm = 5 + (1 - t) * 3;
+      const ringCol = h.color || '#ff2a6d';
+      const xCol = h.xColor || '#ff3b7f';
       ctx.save();
       ctx.globalAlpha = alpha;
-      // Expanding crimson impact ring
-      ctx.strokeStyle = '#ff2a6d';
+      // Expanding impact ring (amber-orange for roof crate, crimson for bullet/enemy)
+      ctx.strokeStyle = ringCol;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(hx, hy, r, 0, Math.PI * 2);
       ctx.stroke();
-      // High-contrast crimson/white X right where the shot clipped the mech
+      // High-contrast X right where the shot or crate clipped the mech
       ctx.strokeStyle = '#14060d';
       ctx.lineWidth = 3.2;
       ctx.beginPath();
@@ -1329,7 +1347,7 @@ export class GameWorld {
       ctx.moveTo(hx + arm, hy - arm);
       ctx.lineTo(hx - arm, hy + arm);
       ctx.stroke();
-      ctx.strokeStyle = '#ff3b7f';
+      ctx.strokeStyle = xCol;
       ctx.lineWidth = 1.6;
       ctx.stroke();
       ctx.restore();
@@ -1461,6 +1479,8 @@ export class Player {
     this.hasSeenRedZoneCue = false;
     this.redZoneCueTimer = 0;
     this.grazeFlashTimer = 0;
+    this.grazeBurstCount = 0;
+    this.grazeBurstTimer = 0;
 
     // Special Overheat active states
     this.overdriveTimer = 0; // Razorwing: 4.5s Hyper Overdrive
@@ -1641,6 +1661,8 @@ export class Player {
     }
     this.grazeSpeedTimer = 0.38;
     this.grazeFlashTimer = 0.24;
+    this.grazeBurstCount = this.grazeBurstTimer > 0 ? this.grazeBurstCount + 1 : 1;
+    this.grazeBurstTimer = 0.65;
     audio.playGraze();
     // Directional graze spark streak away from bullet + crisp cyan graze ring at exact near-miss point
     const gx = (this.x + bx) * 0.5;
@@ -1653,7 +1675,7 @@ export class Player {
     this.world.grazeMarks.push({ x: gx, y: gy, life: 0.28, maxLife: 0.28 });
   }
 
-  takeHit(hitX = this.x, hitY = this.y) {
+  takeHit(hitX = this.x, hitY = this.y, reason = 'bullet') {
     if (this.invulnTimer > 0 || this.isDying) return;
     this.hp -= 1;
     this.world.hitsTaken += 1;
@@ -1664,23 +1686,35 @@ export class Player {
       this.addHeat(10);
     }
 
-    // Visceral physical knockback + squash jolt + pure white sprite flash + crimson impact marker
+    const isCrate = reason === 'crate';
+    const isCollision = reason === 'collision';
+
+    // Visceral physical knockback + squash jolt + pure white sprite flash + color-coded impact marker
     this.vx = -145;
     this.vy = -48;
     this.squashX = 0.76;
     this.squashY = 1.26;
     this.hitFlashTimer = 0.085;
     this.world.damageVignette = 1.0;
-    this.world.hitMarks.push({ x: hitX, y: hitY, life: 0.36, maxLife: 0.36 });
+    this.world.hitMarks.push({
+      x: hitX,
+      y: hitY,
+      life: 0.38,
+      maxLife: 0.38,
+      color: isCrate ? '#ffaa22' : '#ff2a6d',
+      xColor: isCrate ? '#ffe07d' : '#ff558c',
+    });
 
     audio.playPlayerHit();
     this.world.triggerHitstop(2);
     this.world.addShake(10, -1, 0);
-    this.world.triggerFlash(0.32, PALETTE.m2);
-    this.world.spawnSparks(this.x, this.y, 16, PALETTE.m2, -45, -20);
+    this.world.triggerFlash(0.32, isCrate ? PALETTE.f2 : PALETTE.m2);
+    this.world.spawnSparks(this.x, this.y, 16, isCrate ? PALETTE.y2 : PALETTE.m2, -45, -20);
     this.world.spawnSparks(this.x, this.y, 8, PALETTE.y3, -30, -35);
-    // Always pop HULL DAMAGE! cleanly below the mech in bright high-contrast coral-pink so it never collides with GRAZE or top cues
-    this.world.addFloatingText(this.x, this.y + 24, 'HULL DAMAGE!', '#ff6699', 1.15);
+    // Distinct cause-of-damage callout cleanly below the mech so the player always knows what hit them!
+    const dmgLabel = isCrate ? 'CRATE IMPACT!' : isCollision ? 'COLLISION!' : 'BULLET HIT!';
+    const dmgColor = isCrate ? '#ffca57' : '#ff77a8';
+    this.world.addFloatingText(this.x, this.y + 24, dmgLabel, dmgColor, 1.2);
 
     if (this.hp <= 0) {
       // Trigger dramatic 1.85s chain-explosion meltdown before Game Over screen!
@@ -1756,6 +1790,10 @@ export class Player {
     if (this.shoulderBuffer > 0) this.shoulderBuffer -= dt;
     if (this.grazeSpeedTimer > 0) this.grazeSpeedTimer -= dt;
     if (this.grazeFlashTimer > 0) this.grazeFlashTimer -= dt;
+    if (this.grazeBurstTimer > 0) {
+      this.grazeBurstTimer -= dt;
+      if (this.grazeBurstTimer <= 0) this.grazeBurstCount = 0;
+    }
     if (this.redZoneCueTimer > 0) this.redZoneCueTimer -= dt;
     if (this.muzzleFlash > 0) this.muzzleFlash -= dt;
     if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 32);
