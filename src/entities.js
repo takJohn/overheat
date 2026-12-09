@@ -228,11 +228,11 @@ export class GameWorld {
   spawnExplosion(x, y, count = 14, heavy = false) {
     audio.playExplosion(heavy);
     if (heavy) {
-      this.addShake(9.5, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2);
+      this.addShake(8.0, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2);
       this.triggerHitstop(2);
-      this.triggerFlash(0.22, '#fff5cc');
+      this.triggerFlash(0.14, '#fff5cc');
     } else {
-      this.addShake(4.2, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4);
+      this.addShake(3.4, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4);
     }
 
     // Permanence (Vlambeer): stamp persistent scorch crater on the speeding train roof!
@@ -245,27 +245,27 @@ export class GameWorld {
     }
 
     // Permanence (Vlambeer): flying dark steel shrapnel chunks that bounce off the train deck!
-    const chunkCount = heavy ? 8 : 4;
+    const chunkCount = heavy ? 6 : 3;
     for (let k = 0; k < chunkCount; k++) {
       this.shrapnel.push({
         x: x + (Math.random() - 0.5) * 10,
         y: y + (Math.random() - 0.5) * 10,
         vx: -40 + (Math.random() - 0.5) * 180,
         vy: -70 - Math.random() * 110,
-        size: heavy ? 3 + Math.random() * 3 : 2 + Math.random() * 2.5,
+        size: heavy ? 3 + Math.random() * 2.5 : 2 + Math.random() * 2,
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 18,
         bounces: 0,
-        life: 1.5 + Math.random() * 0.6,
+        life: 1.4 + Math.random() * 0.5,
       });
     }
 
-    // Authentic 8-sprite Metal Slug chained & contextual explosions!
+    // Authentic 8-sprite Metal Slug chained & contextual explosions (snappy & readable!)
     const primaryPool = ['fireball', 'burst', 'plasma', 'nova', 'electric'];
-    const bursts = heavy ? 4 : 2;
+    const bursts = heavy ? 3 : 1;
     for (let b = 0; b < bursts; b++) {
-      const ox = b === 0 ? 0 : (Math.random() - 0.5) * (heavy ? 32 : 14);
-      const oy = b === 0 ? 0 : (Math.random() - 0.5) * (heavy ? 24 : 12);
+      const ox = b === 0 ? 0 : (Math.random() - 0.5) * (heavy ? 26 : 12);
+      const oy = b === 0 ? 0 : (Math.random() - 0.5) * (heavy ? 20 : 10);
       const style =
         heavy && b === 0
           ? 'nova'
@@ -273,26 +273,26 @@ export class GameWorld {
       this.explosionSprites.push({
         x: x + ox,
         y: y + oy,
-        age: -b * (heavy ? 0.065 : 0.055),
-        duration: heavy ? 0.58 + Math.random() * 0.12 : 0.42 + Math.random() * 0.1,
-        scale: heavy ? 0.88 + Math.random() * 0.36 : (b === 0 ? 0.68 : 0.48) + Math.random() * 0.18,
+        age: -b * (heavy ? 0.06 : 0.05),
+        duration: heavy ? 0.48 + Math.random() * 0.1 : 0.36 + Math.random() * 0.08,
+        scale: heavy ? 0.76 + Math.random() * 0.24 : 0.62 + Math.random() * 0.16,
         rot: Math.random() * Math.PI * 2,
         flipX: Math.random() < 0.5 ? -1 : 1,
         flipY: Math.random() < 0.5 ? -1 : 1,
         style,
-        useRingMid: Math.random() < 0.65,
+        useRingMid: Math.random() < 0.55,
         isPillar: false,
       });
     }
 
-    // Upright towering Metal Slug Blast Pillar whenever an explosion hits near the train deck!
-    if (y >= TRAIN_DECK_Y - 62) {
+    // Upright Metal Slug Blast Pillar on heavy deck explosions (and occasional light deck kills)
+    if (y >= TRAIN_DECK_Y - 62 && (heavy || Math.random() < 0.35)) {
       this.explosionSprites.push({
         x: x + (Math.random() - 0.5) * 8,
-        y: TRAIN_DECK_Y - (heavy ? 30 : 22),
+        y: TRAIN_DECK_Y - (heavy ? 26 : 20),
         age: -0.02,
-        duration: heavy ? 0.62 : 0.48,
-        scale: heavy ? 1.05 : 0.72,
+        duration: heavy ? 0.52 : 0.4,
+        scale: heavy ? 0.88 : 0.62,
         rot: 0,
         flipX: Math.random() < 0.5 ? -1 : 1,
         flipY: 1,
@@ -303,7 +303,7 @@ export class GameWorld {
     }
 
     // Crisp pixel embers & flying debris sparks (no smooth circles!)
-    const sparkCount = Math.min(count, heavy ? 22 : 11);
+    const sparkCount = Math.min(count, heavy ? 16 : 8);
     for (let i = 0; i < sparkCount; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = (heavy ? 45 : 30) + Math.random() * (heavy ? 145 : 90);
@@ -1130,9 +1130,13 @@ export class GameWorld {
     }
   }
 
-  // Strict STG Layer Priority (shmups.system11.org): Hand-drawn Pixel-Art Enemy Bullets
-  // ALWAYS render on the topmost combat layer — ZERO smooth vector circles!
+  // Strict STG Layer Priority (shmups.system11.org): Boss weak-point aiming HUD sits above
+  // beams & explosions, and Enemy Bullets + Focus Hitbox sit on the absolute topmost layer!
   renderTopBulletLayer(ctx) {
+    if (this.activeBoss && !this.activeBoss.dead && this.activeBoss.renderWeakpointHud) {
+      this.activeBoss.renderWeakpointHud(ctx);
+    }
+
     const nowSec = performance.now() * 0.001;
     for (const b of this.enemyBullets) {
       const bx = b.x;
@@ -1996,23 +2000,37 @@ export class Player {
       });
     }
 
-    // 2. Player Mech Rig (thruster plume anchored directly inside each mech's local transform!)
+    // 2. Player Mech Rig (hand-drawn pixel-art thruster plume anchored directly inside each mech's nozzle!)
     const nowT = performance.now() * 0.001;
-    const flicker = Math.floor(nowT * 36) % 2 === 0 ? 1.0 : 0.72;
-    const thrustLen = Math.round(
-      (this.overdriveTimer > 0 ? 28 : this.isOverheatReady() ? 22 : onDeck ? 9 : 16) * flicker
-    );
-    const jetCol = this.mech.jetColor || PALETTE.f1;
+    const flicker = Math.floor(nowT * 32) % 2 === 0 ? 1.0 : 0.78;
+    const thrustScale =
+      (this.overdriveTimer > 0 ? 1.35 : this.isOverheatReady() ? 1.15 : onDeck ? 0.62 : 0.92) * flicker;
+    const flipFlameY = Math.floor(nowT * 24) % 2 === 0 ? 1 : -1;
+    const thrusterSpr =
+      this.mechId === 'razorwing' ? sprites.fxThrusterCyan : sprites.fxThrusterOrange;
 
     const drawAttachedThruster = (nozzleX, nozzleY) => {
+      if (!thrusterSpr) return;
+      const tw = Math.round(thrusterSpr.width * 0.5 * thrustScale);
+      const th = Math.round(thrusterSpr.height * 0.5 * (0.75 + thrustScale * 0.25));
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = jetCol;
-      ctx.fillRect(nozzleX - Math.round(thrustLen * 0.45) + 2, nozzleY - 4, Math.round(thrustLen * 0.45) + 2, 8);
-      ctx.fillRect(nozzleX - Math.round(thrustLen * 0.8), nozzleY - 2, Math.round(thrustLen * 0.38), 4);
-      ctx.fillRect(nozzleX - thrustLen, nozzleY - 1, Math.round(thrustLen * 0.25), 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(nozzleX - Math.round(thrustLen * 0.52) + 2, nozzleY - 2, Math.round(thrustLen * 0.52), 4);
+      ctx.translate(nozzleX + 3, nozzleY);
+      ctx.scale(1, flipFlameY);
+      ctx.drawImage(thrusterSpr, -tw, Math.round(-th / 2), tw, th);
+      ctx.restore();
+    };
+
+    const drawMuzzleFlash = (fx, fy, isCyan, scale = 1.0) => {
+      const spr = isCyan ? sprites.fxThrusterCyan : sprites.fxMuzzleFlash;
+      if (!spr) return;
+      const mwF = Math.round(spr.width * 0.5 * scale);
+      const mhF = Math.round(spr.height * 0.5 * scale);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(fx, fy);
+      ctx.scale(isCyan ? -1 : 1, Math.floor(nowT * 40) % 2 === 0 ? 1 : -1);
+      ctx.drawImage(spr, isCyan ? -mwF + 4 : -4, Math.round(-mhF / 2), mwF, mhF);
       ctx.restore();
     };
 
@@ -2115,20 +2133,11 @@ export class Player {
         ctx.restore();
       }
 
-      // Crisp pixel-art starburst muzzle flash at barrel tip
+      // Hand-drawn Metal Slug pixel-art muzzle flash at barrel tip
       if (this.muzzleFlash > 0) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        const mfCol = isRazor ? PALETTE.c2 : PALETTE.f2;
-        const fx = Math.round((isRazor ? 25 : 27) + gunRecoilX);
+        const fx = Math.round((isRazor ? 24 : 26) + gunRecoilX);
         const fy = Math.round((isRazor ? 0 : 4) + gunJitterY);
-        const sz = isRazor ? 6 : 9;
-        ctx.fillStyle = mfCol;
-        ctx.fillRect(fx - 1, fy - sz, 3, sz * 2);
-        ctx.fillRect(fx - 2, fy - 2, sz * 2 + 2, 4);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(fx, fy - 2, 5, 4);
-        ctx.restore();
+        drawMuzzleFlash(fx, fy, isRazor, isRazor ? 0.62 : 1.05);
       }
 
       ctx.restore();
@@ -2233,20 +2242,11 @@ export class Player {
         ctx.drawImage(activeGunSpr, gx, gy, gw, gh);
       }
 
-      // Crisp pixel-art starburst muzzle flash at barrel tip (no smooth circle!)
+      // Hand-drawn Metal Slug pixel-art muzzle flash at barrel tip
       if (this.muzzleFlash > 0) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        const mfCol = this.loadout.mainGun === 'plasma' ? PALETTE.c2 : PALETTE.y3;
-        const fx = Math.round(24 + gunRecoilX);
+        const fx = Math.round(23 + gunRecoilX);
         const fy = Math.round(2 + gunJitterY);
-        const sz = this.loadout.mainGun === 'scattergun' ? 8 : 5;
-        ctx.fillStyle = mfCol;
-        ctx.fillRect(fx - 1, fy - sz, 3, sz * 2);
-        ctx.fillRect(fx - 2, fy - 2, sz * 2 + 2, 4);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(fx, fy - 2, 5, 4);
-        ctx.restore();
+        drawMuzzleFlash(fx, fy, false, 0.78);
       }
 
       ctx.restore();

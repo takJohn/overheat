@@ -254,6 +254,9 @@ export async function loadSprites() {
     mechRazorwingImg,
     mechJuggernautImg,
     playerPlasmaImg,
+    fxThrusterOrangeImg,
+    fxThrusterCyanImg,
+    fxMuzzleFlashImg,
   ] = await Promise.all([
     loadImage('/assets/bg_canyon.jpg'),
     loadImage('/assets/player_mech.jpg'),
@@ -294,6 +297,9 @@ export async function loadSprites() {
     loadImage('/assets/mech_razorwing.jpg'),
     loadImage('/assets/mech_juggernaut.jpg'),
     loadImage('/assets/player_plasma.jpg'),
+    loadImage('/assets/fx_thruster_orange.jpg'),
+    loadImage('/assets/fx_thruster_cyan.jpg'),
+    loadImage('/assets/fx_muzzle_flash.jpg'),
   ]);
 
   // Painted Metal Slug canyon backdrop at 2x HD (960x464) color-graded into
@@ -364,6 +370,11 @@ export async function loadSprites() {
   sprites.playerMissile = processChromaSprite(playerMissileImg, 44, 18, true, true);
   sprites.playerPlasma = processChromaSprite(playerPlasmaImg, 60, 28, true, true);
   sprites.fxOverheatWave = processChromaSprite(fxOverheatWaveImg, 260, 260, true, true);
+  sprites.fxThrusterOrange = processChromaSprite(fxThrusterOrangeImg, 64, 34, true, true);
+  sprites.fxThrusterCyan = processChromaSprite(fxThrusterCyanImg, 64, 34, true, true);
+  sprites.fxThrusterOrangeHiRes = processChromaSprite(fxThrusterOrangeImg, 124, 66, true, true);
+  sprites.fxThrusterCyanHiRes = processChromaSprite(fxThrusterCyanImg, 124, 66, true, true);
+  sprites.fxMuzzleFlash = processChromaSprite(fxMuzzleFlashImg, 52, 42, true, true);
 
   // Helper to slice a high-detail sprite into an independent articulated sub-part
   const slicePart = (src, x0Frac, y0Frac, x1Frac, y1Frac) => {

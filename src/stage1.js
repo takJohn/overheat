@@ -60,7 +60,7 @@ class ScoutDrone {
       this.fireCd = this.variant === 'swooper' ? 1.25 : 1.55;
       this.recoil = 3.5;
       const ang = Math.atan2(world.player.y - this.y, world.player.x - this.x);
-      const spd = 92;
+      const spd = 112;
       world.spawnEnemyBullet(
         this.x - 6,
         this.y,
@@ -88,15 +88,19 @@ class ScoutDrone {
     ctx.translate(rx, ry);
     ctx.rotate(pitch);
 
-    // Stepped pixel-art thruster flame behind drone
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const jet = Math.round(7 + Math.sin(this.age * 50) * 3);
-    const jx = Math.round(sw * 0.42);
-    ctx.fillStyle = this.variant === 'swooper' ? PALETTE.c2 : PALETTE.f1;
-    ctx.fillRect(jx, -2, Math.round(jet * 0.6), 4);
-    ctx.fillRect(jx + Math.round(jet * 0.6), -1, Math.round(jet * 0.4), 2);
-    ctx.restore();
+    // Hand-drawn pixel-art thruster flame behind drone (flipped right for left-facing enemy!)
+    const tSpr = this.variant === 'swooper' ? world.sprites.fxThrusterCyan : world.sprites.fxThrusterOrange;
+    if (tSpr) {
+      const sc = 0.45 + 0.12 * Math.sin(this.age * 45);
+      const tw = Math.round(tSpr.width * 0.5 * sc);
+      const th = Math.round(tSpr.height * 0.5 * sc);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(Math.round(sw * 0.36), 0);
+      ctx.scale(-1, Math.floor(this.age * 24) % 2 === 0 ? 1 : -1);
+      ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
+      ctx.restore();
+    }
 
     ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
 
@@ -338,27 +342,27 @@ class RailTurret {
         const count = 5;
         for (let i = 0; i < count; i++) {
           const a = aim + (i - (count - 1) / 2) * 0.22;
-          world.spawnEnemyBullet(this.x, this.y - 7, Math.cos(a) * 84, Math.sin(a) * 84, style, 3.5);
+          world.spawnEnemyBullet(this.x, this.y - 7, Math.cos(a) * 112, Math.sin(a) * 112, style, 3.5);
         }
       } else if (this.pattern === 'ring') {
         this.fireCd = 1.45;
         const count = 7;
         const offset = this.phaseToggle * 0.18;
-        // Forward-left arc only (no shooting backwards behind the turret!)
+        // Forward-left arc only (crisp leftward velocity so bullets never look static against the background!)
         for (let i = 0; i < count; i++) {
-          const a = Math.PI * 0.58 + (i / (count - 1)) * (Math.PI * 0.48) + offset * 0.08;
-          world.spawnEnemyBullet(this.x, this.y - 7, Math.cos(a) * 74, Math.sin(a) * 74, style, 3.5);
+          const a = Math.PI * 0.68 + (i / (count - 1)) * (Math.PI * 0.44) + offset * 0.06;
+          world.spawnEnemyBullet(this.x, this.y - 7, Math.cos(a) * 108, Math.sin(a) * 108, style, 3.5);
         }
       } else {
         // Tight geometric twin-helix burst (forward-left)
         this.fireCd = 0.36;
         const a = Math.PI * 0.85 + Math.sin(this.age * 2.4) * 0.35;
-        world.spawnEnemyBullet(this.x, this.y - 8, Math.cos(a) * 88, Math.sin(a) * 88, style, 3.3);
+        world.spawnEnemyBullet(this.x, this.y - 8, Math.cos(a) * 116, Math.sin(a) * 116, style, 3.3);
         world.spawnEnemyBullet(
           this.x,
           this.y - 8,
-          Math.cos(a + 0.3) * 88,
-          Math.sin(a + 0.3) * 88,
+          Math.cos(a + 0.3) * 116,
+          Math.sin(a + 0.3) * 116,
           style === 'cyan' ? 'magenta' : 'cyan',
           3.3
         );
@@ -531,13 +535,13 @@ class HeavyGunship {
         const aim = Math.atan2(world.player.y - (this.y + 8), world.player.x - (this.x - 18));
         for (let i = -1; i <= 1; i++) {
           const a = aim + i * 0.16;
-          world.spawnEnemyBullet(this.x - 20, this.y + 8, Math.cos(a) * 98, Math.sin(a) * 98, 'cyan', 3.6);
+          world.spawnEnemyBullet(this.x - 20, this.y + 8, Math.cos(a) * 118, Math.sin(a) * 118, 'cyan', 3.6);
         }
       } else {
         this.fireCd = 1.55;
         for (let i = 0; i < 6; i++) {
-          const a = Math.PI * 0.65 + (i / 5) * Math.PI * 0.7;
-          world.spawnEnemyBullet(this.x - 10, this.y + 10, Math.cos(a) * 78, Math.sin(a) * 78, 'magenta', 3.8);
+          const a = Math.PI * 0.72 + (i / 5) * Math.PI * 0.56;
+          world.spawnEnemyBullet(this.x - 10, this.y + 10, Math.cos(a) * 108, Math.sin(a) * 108, 'magenta', 3.8);
         }
       }
     }
@@ -558,27 +562,35 @@ class HeavyGunship {
     ctx.translate(rx, ry);
     ctx.rotate(hoverTilt);
 
-    // Stepped pixel-art cyan wing-binder plasma plumes
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const jetLen = Math.round(12 + Math.sin(this.age * 42) * 4 + this.recoil * 2.5);
-    const jx = Math.round(sw * 0.36);
-    ctx.fillStyle = PALETTE.c2;
-    ctx.fillRect(jx, -9, Math.round(jetLen * 0.55), 5);
-    ctx.fillRect(jx + Math.round(jetLen * 0.55), -8, Math.round(jetLen * 0.45), 3);
-    ctx.fillRect(jx - 2, 3, Math.round(jetLen * 0.5), 4);
-    ctx.fillRect(jx - 2 + Math.round(jetLen * 0.5), 4, Math.round(jetLen * 0.4), 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(jx, -8, Math.round(jetLen * 0.4), 3);
-    ctx.restore();
+    // Hand-drawn pixel-art cyan wing-binder plasma plumes
+    const cThr = world.sprites.fxThrusterCyan;
+    if (cThr) {
+      const sc = 0.62 + 0.14 * Math.sin(this.age * 40) + this.recoil * 0.04;
+      const tw = Math.round(cThr.width * 0.5 * sc);
+      const th = Math.round(cThr.height * 0.5 * sc);
+      const flipY = Math.floor(this.age * 24) % 2 === 0 ? 1 : -1;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(Math.round(sw * 0.32), -6);
+      ctx.scale(-1, flipY);
+      ctx.drawImage(cThr, -tw, Math.round(-th / 2), tw, th);
+      ctx.restore();
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(Math.round(sw * 0.3), 5);
+      ctx.scale(-1, -flipY);
+      ctx.drawImage(cThr, -Math.round(tw * 0.8), Math.round(-th * 0.4), Math.round(tw * 0.8), Math.round(th * 0.8));
+      ctx.restore();
+    }
 
     ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
 
-    if (this.recoil > 2.5) {
+    if (this.recoil > 2.5 && world.sprites.fxThrusterCyan) {
+      const mSpr = world.sprites.fxThrusterCyan;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = PALETTE.c3;
-      ctx.fillRect(Math.round(-sw * 0.48), 6, 8, 6);
+      ctx.translate(Math.round(-sw * 0.44), 8);
+      ctx.drawImage(mSpr, -14, -7, 16, 14);
       ctx.restore();
     }
 
@@ -776,17 +788,19 @@ class Interceptor {
     ctx.translate(rx, ry);
     ctx.rotate(pitch);
 
-    // Stepped pixel-art magenta plasma exhaust
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const jet = Math.round(14 + Math.sin(this.age * 55) * 5);
-    const jx = Math.round(sw * 0.36);
-    ctx.fillStyle = PALETTE.m2;
-    ctx.fillRect(jx, -3, Math.round(jet * 0.55), 6);
-    ctx.fillRect(jx + Math.round(jet * 0.55), -1, Math.round(jet * 0.45), 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(jx, -1, Math.round(jet * 0.45), 2);
-    ctx.restore();
+    // Hand-drawn pixel-art interceptor exhaust
+    const iThr = world.sprites.fxThrusterOrange;
+    if (iThr) {
+      const sc = 0.65 + 0.16 * Math.sin(this.age * 52);
+      const tw = Math.round(iThr.width * 0.5 * sc);
+      const th = Math.round(iThr.height * 0.5 * sc);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(Math.round(sw * 0.32), 0);
+      ctx.scale(-1, Math.floor(this.age * 28) % 2 === 0 ? 1 : -1);
+      ctx.drawImage(iThr, -tw, Math.round(-th / 2), tw, th);
+      ctx.restore();
+    }
 
     ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
 
@@ -1036,37 +1050,6 @@ class Kiln04MidBoss {
     }
     ctx.restore();
 
-    // Weakpoint target brackets + mini HP bar on rear yellow fuel tank
-    const t = this.getTankCenter();
-    const tx = Math.round(t.x);
-    const ty = Math.round(t.y);
-    const tRatio = clamp(this.tankHp / this.tankMaxHp, 0, 1);
-    ctx.save();
-    ctx.fillStyle = this.tankFlash > 0 ? '#ffffff' : PALETTE.y3;
-    const bx = tx - 11;
-    const by = ty - 13;
-    const bw = 22;
-    const bh = 26;
-    ctx.fillRect(bx, by, 5, 1);
-    ctx.fillRect(bx, by, 1, 5);
-    ctx.fillRect(bx + bw - 5, by, 5, 1);
-    ctx.fillRect(bx + bw - 1, by, 1, 5);
-    ctx.fillRect(bx, by + bh - 1, 5, 1);
-    ctx.fillRect(bx, by + bh - 5, 1, 5);
-    ctx.fillRect(bx + bw - 5, by + bh - 1, 5, 1);
-    ctx.fillRect(bx + bw - 1, by + bh - 5, 1, 5);
-    // Mini tank HP bar
-    ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.fillRect(tx - 12, ty - 20, 24, 3);
-    ctx.fillStyle = PALETTE.y3;
-    ctx.fillRect(tx - 11, ty - 19, Math.round(22 * tRatio), 1);
-    if (Math.floor(this.age * 6) % 2 === 0) {
-      ctx.font = 'bold 6px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('▼ TANK', tx, ty - 22);
-    }
-    ctx.restore();
-
     // Telegraph dash warning banner
     if (this.state === 'telegraph') {
       ctx.save();
@@ -1076,6 +1059,42 @@ class Kiln04MidBoss {
       ctx.fillText(this.facing === -1 ? '<< CHARGE! <<' : '>> CHARGE! >>', rx, ry - 38);
       ctx.restore();
     }
+  }
+
+  // Drawn on top combat layer so weak-point brackets stay readable above Solar Obliterator & explosions!
+  renderWeakpointHud(ctx) {
+    const t = this.getTankCenter();
+    const tx = Math.round(t.x);
+    const ty = Math.round(t.y);
+    const tRatio = clamp(this.tankHp / this.tankMaxHp, 0, 1);
+    ctx.save();
+    const bx = tx - 11;
+    const by = ty - 13;
+    const bw = 22;
+    const bh = 26;
+    ctx.fillStyle = this.tankFlash > 0 ? '#ffffff' : PALETTE.y3;
+    ctx.fillRect(bx, by, 5, 1);
+    ctx.fillRect(bx, by, 1, 5);
+    ctx.fillRect(bx + bw - 5, by, 5, 1);
+    ctx.fillRect(bx + bw - 1, by, 1, 5);
+    ctx.fillRect(bx, by + bh - 1, 5, 1);
+    ctx.fillRect(bx, by + bh - 5, 1, 5);
+    ctx.fillRect(bx + bw - 5, by + bh - 1, 5, 1);
+    ctx.fillRect(bx + bw - 1, by + bh - 5, 1, 5);
+    // Mini tank HP bar
+    ctx.fillStyle = 'rgba(0,0,0,0.85)';
+    ctx.fillRect(tx - 12, ty - 20, 24, 3);
+    ctx.fillStyle = PALETTE.y3;
+    ctx.fillRect(tx - 11, ty - 19, Math.round(22 * tRatio), 1);
+    if (Math.floor(this.age * 6) % 2 === 0) {
+      ctx.font = 'bold 6px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#000000';
+      ctx.fillText('▼ TANK', tx + 1, ty - 21);
+      ctx.fillStyle = PALETTE.y3;
+      ctx.fillText('▼ TANK', tx, ty - 22);
+    }
+    ctx.restore();
   }
 }
 
@@ -1348,8 +1367,8 @@ class IroncladLeviathan {
             world.spawnEnemyBullet(
               g.x - 18,
               g.y,
-              Math.cos(a) * 98,
-              Math.sin(a) * 98,
+              Math.cos(a) * 118,
+              Math.sin(a) * 118,
               i % 2 === 0 ? 'cyan' : 'magenta',
               3.5
             );
@@ -1364,8 +1383,8 @@ class IroncladLeviathan {
           const m = this.getMissilePos();
           const count = 8;
           for (let i = 0; i < count; i++) {
-            const a = Math.PI * 0.68 + (i / (count - 1)) * (Math.PI * 0.62);
-            const spd = 72 + (i % 2) * 18;
+            const a = Math.PI * 0.72 + (i / (count - 1)) * (Math.PI * 0.54);
+            const spd = 104 + (i % 2) * 20;
             world.spawnEnemyBullet(
               m.x - 10,
               m.y,
@@ -1388,7 +1407,7 @@ class IroncladLeviathan {
         for (let i = 0; i < arms; i++) {
           const a = this.spiralAngle + (i * Math.PI * 2) / arms;
           const style = i % 2 === 0 ? 'cyan' : 'magenta';
-          world.spawnEnemyBullet(c.x, c.y, Math.cos(a) * 86, Math.sin(a) * 86, style, 3.6);
+          world.spawnEnemyBullet(c.x, c.y, Math.cos(a) * 112, Math.sin(a) * 112, style, 3.6);
         }
       }
     }
@@ -1458,16 +1477,15 @@ class IroncladLeviathan {
       const gx = Math.round(g.x - gw / 2 + this.gatlingRecoil);
       const gy = Math.round(g.y - gh / 2);
       ctx.drawImage(gspr, gx, gy, gw, gh);
-      if (this.gatlingRecoil > 3.2) {
+      if (this.gatlingRecoil > 3.2 && world.sprites.fxMuzzleFlash) {
+        const mf = world.sprites.fxMuzzleFlash;
+        const mwF = Math.round(mf.width * 0.5);
+        const mhF = Math.round(mf.height * 0.5);
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        const fx = Math.round(gx + 2);
-        const fy = Math.round(gy + gh * 0.5);
-        ctx.fillStyle = PALETTE.y3;
-        ctx.fillRect(fx - 7, fy - 2, 14, 4);
-        ctx.fillRect(fx - 2, fy - 7, 4, 14);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(fx - 3, fy - 3, 6, 6);
+        ctx.translate(Math.round(gx + 2), Math.round(gy + gh * 0.5));
+        ctx.scale(-1, Math.floor(this.age * 30) % 2 === 0 ? 1 : -1);
+        ctx.drawImage(mf, -4, Math.round(-mhF / 2), mwF, mhF);
         ctx.restore();
       }
       if (this.gatlingFlash > 0) {
@@ -1478,8 +1496,12 @@ class IroncladLeviathan {
         ctx.restore();
       }
     }
+  }
 
-    // Diegetic target lock brackets & mini HP bars on active destructible weak points!
+  // Drawn on top combat layer (above Solar Obliterator mega-beam & explosions, below enemy bullets!)
+  renderWeakpointHud(ctx) {
+    if (this.dyingTimer > 0) return;
+
     const drawWeakpointHud = (cx, cy, halfW, halfH, ratio, color, flashing) => {
       const x0 = Math.round(cx - halfW);
       const y0 = Math.round(cy - halfH);
@@ -1487,7 +1509,18 @@ class IroncladLeviathan {
       const h = Math.round(halfH * 2);
       const bl = 5;
       ctx.save();
-      ctx.globalAlpha = flashing ? 1.0 : 0.6 + 0.3 * Math.sin(this.age * 10);
+      // High-contrast dark backing so brackets stay crisp even across the Solar Obliterator mega-beam!
+      ctx.fillStyle = 'rgba(6, 8, 16, 0.85)';
+      ctx.fillRect(x0 - 1, y0 - 1, bl + 2, 3);
+      ctx.fillRect(x0 - 1, y0 - 1, 3, bl + 2);
+      ctx.fillRect(x0 + w - bl - 1, y0 - 1, bl + 2, 3);
+      ctx.fillRect(x0 + w - 2, y0 - 1, 3, bl + 2);
+      ctx.fillRect(x0 - 1, y0 + h - 2, bl + 2, 3);
+      ctx.fillRect(x0 - 1, y0 + h - bl - 1, 3, bl + 2);
+      ctx.fillRect(x0 + w - bl - 1, y0 + h - 2, bl + 2, 3);
+      ctx.fillRect(x0 + w - 2, y0 + h - bl - 1, 3, bl + 2);
+
+      ctx.globalAlpha = flashing ? 1.0 : 0.78 + 0.22 * Math.sin(this.age * 10);
       ctx.fillStyle = flashing ? '#ffffff' : color;
       // 4 crisp corner brackets
       ctx.fillRect(x0, y0, bl, 1);
@@ -1502,26 +1535,25 @@ class IroncladLeviathan {
       const barW = 28;
       const bx = Math.round(cx - barW / 2);
       const by = y0 - 5;
-      ctx.globalAlpha = 0.9;
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = 'rgba(6, 8, 16, 0.88)';
       ctx.fillRect(bx - 1, by - 1, barW + 2, 4);
       ctx.fillStyle = flashing ? '#ffffff' : color;
       ctx.fillRect(bx, by, Math.max(1, Math.round(barW * clamp(ratio, 0, 1))), 2);
       ctx.restore();
     };
 
-    if (this.dyingTimer <= 0) {
-      if (this.gatlingAlive) {
-        const g = this.getGatlingPos();
-        drawWeakpointHud(g.x, g.y, 22, 13, this.gatlingHp / this.gatlingMaxHp, PALETTE.y3, this.gatlingFlash > 0);
-      }
-      if (this.missileAlive) {
-        const m = this.getMissilePos();
-        drawWeakpointHud(m.x, m.y, 20, 15, this.missileHp / this.missileMaxHp, PALETTE.y3, this.missileFlash > 0);
-      }
-      if (this.phase === 2) {
-        drawWeakpointHud(c.x, c.y, 20, 20, this.coreHp / this.coreMaxHp, PALETTE.c2, this.coreFlash > 0);
-      }
+    if (this.gatlingAlive) {
+      const g = this.getGatlingPos();
+      drawWeakpointHud(g.x, g.y, 22, 13, this.gatlingHp / this.gatlingMaxHp, PALETTE.y3, this.gatlingFlash > 0);
+    }
+    if (this.missileAlive) {
+      const m = this.getMissilePos();
+      drawWeakpointHud(m.x, m.y, 20, 15, this.missileHp / this.missileMaxHp, PALETTE.y3, this.missileFlash > 0);
+    }
+    if (this.phase === 2) {
+      const c = this.getCorePos();
+      drawWeakpointHud(c.x, c.y, 20, 20, this.coreHp / this.coreMaxHp, PALETTE.c2, this.coreFlash > 0);
     }
   }
 }

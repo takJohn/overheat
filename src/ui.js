@@ -115,7 +115,7 @@ export class UiController {
               <span class="mech-name" style="color:${selected ? m.accent : '#eef3ff'}">${m.code} ${m.name}</span>
               <span class="mech-role">${m.role}</span>
             </div>
-            <canvas class="mech-preview-canvas" data-mech-canvas="${i}" width="280" height="260"></canvas>
+            <canvas class="mech-preview-canvas" data-mech-canvas="${i}" width="340" height="320"></canvas>
             <div class="mech-stats-row">
               <div class="mech-stat"><span>ARMOR (${m.maxHp})</span><div class="stat-pips">${makeBars(m.stats.armor, '#00ff88')}</div></div>
               <div class="mech-stat"><span>SPEED</span><div class="stat-pips">${makeBars(m.stats.speed, '#00e5ff')}</div></div>
@@ -138,11 +138,11 @@ export class UiController {
       });
     }
 
-    // Animate ALL 3 Mechs simultaneously at exact 1:1 native Retina pixels!
+    // Animate ALL 3 Mechs simultaneously with full unclipped framing!
     MECH_ROSTER.forEach((m, i) => {
       const ctx = this.mechPreviewCanvases[i];
       if (!ctx) return;
-      ctx.clearRect(0, 0, 280, 260);
+      ctx.clearRect(0, 0, 340, 320);
       ctx.imageSmoothingEnabled = false;
 
       const mechSpr = sprites?.mechs?.[m.id]?.hiRes;
@@ -153,11 +153,11 @@ export class UiController {
       const bob = Math.round(Math.sin(time * (m.id === 'razorwing' ? 7 : m.id === 'juggernaut' ? 3.5 : 5) + i * 1.4) * bobAmp);
       const mw = mechSpr.width;
       const mh = mechSpr.height;
-      const cx = 148;
-      const cy = 136 + bob;
+      const cx = 180;
+      const cy = (m.id === 'vanguard' ? 182 : 168) + bob;
 
       // 1. Unit-colored Aura Glow (brighter on selected unit)
-      const grad = ctx.createRadialGradient(cx, cy, 16, cx, cy, 124);
+      const grad = ctx.createRadialGradient(cx, cy, 18, cx, cy, 144);
       const alpha = selected ? 0.38 : 0.16;
       grad.addColorStop(
         0,
@@ -169,31 +169,27 @@ export class UiController {
       );
       grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 280, 260);
+      ctx.fillRect(0, 0, 340, 320);
 
-      // 2. Animated Thruster Plume seated directly inside each mech's actual rear nozzle
-      const flicker = 0.8 + 0.3 * Math.sin(time * 38 + i);
-      const baseLen = m.id === 'razorwing' ? 62 : m.id === 'juggernaut' ? 38 : 48;
-      const jetLen = (selected ? baseLen : baseLen * 0.55) * flicker;
-      const jetX = cx - (m.id === 'razorwing' ? 72 : m.id === 'juggernaut' ? 94 : 76);
-      const jetY = cy - (m.id === 'razorwing' ? 58 : m.id === 'juggernaut' ? 34 : 20);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = m.jetColor;
-      ctx.beginPath();
-      ctx.moveTo(jetX + 10, jetY - 15);
-      ctx.lineTo(jetX - jetLen, jetY);
-      ctx.lineTo(jetX + 10, jetY + 15);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.moveTo(jetX + 8, jetY - 7);
-      ctx.lineTo(jetX - jetLen * 0.55, jetY);
-      ctx.lineTo(jetX + 8, jetY + 7);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      // 2. Hand-drawn Pixel-Art Thruster Plume seated directly inside each mech's actual rear nozzle
+      const thrusterHi =
+        m.id === 'razorwing' ? sprites.fxThrusterCyanHiRes : sprites.fxThrusterOrangeHiRes;
+      if (thrusterHi) {
+        const flicker = Math.floor(time * 28 + i) % 2 === 0 ? 1.0 : 0.84;
+        const baseScale = m.id === 'razorwing' ? 0.96 : m.id === 'juggernaut' ? 0.68 : 0.82;
+        const sc = (selected ? baseScale : baseScale * 0.62) * flicker;
+        const tw = Math.round(thrusterHi.width * sc);
+        const th = Math.round(thrusterHi.height * (0.72 + sc * 0.28));
+        const jetX = cx - (m.id === 'razorwing' ? 70 : m.id === 'juggernaut' ? 92 : 74);
+        const jetY = cy - (m.id === 'razorwing' ? 58 : m.id === 'juggernaut' ? 34 : 20);
+        const flipY = Math.floor(time * 20 + i) % 2 === 0 ? 1 : -1;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(jetX + 10, jetY);
+        ctx.scale(1, flipY);
+        ctx.drawImage(thrusterHi, -tw, Math.round(-th / 2), tw, th);
+        ctx.restore();
+      }
 
       // 3. Mounted Shoulder Missile Pod on Vanguard only
       if (m.id === 'vanguard' && sprites.shoulderMissilesHiRes) {
