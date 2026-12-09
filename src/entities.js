@@ -1177,42 +1177,28 @@ export class GameWorld {
       }
     }
 
-    // High-contrast CAVE/Touhou precision hitbox marker while holding Vent / Focus Slow (C/L)!
+    // Clean, unobtrusive core orb indicator while holding Vent / Focus Slow (no square boxes over the mech!)
     const p = this.player;
     if (!this.gameOver && !p.isDying && (p.isVenting || p.isFocusing)) {
       const hx = Math.round(p.x);
       const hy = Math.round(p.y);
-      const pulse = 0.75 + 0.25 * Math.sin(nowSec * 18);
+      const coreSpr = this.sprites.bulletCyan;
       ctx.save();
-      // Subtle outer graze-rim corner ticks (±16px) so players can read the graze sweet spot
-      ctx.fillStyle = `rgba(0, 229, 255, ${0.42 * pulse})`;
-      const gx = hx - 16;
-      const gy = hy - 16;
-      ctx.fillRect(gx, gy, 4, 1);
-      ctx.fillRect(gx, gy, 1, 4);
-      ctx.fillRect(hx + 12, gy, 4, 1);
-      ctx.fillRect(hx + 15, gy, 1, 4);
-      ctx.fillRect(gx, hy + 15, 4, 1);
-      ctx.fillRect(gx, hy + 12, 1, 4);
-      ctx.fillRect(hx + 12, hy + 15, 4, 1);
-      ctx.fillRect(hx + 15, hy + 12, 1, 4);
-
-      // Dark high-contrast halo around the exact 14x14px hurtbox so it pops over bright explosions!
-      ctx.strokeStyle = 'rgba(6, 8, 16, 0.92)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(hx - 7, hy - 7, 14, 14);
-      // Crisp bright cyan hurtbox border matching exact 14x14px collision box
-      ctx.strokeStyle = PALETTE.c2;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(hx - 7 + 0.5, hy - 7 + 0.5, 13, 13);
-
-      // Unmistakable dark-rimmed glowing center core pixel crosshair
-      ctx.fillStyle = 'rgba(6, 8, 16, 0.9)';
-      ctx.fillRect(hx - 4, hy - 4, 8, 8);
-      ctx.fillStyle = PALETTE.m2;
-      ctx.fillRect(hx - 3, hy - 3, 6, 6);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(hx - 2, hy - 2, 4, 4);
+      ctx.translate(hx, hy);
+      // Tiny dark contrast diamond behind the core orb so it reads clearly over explosions
+      ctx.fillStyle = 'rgba(6, 8, 16, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(0, -6);
+      ctx.lineTo(6, 0);
+      ctx.lineTo(0, 6);
+      ctx.lineTo(-6, 0);
+      ctx.closePath();
+      ctx.fill();
+      if (coreSpr) {
+        ctx.rotate(nowSec * 5);
+        const s = Math.round(9 + Math.sin(nowSec * 16) * 1.2);
+        ctx.drawImage(coreSpr, Math.round(-s / 2), Math.round(-s / 2), s, s);
+      }
       ctx.restore();
     }
 
