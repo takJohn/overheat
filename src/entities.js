@@ -1177,32 +1177,8 @@ export class GameWorld {
       }
     }
 
-    // Clean, unobtrusive core orb indicator while holding Vent / Focus Slow (no square boxes over the mech!)
-    const p = this.player;
-    if (!this.gameOver && !p.isDying && (p.isVenting || p.isFocusing)) {
-      const hx = Math.round(p.x);
-      const hy = Math.round(p.y);
-      const coreSpr = this.sprites.bulletCyan;
-      ctx.save();
-      ctx.translate(hx, hy);
-      // Dark contrast diamond behind the core orb matching the 22x22px torso hurtbox
-      ctx.fillStyle = 'rgba(6, 8, 16, 0.85)';
-      ctx.beginPath();
-      ctx.moveTo(0, -10);
-      ctx.lineTo(10, 0);
-      ctx.lineTo(0, 10);
-      ctx.lineTo(-10, 0);
-      ctx.closePath();
-      ctx.fill();
-      if (coreSpr) {
-        ctx.rotate(nowSec * 5);
-        const s = Math.round(15 + Math.sin(nowSec * 16) * 1.5);
-        ctx.drawImage(coreSpr, Math.round(-s / 2), Math.round(-s / 2), s, s);
-      }
-      ctx.restore();
-    }
-
     // Diegetic on-mech tutorial cue the FIRST time Overheat reaches 100% (stays near the player's eyes!)
+    const p = this.player;
     if (!this.gameOver && !p.isDying && p.isOverheatReady() && !p.hasFiredOverheatOnce) {
       const pulse = 0.65 + 0.35 * Math.sin(nowSec * 14);
       const label = `[SPACE/SHF] ${p.mech.specialName}!`;
@@ -1255,9 +1231,6 @@ export class Player {
     this.coolDelayTimer = 0;
     this.lockoutTimer = 0;
     this.lockoutDuration = this.mech.lockoutDuration;
-    this.isVenting = false;
-    this.isFocusing = false;
-    this.ventSoundTimer = 0;
     this.overheatReadyNotified = false;
     this.hasFiredOverheatOnce = false;
     this.hasSeenRedZoneCue = false;
@@ -1559,11 +1532,6 @@ export class Player {
       iy /= mag;
     }
 
-    // Manual Vent (C or L): vents heat below 100%, OR acts purely as precision Focus Slow-Move when 100% is locked!
-    const holdSlow = input.vent && this.lockoutTimer <= 0;
-    this.isFocusing = holdSlow && this.heat >= 100;
-    this.isVenting = holdSlow && this.heat < 100;
-
     // Player-triggered OVERHEAT BLAST (Shift or Space) when meter is charged to 100%!
     if ((input.overheatPressed || this.overheatBuffer > 0) && this.isOverheatReady()) {
       this.overheatBuffer = 0;
@@ -1575,13 +1543,11 @@ export class Player {
     if (this.overdriveTimer > 0) baseSpeed *= 1.18;
     if (this.megaBeamTimer > 0) baseSpeed *= 0.55;
     if (this.grazeSpeedTimer > 0) baseSpeed *= 1.28;
-    if (this.isVenting || this.isFocusing) baseSpeed *= 0.45;
 
     if (input.touchActive && (Math.abs(input.touchDx) > 0.01 || Math.abs(input.touchDy) > 0.01)) {
-      const slowMult = this.isVenting || this.isFocusing ? 0.45 : 1.0;
       const maxStep = baseSpeed * 1.55 * dt;
-      const rawDx = input.touchDx * slowMult;
-      const rawDy = input.touchDy * slowMult;
+      const rawDx = input.touchDx;
+      const rawDy = input.touchDy;
       const stepDist = Math.hypot(rawDx, rawDy);
       const scale = stepDist > maxStep && stepDist > 0 ? maxStep / stepDist : 1;
       const dx = rawDx * scale;
@@ -1732,31 +1698,6 @@ export class Player {
         this.lockoutTimer = 0;
         this.heat = 0;
       }
-    } else if (this.isVenting) {
-      const ventRate = 74;
-      this.heat = Math.max(0, this.heat - ventRate * dt);
-      this.ventSoundTimer -= dt;
-      if (this.heat > 2 && this.ventSoundTimer <= 0) {
-        this.ventSoundTimer = 0.09;
-        audio.playVentTick();
-        this.world.particles.push({
-          x: this.x - 8,
-          y: this.y - 3 + (Math.random() - 0.5) * 6,
-          vx: -62 - Math.random() * 32,
-          vy: -14 + (Math.random() - 0.5) * 28,
-          size: 13 + Math.random() * 5,
-          sprite: this.world.sprites.explosionSmoke,
-          rot: Math.random() * Math.PI * 2,
-          vrot: (Math.random() - 0.5) * 3.5,
-          alphaScale: 0.55,
-          color: PALETTE.c3,
-          life: 0.34,
-          maxLife: 0.34,
-          additive: true,
-          drag: 0.94,
-          gravity: -18,
-        });
-      }
     } else if (this.heat < 100) {
       if (this.coolDelayTimer > 0) {
         this.coolDelayTimer -= dt;
@@ -1766,8 +1707,8 @@ export class Player {
       }
     }
 
-    // Weapons (disabled during Thermal Vent lockout, Solar Obliterator beam, or Manual Vent)
-    if (this.lockoutTimer <= 0 && this.megaBeamTimer <= 0 && !this.isVenting) {
+    // Weapons (disabled during Thermal Vent lockout or Solar Obliterator beam)
+    if (this.lockoutTimer <= 0 && this.megaBeamTimer <= 0) {
       if (input.fire && this.primaryCd <= 0) {
         this.firePrimary();
       }

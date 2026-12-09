@@ -16,8 +16,7 @@ Battle across the roof of a speeding armored freight train in **Stage 1: Scrapya
 2. **Push into the Red Zone (`80%–100%`):** Your mech runs white-hot with **+35% fire rate**, **+25% damage**, and a **2× score multiplier**.
 3. **Trigger Your Overheat Special (`100% Locked`):** Once your meter hits `100%`, it **stays locked** until you press **`Space`** or **`Shift`** to unleash your mech's signature Overheat Special.
 4. **Graze Enemy Bullets (`8px`):** Skimming past enemy projectiles sparks your chassis, vents `-8%` heat (below 100%), awards bonus points, and gives a brief micro-speed boost.
-5. **Focus / Manual Vent (`C` or `L`):** Hold to slow your movement and reveal your exact `14×14px` precision hitbox for tight bullet weaving. Below `100%`, it rapidly cools your reactor; at `100%`, it acts purely as **Focus Mode** without disarming your charged Overheat!
-6. **Shoot Floating Supply Pods:** Crack open aerial supply pods for **Green Armor Repair** canisters and **Yellow Energy Core** weapon upgrades (`LV1 → LV3`).
+5. **Shoot Floating Supply Pods:** Crack open aerial supply pods for **Green Armor Repair** canisters and **Yellow Energy Core** weapon upgrades (`LV1 → LV3`).
 
 ### Controls (Keyboard)
 
@@ -27,7 +26,6 @@ Battle across the roof of a speeding armored freight train in **Stage 1: Scrapya
 | **`Z`** or **`J`** | Primary Weapon (builds Reactor Heat on hit) |
 | **`X`** or **`K`** | Shoulder Weapon (heavy burst / high heat spike) |
 | **`Space`** or **`Shift`** | Trigger Overheat Special (when charged to `100%`) |
-| **`C`** or **`L`** | Manual Vent (below `100%`) / Precision Focus Slow-Move (at `100%`) |
 | **`Esc`** or **`P`** | Pause Menu (Resume, Restart, Change Mech, Toggle Music / CRT) |
 | **`M`** | Toggle Music Mute |
 | **`V`** *(while paused)* | Toggle CRT Scanlines (`ON` / `OFF`) |

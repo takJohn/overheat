@@ -201,7 +201,6 @@ const touchInput = {
   active: false,
   fire: false,
   shoulder: false,
-  vent: false,
   overheatQueued: false,
 };
 
@@ -284,9 +283,6 @@ bindHoldTouchBtn('btn-touch-fire', (down) => {
 });
 bindHoldTouchBtn('btn-touch-shoulder', (down) => {
   touchInput.shoulder = down;
-});
-bindHoldTouchBtn('btn-touch-focus', (down) => {
-  touchInput.vent = down;
 });
 
 const elTouchOverheat = document.getElementById('btn-touch-overheat');
@@ -409,7 +405,6 @@ function frame(now) {
         fire: isDown('KeyZ', 'KeyJ') || touchInput.fire,
         shoulder: isDown('KeyX', 'KeyK') || touchInput.shoulder,
         overheatPressed: wasPressed('ShiftLeft', 'ShiftRight', 'Space') || touchInput.overheatQueued,
-        vent: isDown('KeyC', 'KeyL') || touchInput.vent,
         touchActive: touchInput.active,
         touchDx: touchInput.dx,
         touchDy: touchInput.dy,

@@ -422,18 +422,12 @@ export class UiController {
     } else if (lock) {
       this.elHeatStatus.textContent = `❄ VENT LOCKOUT ${p.lockoutTimer.toFixed(1)}s`;
       this.elHeatStatus.style.color = '#00f5ff';
-    } else if (p.isFocusing) {
-      this.elHeatStatus.textContent = `🎯 FOCUS · ${p.mech.specialName} [SPC]`;
-      this.elHeatStatus.style.color = '#00f5ff';
     } else if (p.isOverheatReady()) {
       this.elHeatStatus.textContent = `⚡ ${p.mech.specialName} [SPACE]`;
       this.elHeatStatus.style.color = '#ffffff';
     } else if (red) {
       this.elHeatStatus.textContent = '🔥 RED ZONE · 2X SCORE';
       this.elHeatStatus.style.color = '#fff2a6';
-    } else if (p.isVenting) {
-      this.elHeatStatus.textContent = '❄ MANUAL VENTING...';
-      this.elHeatStatus.style.color = '#00e5ff';
     } else {
       this.elHeatStatus.textContent = `${p.mech.code} REACTOR HEAT`;
       this.elHeatStatus.style.color = '#eef3ff';
