@@ -1225,47 +1225,7 @@ export class GameWorld {
     const p = this.player;
     const beamActive = p && p.megaBeamTimer > 0;
 
-    // 1. Crisp cockpit hitbox core pip (lets players read the exact hurtbox center inside chunky mechs)
-    if (p && !this.gameOver && !p.isDying) {
-      let nearestBulletD2 = Infinity;
-      for (const b of this.enemyBullets) {
-        const d2 = distSq(b.x, b.y, p.x, p.y);
-        if (d2 < nearestBulletD2) nearestBulletD2 = d2;
-      }
-      const dangerNear = nearestBulletD2 < 52 * 52;
-      const grazeGlow = p.grazeFlashTimer > 0;
-      const px = Math.round(p.x);
-      const py = Math.round(p.y);
-      const r = grazeGlow ? 3.5 : dangerNear ? 3 : 2.5;
-
-      ctx.save();
-      ctx.translate(px, py);
-      // Dark outer diamond rim for 100% contrast over white-hot mech/beam/explosions
-      ctx.beginPath();
-      ctx.moveTo(0, -(r + 1.4));
-      ctx.lineTo(r + 1.4, 0);
-      ctx.lineTo(0, r + 1.4);
-      ctx.lineTo(-(r + 1.4), 0);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(6, 8, 16, 0.85)';
-      ctx.fill();
-
-      // Inner bright core diamond (flashes cyan on graze, amber/white under nearby fire)
-      ctx.beginPath();
-      ctx.moveTo(0, -r);
-      ctx.lineTo(r, 0);
-      ctx.lineTo(0, r);
-      ctx.lineTo(-r, 0);
-      ctx.closePath();
-      ctx.fillStyle = grazeGlow ? '#00f5ff' : dangerNear ? '#fff7c2' : 'rgba(220, 245, 255, 0.78)';
-      ctx.fill();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-1, -1, 2, 2);
-      ctx.restore();
-    }
-
-    // 2. Distinct Graze vs. Hit Impact Marks (cyan graze ring+label vs. crimson X-impact)
+    // 1. Distinct Graze vs. Hit Impact Marks (cyan graze ring+label vs. crimson X-impact)
     for (const g of this.grazeMarks) {
       const t = 1 - g.life / g.maxLife;
       const alpha = Math.max(0, 1 - t);
