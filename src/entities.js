@@ -5,21 +5,77 @@ export const WIDTH = 480;
 export const HEIGHT = 270;
 export const TRAIN_DECK_Y = 216;
 
-export const LOADOUT_OPTIONS = {
-  mainGun: [
-    { id: 'gatling', name: 'GATLING', desc: 'FAST STEADY FIRE  / LOW HEAT' },
-    { id: 'scattergun', name: 'SCATTERGUN', desc: 'WIDE SPREAD / HIGH CLOSE DPS' },
-    { id: 'plasma', name: 'PLASMA', desc: 'PIERCING BOLTS / HIGH HEAT' },
-  ],
-  shoulder: [
-    { id: 'missiles', name: 'LOCK-ON MISSILES', desc: '4 HOMING WARHEADS / HIGH HEAT' },
-    { id: 'railgun', name: 'HEAVY RAILGUN', desc: 'PIERCING SLUG / MASSIVE IMPACT' },
-  ],
-  booster: [
-    { id: 'fury', name: 'FURY CORE', desc: '+30% HEAT CHARGE / WIDER OVERHEAT BLAST' },
-    { id: 'cryo', name: 'CRYO-PACK', desc: '0.9s SHORT LOCKOUT / FASTER COOLING' },
-  ],
-};
+export const MECH_ROSTER = [
+  {
+    id: 'vanguard',
+    code: 'MK-IV',
+    name: 'VANGUARD',
+    role: 'ASSAULT // BALANCED',
+    maxHp: 5,
+    speed: 172,
+    accel: 28,
+    mainGun: 'gatling',
+    mainGunName: 'VULCAN GATLING',
+    shoulder: 'missiles',
+    shoulderName: 'LOCK-ON MISSILES',
+    attackMult: 1.0,
+    rateMult: 1.0,
+    shoulderMaxCd: 2.35,
+    lockoutDuration: 1.35,
+    specialId: 'nova',
+    specialName: 'THERMAL NOVA',
+    specialDesc: 'RADIAL SHOCKWAVE ERASES BULLETS & BLASTS ALL NEARBY FOES',
+    accent: '#f7c625',
+    jetColor: '#ff6a1a',
+    stats: { armor: 3, speed: 3, attack: 3 },
+  },
+  {
+    id: 'razorwing',
+    code: 'VX-09',
+    name: 'RAZORWING',
+    role: 'INTERCEPTOR // HIGH-SPEED DPS',
+    maxHp: 3,
+    speed: 226,
+    accel: 38,
+    mainGun: 'plasma',
+    mainGunName: 'TWIN PULSE PLASMA',
+    shoulder: 'railgun',
+    shoulderName: 'BLITZ RAIL-LANCE',
+    attackMult: 1.25,
+    rateMult: 1.32,
+    shoulderMaxCd: 1.95,
+    lockoutDuration: 0.9,
+    specialId: 'overdrive',
+    specialName: 'HYPER OVERDRIVE',
+    specialDesc: 'PULSE CLEAR + 4.5s ZERO-LOCKOUT TRIPLE-STREAM OVERDRIVE',
+    accent: '#00e5ff',
+    jetColor: '#00f5ff',
+    stats: { armor: 2, speed: 5, attack: 4 },
+  },
+  {
+    id: 'juggernaut',
+    code: 'HV-88',
+    name: 'JUGGERNAUT',
+    role: 'SIEGE TITAN // HEAVY ARMOR',
+    maxHp: 8,
+    speed: 124,
+    accel: 20,
+    mainGun: 'scattergun',
+    mainGunName: 'HEAVY FLAK CANNON',
+    shoulder: 'railgun',
+    shoulderName: 'SIEGE RAIL-CANNON',
+    attackMult: 1.48,
+    rateMult: 0.92,
+    shoulderMaxCd: 2.55,
+    lockoutDuration: 1.15,
+    specialId: 'megaBeam',
+    specialName: 'SOLAR OBLITERATOR',
+    specialDesc: '1.6s SCREEN-WIDE MOLTEN MEGA-BEAM VAPORIZES BULLETS & BOSSES',
+    accent: '#ff6a1a',
+    jetColor: '#ff9429',
+    stats: { armor: 5, speed: 2, attack: 5 },
+  },
+];
 
 export function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
@@ -733,10 +789,11 @@ export class GameWorld {
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.globalCompositeOperation = 'lighter';
-      if (this.sprites.playerMech) {
-        const mw = this.sprites.playerMech.width * 0.5;
-        const mh = this.sprites.playerMech.height * 0.5;
-        ctx.drawImage(this.sprites.playerMech, Math.round(a.x - mw / 2), Math.round(a.y - mh / 2), mw, mh);
+      const spr = this.sprites.mechs?.[a.mechId || this.player.mechId]?.body || this.sprites.playerMech;
+      if (spr) {
+        const mw = spr.width * 0.5;
+        const mh = spr.height * 0.5;
+        ctx.drawImage(spr, Math.round(a.x - mw / 2), Math.round(a.y - mh / 2), mw, mh);
       } else {
         ctx.fillStyle = a.color;
         ctx.fillRect(Math.round(a.x - 10), Math.round(a.y - 12), 20, 24);
@@ -799,13 +856,20 @@ export class GameWorld {
     for (const b of this.playerBullets) {
       ctx.save();
       if (b.kind === 'plasma') {
+        const ang = Math.atan2(b.vy, b.vx);
+        const pspr = this.sprites.playerPlasma;
+        ctx.translate(Math.round(b.x), Math.round(b.y));
+        ctx.rotate(ang);
         ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = PALETTE.c1;
-        ctx.fillRect(Math.round(b.x - 11), Math.round(b.y - 3.5), 22, 7);
-        ctx.fillStyle = PALETTE.c2;
-        ctx.fillRect(Math.round(b.x - 9), Math.round(b.y - 2), 18, 4);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(Math.round(b.x - 7), Math.round(b.y - 1), 15, 2);
+        if (pspr) {
+          const pw = pspr.width * 0.5;
+          const ph = pspr.height * 0.5;
+          // Draw crisp hand-drawn pixel-art plasma lance slightly ahead of center so spearhead leads!
+          ctx.drawImage(pspr, Math.round(-pw * 0.62), Math.round(-ph * 0.5), pw, ph);
+        } else {
+          ctx.fillStyle = PALETTE.c2;
+          ctx.fillRect(-10, -2, 20, 4);
+        }
       } else if (b.kind === 'missile') {
         const ang = Math.atan2(b.vy, b.vx);
         const mspr = this.sprites.playerMissile;
@@ -820,12 +884,18 @@ export class GameWorld {
           ctx.fillRect(-6, -2.5, 9, 5);
         }
       } else if (b.kind === 'scatter') {
-        ctx.fillStyle = PALETTE.f0;
-        ctx.fillRect(Math.round(b.x - 4.5), Math.round(b.y - 3), 9, 6);
-        ctx.fillStyle = PALETTE.f2;
-        ctx.fillRect(Math.round(b.x - 3.5), Math.round(b.y - 2), 7, 4);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(Math.round(b.x - 2), Math.round(b.y - 1), 5, 2);
+        // Hand-drawn 2x HD incendiary flak orb sprite (replaces stacked rectangles!)
+        const fspr = this.sprites.bulletFlame;
+        if (fspr) {
+          const ang = Math.atan2(b.vy, b.vx);
+          ctx.translate(Math.round(b.x), Math.round(b.y));
+          ctx.rotate(ang);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.drawImage(fspr, -6, -6, 12, 12);
+        } else {
+          ctx.fillStyle = PALETTE.f2;
+          ctx.fillRect(Math.round(b.x - 4), Math.round(b.y - 2), 8, 4);
+        }
       } else {
         // Chunky Gatling heavy tracer slug
         ctx.fillStyle = PALETTE.f1;
@@ -1079,17 +1149,19 @@ export class GameWorld {
 }
 
 export class Player {
-  constructor(world, loadout) {
+  constructor(world, mechSpec) {
     this.world = world;
-    this.loadout = loadout;
+    this.mech = mechSpec || MECH_ROSTER[0];
+    this.mechId = this.mech.id;
+    this.loadout = this.mech;
 
     this.x = 76;
     this.y = TRAIN_DECK_Y - 14;
     this.vx = 0;
     this.vy = 0;
 
-    this.hp = 5;
-    this.maxHp = 5;
+    this.hp = this.mech.maxHp;
+    this.maxHp = this.mech.maxHp;
     this.weaponLevel = 1; // Upgrades up to LV3 via floating Weapon Power-Up crates!
     this.invulnTimer = 1.0;
     this.hitFlashTimer = 0;
@@ -1098,19 +1170,27 @@ export class Player {
     this.dyingBlastCd = 0;
     this.detonated = false;
 
-    // Heat system (0..100 — locks at 100% OVERHEAT READY until player detonates with Shift/Space!)
+    // Heat system (0..100 — locks at 100% OVERHEAT READY until player triggers their Mech Special!)
     this.heat = 0;
     this.coolDelayTimer = 0;
     this.lockoutTimer = 0;
-    this.lockoutDuration = loadout.booster === 'cryo' ? 0.9 : 1.5;
+    this.lockoutDuration = this.mech.lockoutDuration;
     this.isVenting = false;
     this.ventSoundTimer = 0;
     this.overheatReadyNotified = false;
 
+    // Special Overheat active states
+    this.overdriveTimer = 0; // Razorwing: 4.5s Hyper Overdrive
+    this.overdriveDuration = 4.5;
+    this.afterimageCd = 0;
+    this.megaBeamTimer = 0; // Juggernaut: 1.6s Solar Obliterator Mega-Beam
+    this.megaBeamDuration = 1.6;
+    this.megaBeamTickCd = 0;
+
     // Weapon cooldowns & animation
     this.primaryCd = 0;
     this.shoulderCd = 0;
-    this.shoulderMaxCd = loadout.shoulder === 'missiles' ? 2.4 : 2.8;
+    this.shoulderMaxCd = this.mech.shoulderMaxCd;
     this.recoil = 0;
     this.muzzleFlash = 0;
 
@@ -1131,47 +1211,92 @@ export class Player {
   }
 
   isRedZone() {
-    return this.heat >= 80 && this.lockoutTimer <= 0;
+    return (this.heat >= 80 && this.lockoutTimer <= 0) || this.overdriveTimer > 0;
   }
 
   isOverheatReady() {
-    return this.heat >= 100 && this.lockoutTimer <= 0;
+    return this.heat >= 100 && this.lockoutTimer <= 0 && this.overdriveTimer <= 0 && this.megaBeamTimer <= 0;
   }
 
   addHeat(amount) {
-    if (this.lockoutTimer > 0) return;
-    const gainMult = this.loadout.booster === 'fury' ? 1.3 : 1.0;
+    if (this.lockoutTimer > 0 || this.overdriveTimer > 0 || this.megaBeamTimer > 0) return;
     const prev = this.heat;
-    this.heat = Math.min(100, this.heat + amount * gainMult);
-    this.coolDelayTimer = this.loadout.booster === 'cryo' ? 0.35 : 0.5;
+    this.heat = Math.min(100, this.heat + amount);
+    this.coolDelayTimer = this.mechId === 'juggernaut' ? 0.72 : 0.55;
     if (this.heat >= 100 && prev < 100) {
       this.overheatReadyNotified = true;
       audio.playConfirm();
-      this.world.addFloatingText(this.x, this.y - 24, 'OVERHEAT READY! [SPACE]', PALETTE.y3, 1.4);
-      this.world.spawnSparks(this.x, this.y, 14, PALETTE.f2);
+      this.world.addFloatingText(this.x, this.y - 24, `${this.mech.specialName} READY!`, this.mech.accent, 1.45);
+      this.world.spawnSparks(this.x, this.y, 14, this.mech.accent);
     }
   }
 
   triggerThermalVent() {
     this.heat = 100;
-    this.lockoutTimer = this.lockoutDuration;
     this.overheatReadyNotified = false;
-    // Brief invulnerability on detonation so point-blank Overheat saves feel heroic!
+
+    if (this.mech.specialId === 'overdrive') {
+      // VX-09 RAZORWING: HYPER OVERDRIVE — bullet-clearing pulse + 4.5s zero-lockout overdrive!
+      this.overdriveTimer = this.overdriveDuration;
+      this.invulnTimer = Math.max(this.invulnTimer, 0.55);
+      this.squashX = 1.26;
+      this.squashY = 0.78;
+      audio.playThermalVent();
+      this.world.triggerHitstop(3);
+      this.world.addShake(8, 1, 0);
+      this.world.triggerFlash(0.35, '#bffaff');
+      this.world.addFloatingText(this.x, this.y - 26, 'HYPER OVERDRIVE!', PALETTE.c2, 1.4);
+
+      this.world.shockwaves.push({
+        x: this.x,
+        y: this.y,
+        r: 8,
+        maxR: 150,
+        speed: 620,
+        color: PALETTE.c2,
+        life: 0.36,
+        maxLife: 0.36,
+        isThermal: true,
+        hitSet: new Set(),
+      });
+      this.world.spawnSparks(this.x, this.y, 26, PALETTE.c2);
+      return;
+    }
+
+    if (this.mech.specialId === 'megaBeam') {
+      // HV-88 JUGGERNAUT: SOLAR OBLITERATOR — 1.6s colossal screen-spanning molten plasma mega-beam!
+      this.megaBeamTimer = this.megaBeamDuration;
+      this.megaBeamTickCd = 0;
+      this.invulnTimer = Math.max(this.invulnTimer, 0.65);
+      this.squashX = 0.82;
+      this.squashY = 1.2;
+      this.vx -= 55;
+      audio.playThermalVent();
+      audio.playRailgun();
+      this.world.triggerHitstop(4);
+      this.world.addShake(11, -1, 0);
+      this.world.triggerFlash(0.42, '#ffe0a3');
+      this.world.addFloatingText(this.x, this.y - 28, 'SOLAR OBLITERATOR!', PALETTE.f2, 1.45);
+      this.world.spawnSparks(this.x + 22, this.y - 2, 26, PALETTE.f2);
+      return;
+    }
+
+    // MK-IV VANGUARD: THERMAL NOVA — classic massive radial shockwave erasing bullets & blasting enemies!
+    this.lockoutTimer = this.lockoutDuration;
     this.invulnTimer = Math.max(this.invulnTimer, 0.45);
     this.squashX = 1.24;
     this.squashY = 0.8;
     audio.playThermalVent();
     this.world.triggerHitstop(4);
     this.world.addShake(11, 0, 0);
-    this.world.triggerFlash(0.45, '#fff3c4');
-    this.world.addFloatingText(this.x, this.y - 24, 'OVERHEAT BLAST!', PALETTE.f3, 1.3);
+    this.world.triggerFlash(0.42, '#fff3c4');
+    this.world.addFloatingText(this.x, this.y - 24, 'THERMAL NOVA!', PALETTE.f3, 1.35);
 
-    const blastRadius = this.loadout.booster === 'fury' ? 275 : 225;
     this.world.shockwaves.push({
       x: this.x,
       y: this.y,
       r: 8,
-      maxR: blastRadius,
+      maxR: 255,
       speed: 560,
       color: PALETTE.f2,
       life: 0.48,
@@ -1232,6 +1357,9 @@ export class Player {
     this.world.chain = 1;
     this.world.chainTimer = 0;
     this.invulnTimer = 0.9;
+    if (this.mechId === 'juggernaut' && this.hp > 0) {
+      this.addHeat(16);
+    }
 
     // Visceral physical knockback + squash jolt + pure white sprite flash + crimson vignette
     this.vx = -145;
@@ -1376,15 +1504,18 @@ export class Player {
     }
 
     // Movement physics: Steve Swink asymmetric Attack / Counter-Thrust / Release envelope!
-    let baseSpeed = 172;
+    let baseSpeed = this.mech.speed;
+    if (this.overdriveTimer > 0) baseSpeed *= 1.18;
+    if (this.megaBeamTimer > 0) baseSpeed *= 0.55;
     if (this.grazeSpeedTimer > 0) baseSpeed *= 1.28;
     if (this.isVenting) baseSpeed *= 0.45;
     const targetVx = ix * baseSpeed;
     const targetVy = iy * baseSpeed;
 
     // Fast attack when accelerating, extra-snappy counter-thrust on reversal, weighty glide on release
-    const rateX = ix === 0 ? 17 : ix * this.vx < 0 ? 44 : 28;
-    const rateY = iy === 0 ? 17 : iy * this.vy < 0 ? 44 : 28;
+    const accel = this.mech.accel;
+    const rateX = ix === 0 ? 17 : ix * this.vx < 0 ? accel * 1.55 : accel;
+    const rateY = iy === 0 ? 17 : iy * this.vy < 0 ? accel * 1.55 : accel;
     this.vx += (targetVx - this.vx) * (1 - Math.exp(-rateX * dt));
     this.vy += (targetVy - this.vy) * (1 - Math.exp(-rateY * dt));
 
@@ -1419,7 +1550,7 @@ export class Player {
       // Hover thruster liftoff stretch & deck sparks
       this.squashX = 0.88;
       this.squashY = 1.14;
-      this.world.spawnSparks(this.x - 4, TRAIN_DECK_Y - 1, 6, this.loadout.booster === 'cryo' ? PALETTE.c2 : PALETTE.f2, -55, -18);
+      this.world.spawnSparks(this.x - 4, TRAIN_DECK_Y - 1, 6, this.mech.jetColor, -55, -18);
     }
     this.wasOnDeck = onDeck;
     if (onDeck) {
@@ -1445,9 +1576,71 @@ export class Player {
     const targetTilt = clamp(this.vx * 0.0012 + this.vy * 0.0005, -0.22, 0.24);
     this.torsoTilt += (targetTilt - this.torsoTilt) * (1 - Math.exp(-16 * dt));
 
-    // Heat cooling & Thermal Vent lockout drain
-    // IMPORTANT: Once heat reaches 100%, it STAYS CHARGED until the player triggers Overheat!
-    if (this.lockoutTimer > 0) {
+    // Heat cooling, Special Overheat states & Thermal Vent lockout drain
+    // IMPORTANT: Once heat reaches 100%, it STAYS CHARGED until the player triggers their Overheat Special!
+    if (this.overdriveTimer > 0) {
+      // VX-09 RAZORWING: Hyper Overdrive active — drain heat smoothly with cyan afterimages!
+      this.overdriveTimer -= dt;
+      this.heat = Math.max(0, (this.overdriveTimer / this.overdriveDuration) * 100);
+      this.afterimageCd -= dt;
+      if (this.afterimageCd <= 0) {
+        this.afterimageCd = 0.045;
+        this.world.afterimages.push({
+          x: this.x,
+          y: this.y,
+          mechId: this.mechId,
+          color: PALETTE.c2,
+          life: 0.2,
+          maxLife: 0.2,
+        });
+      }
+      if (this.overdriveTimer <= 0) {
+        this.overdriveTimer = 0;
+        this.heat = 0;
+      }
+    } else if (this.megaBeamTimer > 0) {
+      // HV-88 JUGGERNAUT: Solar Obliterator Mega-Beam active — continuous lane vaporizer!
+      this.megaBeamTimer -= dt;
+      this.heat = Math.max(0, (this.megaBeamTimer / this.megaBeamDuration) * 100);
+      this.world.addShake(3.2, -1, (Math.random() - 0.5) * 0.6);
+
+      const beamX = this.x + 22;
+      const beamY = this.y - 2;
+      const beamHalfH = 20;
+
+      // Vaporize every enemy bullet in the beam corridor for bonus score!
+      for (let i = this.world.enemyBullets.length - 1; i >= 0; i--) {
+        const eb = this.world.enemyBullets[i];
+        if (eb.x >= beamX - 8 && Math.abs(eb.y - beamY) <= beamHalfH + eb.radius) {
+          this.world.enemyBullets.splice(i, 1);
+          this.world.bulletsErased++;
+          this.world.score += 50 * this.world.chain;
+          this.world.spawnSparks(eb.x, eb.y, 3, PALETTE.y3);
+        }
+      }
+
+      // Deal rapid continuous heavy damage to all enemies in the beam!
+      this.megaBeamTickCd -= dt;
+      if (this.megaBeamTickCd <= 0) {
+        this.megaBeamTickCd = 0.08;
+        const tickDmg = 18 * (1 + (this.weaponLevel - 1) * 0.14);
+        for (const e of this.world.enemies) {
+          if (e.dead) continue;
+          for (let sx = beamX; sx <= WIDTH; sx += 16) {
+            if (e.hitTest && e.hitTest(sx, beamY, beamHalfH)) {
+              e.takeDamage(tickDmg, this.world, true, sx, beamY);
+              this.world.spawnSparks(sx, beamY + (Math.random() - 0.5) * 18, 4, PALETTE.f2);
+              break;
+            }
+          }
+        }
+      }
+
+      if (this.megaBeamTimer <= 0) {
+        this.megaBeamTimer = 0;
+        this.lockoutTimer = 0.75;
+      }
+    } else if (this.lockoutTimer > 0) {
       this.lockoutTimer -= dt;
       this.heat = Math.max(0, (this.lockoutTimer / this.lockoutDuration) * 100);
       if (Math.random() < 0.7) {
@@ -1458,7 +1651,7 @@ export class Player {
         this.heat = 0;
       }
     } else if (this.isVenting) {
-      const ventRate = this.loadout.booster === 'cryo' ? 88 : 68;
+      const ventRate = 74;
       this.heat = Math.max(0, this.heat - ventRate * dt);
       this.ventSoundTimer -= dt;
       if (this.heat > 2 && this.ventSoundTimer <= 0) {
@@ -1482,13 +1675,13 @@ export class Player {
       if (this.coolDelayTimer > 0) {
         this.coolDelayTimer -= dt;
       } else if (this.heat > 0) {
-        const passiveRate = this.loadout.booster === 'cryo' ? 36 : 20;
+        const passiveRate = this.mechId === 'juggernaut' ? 12 : 18;
         this.heat = Math.max(0, this.heat - passiveRate * dt);
       }
     }
 
-    // Weapons (disabled during Thermal Vent lockout or Manual Vent)
-    if (this.lockoutTimer <= 0 && !this.isVenting) {
+    // Weapons (disabled during Thermal Vent lockout, Solar Obliterator beam, or Manual Vent)
+    if (this.lockoutTimer <= 0 && this.megaBeamTimer <= 0 && !this.isVenting) {
       if (input.fire && this.primaryCd <= 0) {
         this.firePrimary();
       }
@@ -1501,8 +1694,9 @@ export class Player {
 
   firePrimary() {
     const red = this.isRedZone();
-    const rateMult = red ? 1.35 : 1.0;
-    const dmgMult = (red ? 1.25 : 1.0) * (1 + (this.weaponLevel - 1) * 0.14);
+    const od = this.overdriveTimer > 0;
+    const rateMult = this.mech.rateMult * (od ? 1.55 : red ? 1.35 : 1.0);
+    const dmgMult = this.mech.attackMult * (od ? 1.35 : red ? 1.25 : 1.0) * (1 + (this.weaponLevel - 1) * 0.14);
     const mx = this.x + 22;
     const my = this.y + 2;
     const lv = this.weaponLevel;
@@ -1520,7 +1714,7 @@ export class Player {
           vx: Math.cos(spread) * 515,
           vy: Math.sin(spread) * 515,
           damage: (lv === 1 ? 9 : lv === 2 ? 7.5 : 6.8) * dmgMult,
-          heatOnHit: lv === 1 ? 4.2 : lv === 2 ? 3.2 : 2.6,
+          heatOnHit: lv === 1 ? 2.3 : lv === 2 ? 1.65 : 1.25,
           radius: 3,
           kind: 'gatling',
           color: PALETTE.y3,
@@ -1550,13 +1744,13 @@ export class Player {
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
           damage: 9.5 * dmgMult,
-          heatOnHit: 3.6,
+          heatOnHit: lv === 1 ? 3.4 : lv === 2 ? 2.8 : 2.3,
           radius: 3.5,
           kind: 'scatter',
           color: PALETTE.f2,
           heavy: false,
           age: 0,
-          maxAge: 0.44,
+          maxAge: 0.64,
         });
       }
       this.world.spawnCasing(this.x + 1, this.y - 1);
@@ -1571,7 +1765,14 @@ export class Player {
       this.primaryCd = 0.24 / rateMult;
       this.recoil = 5.0;
       this.muzzleFlash = 0.07;
-      const lanes = lv === 1 ? [[0, 0]] : lv === 2 ? [[-5, 0], [5, 0]] : [[-7, -0.06], [0, 0], [7, 0.06]];
+      const lanes =
+        od
+          ? [[-9, -0.08], [-3, -0.02], [3, 0.02], [9, 0.08]]
+          : lv === 1
+            ? [[0, 0]]
+            : lv === 2
+              ? [[-5, 0], [5, 0]]
+              : [[-7, -0.06], [0, 0], [7, 0.06]];
       for (const [oy, ang] of lanes) {
         this.world.playerBullets.push({
           x: mx + 2,
@@ -1579,7 +1780,7 @@ export class Player {
           vx: Math.cos(ang) * 465,
           vy: Math.sin(ang) * 465,
           damage: (lv === 1 ? 28 : lv === 2 ? 21 : 18) * dmgMult,
-          heatOnHit: 16,
+          heatOnHit: lv === 1 ? 8.0 : lv === 2 ? 5.5 : 4.2,
           radius: 5.5,
           kind: 'plasma',
           pierce: true,
@@ -1596,8 +1797,9 @@ export class Player {
 
   fireShoulder() {
     const red = this.isRedZone();
-    const dmgMult = red ? 1.25 : 1.0;
-    this.shoulderCd = this.shoulderMaxCd;
+    const od = this.overdriveTimer > 0;
+    const dmgMult = this.mech.attackMult * (od ? 1.35 : red ? 1.25 : 1.0);
+    this.shoulderCd = od ? this.shoulderMaxCd * 0.6 : this.shoulderMaxCd;
     this.shoulderRecoil = 5.5;
 
     if (this.loadout.shoulder === 'missiles') {
@@ -1609,7 +1811,7 @@ export class Player {
           vx: Math.cos(a) * 145,
           vy: Math.sin(a) * 145,
           damage: 26 * dmgMult,
-          heatOnHit: 12,
+          heatOnHit: 7.5,
           radius: 4.5,
           kind: 'missile',
           homing: true,
@@ -1633,13 +1835,17 @@ export class Player {
       });
 
       let hitHeavy = false;
+      let pierceHits = 0;
       for (const e of this.world.enemies) {
         if (e.dead) continue;
         // Sample along horizontal rail line
         for (let sx = beamX; sx <= WIDTH; sx += 12) {
           if (e.hitTest && e.hitTest(sx, beamY, 9)) {
             e.takeDamage(95 * dmgMult, this.world, true, sx, beamY);
-            this.addHeat(34);
+            const railFirst = this.mechId === 'juggernaut' ? 28 : 20;
+            const railExtra = this.mechId === 'juggernaut' ? 11 : 9;
+            this.addHeat(pierceHits === 0 ? railFirst : railExtra);
+            pierceHits++;
             this.world.spawnSparks(sx, beamY, 10, PALETTE.y3);
             hitHeavy = true;
             break;
@@ -1699,33 +1905,144 @@ export class Player {
       });
     }
 
-    // 2. Stepped 90s Pixel-Art Plasma Thruster Plume (no smooth vector triangle!)
+    // 2. Player Mech Rig (thruster plume anchored directly inside each mech's local transform!)
     const nowT = performance.now() * 0.001;
     const flicker = Math.floor(nowT * 36) % 2 === 0 ? 1.0 : 0.72;
-    const thrustLen = Math.round((this.isOverheatReady() ? 22 : onDeck ? 8 : 15) * flicker);
-    const jetCol = this.loadout.booster === 'cryo' ? PALETTE.c2 : PALETTE.f1;
-    const tx = px - 18;
-    const ty = Math.round(py - 4 + strideBob);
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = jetCol;
-    ctx.fillRect(tx - Math.round(thrustLen * 0.45), ty - 4, Math.round(thrustLen * 0.45), 8);
-    ctx.fillRect(tx - Math.round(thrustLen * 0.8), ty - 2, Math.round(thrustLen * 0.38), 4);
-    ctx.fillRect(tx - thrustLen, ty - 1, Math.round(thrustLen * 0.25), 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(tx - Math.round(thrustLen * 0.55), ty - 2, Math.round(thrustLen * 0.55), 4);
-    ctx.restore();
+    const thrustLen = Math.round(
+      (this.overdriveTimer > 0 ? 28 : this.isOverheatReady() ? 22 : onDeck ? 9 : 16) * flicker
+    );
+    const jetCol = this.mech.jetColor || PALETTE.f1;
 
-    // 3. Articulated Multi-Part Metal Slug Player Mech Rig!
+    const drawAttachedThruster = (nozzleX, nozzleY) => {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = jetCol;
+      ctx.fillRect(nozzleX - Math.round(thrustLen * 0.45) + 2, nozzleY - 4, Math.round(thrustLen * 0.45) + 2, 8);
+      ctx.fillRect(nozzleX - Math.round(thrustLen * 0.8), nozzleY - 2, Math.round(thrustLen * 0.38), 4);
+      ctx.fillRect(nozzleX - thrustLen, nozzleY - 1, Math.round(thrustLen * 0.25), 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(nozzleX - Math.round(thrustLen * 0.52) + 2, nozzleY - 2, Math.round(thrustLen * 0.52), 4);
+      ctx.restore();
+    };
+
+    const customMechSpr = this.mechId !== 'vanguard' ? sprites.mechs?.[this.mechId] : null;
     const parts = sprites.playerParts;
-    const mw = sprites.playerMech ? sprites.playerMech.width * 0.5 : 48;
-    const mh = sprites.playerMech ? sprites.playerMech.height * 0.5 : 44;
+    const mw = customMechSpr?.body
+      ? customMechSpr.body.width * 0.5
+      : sprites.playerMech
+        ? sprites.playerMech.width * 0.5
+        : 48;
+    const mh = customMechSpr?.body
+      ? customMechSpr.body.height * 0.5
+      : sprites.playerMech
+        ? sprites.playerMech.height * 0.5
+        : 44;
 
     ctx.save();
     ctx.translate(px, Math.round(py + strideBob));
     ctx.scale(this.squashX, this.squashY);
 
-    if (parts) {
+    if (customMechSpr && customMechSpr.parts) {
+      const mParts = customMechSpr.parts;
+      const mWhite = customMechSpr.whiteParts;
+      const whiteFlash = this.hitFlashTimer > 0 && mWhite;
+      const isRazor = this.mechId === 'razorwing';
+
+      const drawPart = (normalSpr, whiteSpr, dx, dy, dw, dh) => {
+        ctx.drawImage(normalSpr, dx, dy, dw, dh);
+        if (whiteFlash && whiteSpr) {
+          ctx.save();
+          ctx.globalAlpha = 0.62;
+          ctx.drawImage(whiteSpr, dx, dy, dw, dh);
+          ctx.restore();
+        }
+      };
+
+      // --- Articulated Legs (full scissor stride on train roof vs swept-back hover tuck!) ---
+      const legSin = Math.sin(this.legCycle);
+      const legCos = Math.cos(this.legCycle);
+      const strideAmp = isRazor ? 5.2 : 3.6;
+      const rotAmp = isRazor ? 0.28 : 0.18;
+      const backLegX = onDeck ? legSin * strideAmp : isRazor ? -4.5 : -2.5;
+      const backLegY = onDeck ? Math.min(0, legCos * 2.8) : -1.0;
+      const backRot = onDeck ? legSin * rotAmp : isRazor ? 0.34 : 0.18;
+
+      const frontLegX = onDeck ? -legSin * strideAmp : isRazor ? -2.0 : -1.0;
+      const frontLegY = onDeck ? Math.min(0, -legCos * 2.8) : 0.5;
+      const frontRot = onDeck ? -legSin * rotAmp : isRazor ? 0.26 : 0.14;
+
+      const blW = mParts.backLeg.width * 0.5;
+      const blH = mParts.backLeg.height * 0.5;
+      const flW = mParts.frontLeg.width * 0.5;
+      const flH = mParts.frontLeg.height * 0.5;
+
+      // Back leg
+      ctx.save();
+      ctx.translate((isRazor ? mw * 0.08 : -mw * 0.24) + backLegX, (isRazor ? mh * 0.06 : mh * 0.14) + backLegY);
+      ctx.rotate(backRot);
+      drawPart(mParts.backLeg, mWhite?.backLeg, -blW * 0.5, 0, blW, blH);
+      ctx.restore();
+
+      // Front leg
+      ctx.save();
+      ctx.translate((isRazor ? -mw * 0.14 : mw * 0.14) + frontLegX, (isRazor ? mh * 0.06 : mh * 0.14) + frontLegY);
+      ctx.rotate(frontRot);
+      drawPart(mParts.frontLeg, mWhite?.frontLeg, -flW * 0.5, 0, flW, flH);
+      ctx.restore();
+
+      // --- Tilting Upper Torso + Attached Rear Thruster + Recoiling Weapon Arm ---
+      const breathBob = Math.sin(nowT * (isRazor ? 10 : 6)) * 0.9;
+      ctx.save();
+      ctx.translate(0, Math.round(breathBob));
+      ctx.rotate(this.torsoTilt * (isRazor ? 1.15 : 0.55));
+
+      // Anchor thruster flame directly inside rear vernier nozzle (behind torso so it never detaches!)
+      drawAttachedThruster(isRazor ? -15 : -20, isRazor ? -11 : -7);
+
+      const tW = mParts.torso.width * 0.5;
+      const tH = mParts.torso.height * 0.5;
+      const tX = Math.round(-mw / 2);
+      const tY = Math.round(-mh / 2);
+      drawPart(mParts.torso, mWhite?.torso, tX, tY, tW, tH);
+
+      // Independent recoiling weapon arm
+      const gunRecoilX = -this.recoil * 1.1;
+      const gunJitterY = this.recoil > 0.5 ? (Math.random() - 0.5) * 1.4 : 0;
+      const gW = mParts.gunArm.width * 0.5;
+      const gH = mParts.gunArm.height * 0.5;
+      const gX = Math.round(-mw / 2 + mw * (isRazor ? 0.44 : 0.62) + gunRecoilX);
+      const gY = Math.round(-mh / 2 + mh * (isRazor ? 0.38 : 0.46) + gunJitterY);
+      drawPart(mParts.gunArm, mWhite?.gunArm, gX, gY, gW, gH);
+
+      // Red Zone / Overdrive glow pass
+      if (!whiteFlash && (this.isRedZone() || this.overdriveTimer > 0)) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = (this.overdriveTimer > 0 ? 0.42 : 0.28) + 0.16 * Math.sin(nowT * 30);
+        ctx.drawImage(mParts.torso, tX, tY, tW, tH);
+        ctx.drawImage(mParts.gunArm, gX, gY, gW, gH);
+        ctx.restore();
+      }
+
+      // Crisp pixel-art starburst muzzle flash at barrel tip
+      if (this.muzzleFlash > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const mfCol = isRazor ? PALETTE.c2 : PALETTE.f2;
+        const fx = Math.round((isRazor ? 25 : 27) + gunRecoilX);
+        const fy = Math.round((isRazor ? 0 : 4) + gunJitterY);
+        const sz = isRazor ? 6 : 9;
+        ctx.fillStyle = mfCol;
+        ctx.fillRect(fx - 1, fy - sz, 3, sz * 2);
+        ctx.fillRect(fx - 2, fy - 2, sz * 2 + 2, 4);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(fx, fy - 2, 5, 4);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    } else if (parts) {
+      drawAttachedThruster(-16, -4);
       const whiteFlash = this.hitFlashTimer > 0 && sprites.playerWhite;
       const white = sprites.playerWhite;
 
@@ -1787,13 +2104,13 @@ export class Player {
       const th = parts.torso.height * 0.5;
       drawWithWhiteFlash(parts.torso, white?.torso, Math.round(-mw / 2), Math.round(-mh / 2), tw, th);
 
-      // Pulsing Cyan Cockpit Visor Gleam
+      // Crisp pixel-art cyan cockpit visor glint (no smooth circle!)
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = `rgba(0, 245, 255, ${0.28 + 0.18 * Math.sin(nowT * 10)})`;
-      ctx.beginPath();
-      ctx.arc(3, -7, 4.5, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = `rgba(0, 245, 255, ${0.35 + 0.22 * Math.sin(nowT * 10)})`;
+      ctx.fillRect(1, -9, 5, 3);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(2, -8, 3, 1);
       ctx.restore();
 
       // --- Independent Recoiling Weapon Arm (swaps full Metal Slug sprite per Main Gun!) ---
@@ -1847,5 +2164,45 @@ export class Player {
     }
 
     ctx.restore();
+
+    // 4. HV-88 JUGGERNAUT Special Overheat: SOLAR OBLITERATOR MEGA-BEAM!
+    if (this.megaBeamTimer > 0) {
+      const ratio = clamp(this.megaBeamTimer / this.megaBeamDuration, 0, 1);
+      const pulse = Math.sin(nowT * 65) * 3;
+      const beamX = px + 22;
+      const beamY = py - 2;
+      const beamW = WIDTH - beamX + 20;
+      const outerH = Math.max(8, Math.round((34 + pulse) * Math.min(1, ratio * 3.5)));
+      const midH = Math.max(4, Math.round(outerH * 0.62));
+      const coreH = Math.max(2, Math.round(outerH * 0.3));
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      // Outer crimson-orange molten plasma sheath
+      ctx.fillStyle = 'rgba(255, 85, 10, 0.78)';
+      ctx.fillRect(beamX, Math.round(beamY - outerH / 2), beamW, outerH);
+      // Mid bright gold-amber plasma body
+      ctx.fillStyle = PALETTE.y3;
+      ctx.fillRect(beamX, Math.round(beamY - midH / 2), beamW, midH);
+      // Blinding white-hot core
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(beamX, Math.round(beamY - coreH / 2), beamW, coreH);
+      // Animated pixel-art plasma pulse nodes streaking along the beam!
+      const scroll = (nowT * 420) % 28;
+      for (let bx = beamX + scroll; bx < WIDTH; bx += 28) {
+        const nh = Math.round(outerH * (0.85 + 0.25 * Math.sin(bx * 0.12)));
+        ctx.fillStyle = PALETTE.f2;
+        ctx.fillRect(Math.round(bx), Math.round(beamY - nh / 2), 6, nh);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(bx + 1), Math.round(beamY - midH * 0.65), 4, Math.round(midH * 1.3));
+      }
+      // Hand-drawn explosion sprite muzzle flare at reactor cannon origin!
+      const flareSpr = sprites.explosionNova || sprites.explosionFireball;
+      if (flareSpr) {
+        const fSz = Math.round(outerH * 1.65);
+        ctx.drawImage(flareSpr, Math.round(beamX - fSz * 0.45), Math.round(beamY - fSz * 0.5), fSz, fSz);
+      }
+      ctx.restore();
+    }
   }
 }

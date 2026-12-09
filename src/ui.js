@@ -1,4 +1,4 @@
-import { LOADOUT_OPTIONS, clamp } from './entities.js';
+import { MECH_ROSTER, clamp } from './entities.js';
 
 function formatTime(sec) {
   const s = Math.max(0, Math.floor(sec));
@@ -38,9 +38,11 @@ export class UiController {
     this.elHud = document.getElementById('hud-overlay');
     this.elResults = document.getElementById('screen-results');
 
-    // Loadout elements
+    // Mech Select elements
     this.elLoadoutTimer = document.getElementById('loadout-timer');
     this.elLoadoutSlots = document.getElementById('loadout-slots');
+    this.elPreviewTitle = document.getElementById('preview-unit-title');
+    this.elPreviewSpecial = document.getElementById('preview-special-desc');
     this.previewCanvas = document.getElementById('loadout-preview-canvas');
     this.previewCtx = this.previewCanvas.getContext('2d');
     this.previewCtx.imageSmoothingEnabled = false;
@@ -53,8 +55,6 @@ export class UiController {
     this.elShoulderName = document.getElementById('hud-shoulder-name');
     this.elShoulderState = document.getElementById('hud-shoulder-state');
     this.elShoulderFill = document.getElementById('hud-shoulder-fill');
-    this.elBoostState = document.getElementById('hud-boost-state');
-    this.elBoostFill = document.getElementById('hud-boost-fill');
 
     this.elCenterBox = document.getElementById('hud-center-box');
     this.elSectorName = document.getElementById('hud-sector-name');
@@ -98,102 +98,107 @@ export class UiController {
     this.elLoadoutTimer.textContent = `DEPLOY: ${rem.toFixed(1)}s`;
     this.elLoadoutTimer.classList.toggle('urgent', rem < 3.0);
 
-    const sig = `${loadoutState.row}-${loadoutState.indices.mainGun}-${loadoutState.indices.shoulder}-${loadoutState.indices.booster}`;
+    const activeIdx = loadoutState.mechIndex || 0;
+    const mech = MECH_ROSTER[activeIdx] || MECH_ROSTER[0];
+    const sig = `mech-${activeIdx}`;
+
     if (sig !== this.lastLoadoutSig) {
       this.lastLoadoutSig = sig;
-      const categories = [
-        { key: 'mainGun', label: '1. MAIN GUN', list: LOADOUT_OPTIONS.mainGun },
-        { key: 'shoulder', label: '2. SHOULDER RIG', list: LOADOUT_OPTIONS.shoulder },
-        { key: 'booster', label: '3. REACTOR CORE', list: LOADOUT_OPTIONS.booster },
-      ];
-      this.elLoadoutSlots.innerHTML = categories
-        .map((cat, r) => {
-          const idx = loadoutState.indices[cat.key];
-          const cur = cat.list[idx];
-          const pills = cat.list
-            .map(
-              (item, i) =>
-                `<span class="opt-pill ${i === idx ? 'selected' : ''}">${item.name}</span>`
-            )
-            .join('');
-          return `
-            <div class="glass-panel slot-card ${loadoutState.row === r ? 'active' : ''}">
-              <div class="slot-label">${cat.label}</div>
-              <div class="pill-row">${pills}</div>
-              <div class="slot-desc">${cur.desc}</div>
-            </div>`;
-        })
-        .join('');
+      const makeBars = (val, color) => {
+        let html = '';
+        for (let i = 0; i < 5; i++) {
+          html += `<span class="stat-pip ${i < val ? 'on' : ''}" style="${i < val ? `background:${color};box-shadow:0 0 6px ${color}88` : ''}"></span>`;
+        }
+        return html;
+      };
+
+      this.elLoadoutSlots.innerHTML = MECH_ROSTER.map((m, i) => {
+        const selected = i === activeIdx;
+        return `
+          <div class="glass-panel mech-card ${selected ? 'active' : ''}" data-mech-idx="${i}" style="${selected ? `border-left-color:${m.accent};border-color:${m.accent}cc` : ''}">
+            <div class="mech-card-top">
+              <span class="mech-name" style="color:${selected ? m.accent : '#eef3ff'}">${m.code} ${m.name}</span>
+              <span class="mech-role">${m.role}</span>
+            </div>
+            <div class="mech-stats-row">
+              <div class="mech-stat"><span>ARMOR (${m.maxHp})</span><div class="stat-pips">${makeBars(m.stats.armor, '#00ff88')}</div></div>
+              <div class="mech-stat"><span>SPEED</span><div class="stat-pips">${makeBars(m.stats.speed, '#00e5ff')}</div></div>
+              <div class="mech-stat"><span>ATTACK</span><div class="stat-pips">${makeBars(m.stats.attack, '#ff6a1a')}</div></div>
+            </div>
+            <div class="mech-kit-line">
+              <span><strong>WPN:</strong> ${m.mainGunName} + ${m.shoulderName}</span>
+            </div>
+            <div class="mech-special-line" style="color:${m.accent}">
+              ⚡ OVERHEAT: <strong>${m.specialName}</strong>
+            </div>
+          </div>`;
+      }).join('');
+
+      if (this.elPreviewTitle) {
+        this.elPreviewTitle.textContent = `${mech.code} // ${mech.name}`;
+        this.elPreviewTitle.style.color = mech.accent;
+      }
+      if (this.elPreviewSpecial) {
+        this.elPreviewSpecial.innerHTML = `<strong style="color:${mech.accent}">⚡ ${mech.specialName}</strong><br />${mech.specialDesc}`;
+      }
     }
 
-    // Animated Retina (340x340) Metal Slug Mech preview — EVERY sprite drawn at exact 1:1 native pixels!
+    // Animated Retina (340x340) Mech Select Preview — exact 1:1 native pixel sprites!
     const ctx = this.previewCtx;
     ctx.clearRect(0, 0, 340, 340);
     ctx.imageSmoothingEnabled = false;
-    if (sprites && sprites.playerMechHiRes) {
-      const mainGun = LOADOUT_OPTIONS.mainGun[loadoutState.indices.mainGun].id;
-      const shoulder = LOADOUT_OPTIONS.shoulder[loadoutState.indices.shoulder].id;
-      const booster = LOADOUT_OPTIONS.booster[loadoutState.indices.booster].id;
+    const mechSpr = sprites?.mechs?.[mech.id]?.hiRes || sprites?.playerMechHiRes;
+    if (mechSpr) {
+      const bob = Math.round(Math.sin(time * (mech.id === 'razorwing' ? 7 : mech.id === 'juggernaut' ? 3.5 : 5)) * 6);
+      const mw = mechSpr.width;
+      const mh = mechSpr.height;
+      const cx = 174;
+      const cy = 186 + bob;
 
-      const bob = Math.round(Math.sin(time * 5) * 6);
-      const img = sprites.playerMechHiRes;
-      const mw = img.width;
-      const mh = img.height;
-      const cx = 170;
-      const cy = 196 + bob;
-
-      // 1. Booster Aura Glow
-      const grad = ctx.createRadialGradient(cx, cy, 20, cx, cy, 145);
-      grad.addColorStop(0, booster === 'cryo' ? 'rgba(0, 229, 255, 0.34)' : 'rgba(255, 130, 30, 0.34)');
+      // 1. Unit-colored Aura Glow
+      const grad = ctx.createRadialGradient(cx, cy, 20, cx, cy, 148);
+      grad.addColorStop(
+        0,
+        mech.id === 'razorwing'
+          ? 'rgba(0, 229, 255, 0.36)'
+          : mech.id === 'juggernaut'
+            ? 'rgba(255, 110, 25, 0.38)'
+            : 'rgba(247, 198, 37, 0.34)'
+      );
       grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 340, 340);
 
-      // 2. Animated Booster Thruster Plume behind rear nozzles
+      // 2. Animated Thruster Plume seated directly inside each mech's actual rear nozzle!
       const flicker = 0.8 + 0.3 * Math.sin(time * 38);
-      const jetLen = (booster === 'fury' ? 68 : 42) * flicker;
+      const jetLen = (mech.id === 'razorwing' ? 76 : mech.id === 'juggernaut' ? 46 : 56) * flicker;
+      const jetX = cx - (mech.id === 'razorwing' ? 72 : mech.id === 'juggernaut' ? 96 : 78);
+      const jetY = cy - (mech.id === 'razorwing' ? 58 : mech.id === 'juggernaut' ? 34 : 20);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = booster === 'cryo' ? '#00f5ff' : '#ff6a1a';
+      ctx.fillStyle = mech.jetColor;
       ctx.beginPath();
-      ctx.moveTo(cx - 92, cy - 44);
-      ctx.lineTo(cx - 92 - jetLen, cy - 20);
-      ctx.lineTo(cx - 92, cy + 4);
+      ctx.moveTo(jetX + 10, jetY - 18);
+      ctx.lineTo(jetX - jetLen, jetY);
+      ctx.lineTo(jetX + 10, jetY + 18);
       ctx.closePath();
       ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.moveTo(cx - 92, cy - 32);
-      ctx.lineTo(cx - 92 - jetLen * 0.55, cy - 20);
-      ctx.lineTo(cx - 92, cy - 8);
+      ctx.moveTo(jetX + 8, jetY - 9);
+      ctx.lineTo(jetX - jetLen * 0.55, jetY);
+      ctx.lineTo(jetX + 8, jetY + 9);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
 
-      // 3. Mounted Shoulder Rig (exact 1:1 native pixel draw — zero scaling!)
-      const shoulderSpr =
-        shoulder === 'missiles' ? sprites.shoulderMissilesHiRes : sprites.shoulderRailgunHiRes;
-      if (shoulderSpr) {
-        const sx = shoulder === 'missiles' ? cx - 68 : cx - 58;
-        const sy = shoulder === 'missiles' ? cy - 152 : cy - 134;
-        ctx.drawImage(shoulderSpr, Math.round(sx), Math.round(sy));
+      // 3. Mounted Shoulder Missile Pod on Vanguard only (Razorwing & Juggernaut have integrated weapons!)
+      if (mech.id === 'vanguard' && sprites.shoulderMissilesHiRes) {
+        ctx.drawImage(sprites.shoulderMissilesHiRes, Math.round(cx - 68), Math.round(cy - 152));
       }
 
-      // 4. Main Mech Body (exact 1:1 native pixel draw across all 3 Main Guns!)
-      const partsHi = sprites.playerPartsHiRes;
-      if (partsHi && mainGun !== 'gatling') {
-        const left = Math.round(cx - mw / 2);
-        const top = Math.round(cy - mh / 2);
-        ctx.drawImage(partsHi.backLeg, Math.round(left + mw * 0.08), Math.round(top + mh * 0.56));
-        ctx.drawImage(partsHi.frontLeg, Math.round(left + mw * 0.42), Math.round(top + mh * 0.56));
-        ctx.drawImage(partsHi.torso, left, top);
-        const gunSpr = mainGun === 'scattergun' ? sprites.weaponScattergunHiRes : sprites.weaponPlasmaHiRes;
-        if (gunSpr) {
-          ctx.drawImage(gunSpr, Math.round(cx + 4), Math.round(cy - 28));
-        }
-      } else {
-        ctx.drawImage(img, Math.round(cx - mw / 2), Math.round(cy - mh / 2));
-      }
+      // 4. Main Mech Sprite (exact 1:1 native pixel draw)
+      ctx.drawImage(mechSpr, Math.round(cx - mw / 2), Math.round(cy - mh / 2));
     }
   }
 
@@ -203,16 +208,25 @@ export class UiController {
     const lock = p.lockoutTimer > 0;
 
     // Heat Gauge
-    this.elHeatBox.classList.toggle('red-zone', red);
+    const ready = p.isOverheatReady();
+    this.elHeatBox.classList.toggle('red-zone', red && !ready);
     this.elHeatBox.classList.toggle('lockout', lock);
-    this.elHeatFill.classList.toggle('red-zone', red);
+    this.elHeatBox.classList.toggle('overheat-ready', ready);
+    this.elHeatFill.classList.toggle('red-zone', red && !ready);
     this.elHeatFill.classList.toggle('lockout', lock);
+    this.elHeatFill.classList.toggle('overheat-ready', ready);
 
-    if (lock) {
+    if (p.overdriveTimer > 0) {
+      this.elHeatStatus.textContent = `⚡ HYPER OVERDRIVE ${p.overdriveTimer.toFixed(1)}s`;
+      this.elHeatStatus.style.color = '#00f5ff';
+    } else if (p.megaBeamTimer > 0) {
+      this.elHeatStatus.textContent = `🔥 SOLAR OBLITERATOR ${p.megaBeamTimer.toFixed(1)}s`;
+      this.elHeatStatus.style.color = '#fff2a6';
+    } else if (lock) {
       this.elHeatStatus.textContent = `❄ VENT LOCKOUT ${p.lockoutTimer.toFixed(1)}s`;
       this.elHeatStatus.style.color = '#00f5ff';
     } else if (p.isOverheatReady()) {
-      this.elHeatStatus.textContent = '⚡ OVERHEAT READY [SPACE/SHF]';
+      this.elHeatStatus.textContent = `⚡ ${p.mech.specialName} [SPACE]`;
       this.elHeatStatus.style.color = '#ffffff';
     } else if (red) {
       this.elHeatStatus.textContent = '🔥 RED ZONE · 2X SCORE';
@@ -221,23 +235,18 @@ export class UiController {
       this.elHeatStatus.textContent = '❄ MANUAL VENTING...';
       this.elHeatStatus.style.color = '#00e5ff';
     } else {
-      this.elHeatStatus.textContent = 'REACTOR HEAT';
+      this.elHeatStatus.textContent = `${p.mech.code} REACTOR HEAT`;
       this.elHeatStatus.style.color = '#eef3ff';
     }
 
     this.elHeatPct.textContent = `${Math.round(p.heat)}%`;
     this.elHeatFill.style.width = `${clamp(p.heat, 0, 100)}%`;
 
-    // Shoulder & Overheat Ready mini bars
-    this.elShoulderName.textContent = p.loadout.shoulder === 'missiles' ? 'MISSILES [X]' : 'RAILGUN [X]';
+    // Shoulder Weapon cooldown bar (Overheat is unified directly into the main Reactor Heat bar!)
+    this.elShoulderName.textContent = `${p.mech.shoulderName} [X]`;
     const sRatio = 1 - clamp(p.shoulderCd / p.shoulderMaxCd, 0, 1);
     this.elShoulderFill.style.width = `${Math.round(sRatio * 100)}%`;
-    this.elShoulderState.textContent = p.shoulderCd <= 0 && !lock ? 'RDY' : `${Math.max(0, p.shoulderCd).toFixed(1)}s`;
-
-    const ohPct = Math.round(clamp(p.heat, 0, 100));
-    this.elBoostFill.style.width = `${ohPct}%`;
-    this.elBoostFill.style.background = p.isOverheatReady() ? '#fff099' : lock ? '#00e5ff' : '#ff6a1a';
-    this.elBoostState.textContent = p.isOverheatReady() ? 'FIRE!' : lock ? 'COOL' : `${ohPct}%`;
+    this.elShoulderState.textContent = p.shoulderCd <= 0 && !lock ? 'READY' : `${Math.max(0, p.shoulderCd).toFixed(1)}s`;
 
     // Center Stage Progress or Boss HP
     if (world.activeBoss && !world.activeBoss.dead) {
@@ -265,10 +274,11 @@ export class UiController {
     // Score, Armor & Chain
     this.elScore.textContent = world.score.toLocaleString('en-US');
 
+    const compact = p.maxHp > 6;
     let pipsHtml = '';
     for (let i = 0; i < p.maxHp; i++) {
       const cls = i < p.hp ? (p.hp <= 1 ? 'armor-pip critical' : 'armor-pip active') : 'armor-pip';
-      pipsHtml += `<div class="${cls}"></div>`;
+      pipsHtml += `<div class="${cls}${compact ? ' compact' : ''}"></div>`;
     }
     this.elArmorPips.innerHTML = pipsHtml;
 

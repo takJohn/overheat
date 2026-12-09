@@ -1,6 +1,6 @@
 import { loadSprites } from './sprites.js';
 import { audio } from './audio.js';
-import { GameWorld, WIDTH, HEIGHT, LOADOUT_OPTIONS } from './entities.js';
+import { GameWorld, WIDTH, HEIGHT, MECH_ROSTER } from './entities.js';
 import { Stage1Director } from './stage1.js';
 import { UiController } from './ui.js';
 
@@ -77,31 +77,21 @@ let gameState = 'TITLE';
 let uiTime = 0;
 
 const loadoutState = {
-  timer: 10.0,
-  row: 0,
-  indices: {
-    mainGun: 0,
-    shoulder: 0,
-    booster: 0,
-  },
+  timer: 12.0,
+  mechIndex: 0,
 };
 
 let stage = new Stage1Director();
 let world = null;
 
-function getSelectedLoadout() {
-  return {
-    mainGun: LOADOUT_OPTIONS.mainGun[loadoutState.indices.mainGun].id,
-    shoulder: LOADOUT_OPTIONS.shoulder[loadoutState.indices.shoulder].id,
-    booster: LOADOUT_OPTIONS.booster[loadoutState.indices.booster].id,
-  };
+function getSelectedMech() {
+  return MECH_ROSTER[loadoutState.mechIndex] || MECH_ROSTER[0];
 }
 
 function enterLoadout() {
   if (!sprites) return;
   gameState = 'LOADOUT';
-  loadoutState.timer = 10.0;
-  loadoutState.row = 0;
+  loadoutState.timer = 12.0;
   ui.lastLoadoutSig = '';
   ui.setScreen('LOADOUT');
   audio.setMusicMode('loadout');
@@ -111,14 +101,14 @@ function enterLoadout() {
 function startRun() {
   if (!sprites) return;
   stage = new Stage1Director();
-  world = new GameWorld(sprites, getSelectedLoadout());
+  world = new GameWorld(sprites, getSelectedMech());
   gameState = 'PLAYING';
   ui.setScreen('PLAYING');
   audio.setMusicMode('stage');
   audio.playConfirm();
 }
 
-// Allow optional click on CTA buttons as well as keyboard shortcuts
+// Allow optional click on CTA buttons & mech cards as well as keyboard shortcuts
 document.getElementById('btn-start')?.addEventListener('click', () => {
   audio.init();
   if (gameState === 'TITLE') enterLoadout();
@@ -129,27 +119,28 @@ document.getElementById('btn-deploy')?.addEventListener('click', () => {
   if (gameState === 'LOADOUT') startRun();
 });
 
+document.getElementById('loadout-slots')?.addEventListener('click', (e) => {
+  if (gameState !== 'LOADOUT') return;
+  const card = e.target.closest('[data-mech-idx]');
+  if (!card) return;
+  audio.init();
+  const idx = Number(card.dataset.mechIdx);
+  if (!Number.isNaN(idx) && idx >= 0 && idx < MECH_ROSTER.length) {
+    loadoutState.mechIndex = idx;
+    audio.playSelect();
+  }
+});
+
 function updateLoadout(dt) {
   loadoutState.timer -= dt;
 
-  const rowKeys = ['mainGun', 'shoulder', 'booster'];
-  if (wasPressed('ArrowUp', 'KeyW')) {
-    loadoutState.row = (loadoutState.row + 2) % 3;
+  const count = MECH_ROSTER.length;
+  if (wasPressed('ArrowUp', 'KeyW', 'ArrowLeft', 'KeyA')) {
+    loadoutState.mechIndex = (loadoutState.mechIndex + count - 1) % count;
     audio.playSelect();
   }
-  if (wasPressed('ArrowDown', 'KeyS')) {
-    loadoutState.row = (loadoutState.row + 1) % 3;
-    audio.playSelect();
-  }
-
-  const activeKey = rowKeys[loadoutState.row];
-  const optCount = LOADOUT_OPTIONS[activeKey].length;
-  if (wasPressed('ArrowLeft', 'KeyA')) {
-    loadoutState.indices[activeKey] = (loadoutState.indices[activeKey] + optCount - 1) % optCount;
-    audio.playSelect();
-  }
-  if (wasPressed('ArrowRight', 'KeyD')) {
-    loadoutState.indices[activeKey] = (loadoutState.indices[activeKey] + 1) % optCount;
+  if (wasPressed('ArrowDown', 'KeyS', 'ArrowRight', 'KeyD')) {
+    loadoutState.mechIndex = (loadoutState.mechIndex + 1) % count;
     audio.playSelect();
   }
 

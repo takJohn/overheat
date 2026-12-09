@@ -167,6 +167,36 @@
       background: linear-gradient(90deg, #007c99 0%, #00f5ff 100%);
     }
 
+    @keyframes overheat-box-flash {
+      0%, 100% {
+        border-color: #ffffff;
+        box-shadow: 0 0 20px rgba(255, 240, 153, 0.85), inset 0 0 12px rgba(255, 130, 30, 0.35);
+      }
+      50% {
+        border-color: #ff6a1a;
+        box-shadow: 0 0 8px rgba(255, 106, 26, 0.35);
+      }
+    }
+
+    @keyframes overheat-bar-flash {
+      0%, 100% {
+        background: linear-gradient(90deg, #fff6b3 0%, #ffffff 100%);
+        box-shadow: 0 0 14px #ffffff;
+      }
+      50% {
+        background: linear-gradient(90deg, #ff5e00 0%, #ffd43b 100%);
+        box-shadow: 0 0 6px #ff6a1a;
+      }
+    }
+
+    .hud-heat-box.overheat-ready {
+      animation: overheat-box-flash 0.32s ease-in-out infinite;
+    }
+
+    .heat-fill.overheat-ready {
+      animation: overheat-bar-flash 0.32s ease-in-out infinite;
+    }
+
     .heat-marker-80 {
       position: absolute;
       left: 80%;
@@ -179,8 +209,8 @@
 
     .sub-bars {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
+      grid-template-columns: 1fr;
+      gap: 6px;
     }
 
     .mini-bar-label {
@@ -301,6 +331,10 @@
       border-radius: 1px;
       background: #1b2130;
       border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .armor-pip.compact {
+      width: 10px;
     }
 
     .armor-pip.active {
@@ -586,6 +620,95 @@
       font-weight: 700;
     }
 
+    .mech-card {
+      padding: 9px 13px;
+      border-left: 4px solid rgba(100, 125, 165, 0.4);
+      cursor: pointer;
+      transition: border-color 0.12s ease, background 0.12s ease, transform 0.1s ease;
+    }
+
+    .mech-card:hover {
+      background: rgba(22, 28, 44, 0.9);
+    }
+
+    .mech-card.active {
+      background: rgba(24, 30, 48, 0.95);
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.16);
+      transform: translateX(3px);
+    }
+
+    .mech-card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 6px;
+    }
+
+    .mech-name {
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 0.1em;
+    }
+
+    .mech-role {
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      color: var(--text-muted);
+    }
+
+    .mech-stats-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .mech-stat {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+    }
+
+    .stat-pips {
+      display: flex;
+      gap: 3px;
+    }
+
+    .stat-pip {
+      flex: 1;
+      height: 5px;
+      border-radius: 1px;
+      background: #181f2e;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .mech-kit-line {
+      font-size: 10px;
+      color: #c8d4ec;
+      margin-bottom: 3px;
+      letter-spacing: 0.04em;
+    }
+
+    .mech-special-line {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+    }
+
+    .preview-special {
+      font-size: 10px;
+      color: #d6e2fa;
+      text-align: center;
+      line-height: 1.45;
+      margin-bottom: 6px;
+      min-height: 30px;
+    }
+
     .preview-card {
       display: flex;
       flex-direction: column;
@@ -741,24 +864,24 @@
         <div class="hazard-strip"></div>
       </div>
 
-      <!-- 10-SECOND PRE-RUN LOADOUT SELECT -->
+      <!-- MECH HANGAR SELECT -->
       <div id="screen-loadout" class="screen-overlay hidden">
         <div class="hazard-strip"></div>
         <div class="screen-body">
           <div class="loadout-header">
-            <div class="loadout-title">PRE-RUN LOADOUT SELECT</div>
-            <div id="loadout-timer" class="loadout-timer">DEPLOY: 10.0s</div>
+            <div class="loadout-title">SELECT YOUR MECH UNIT</div>
+            <div id="loadout-timer" class="loadout-timer">DEPLOY: 12.0s</div>
           </div>
 
           <div class="loadout-layout">
             <div id="loadout-slots" class="loadout-slots"></div>
 
             <div class="glass-panel preview-card">
-              <h4>UNIT PREVIEW // SV-09</h4>
+              <h4 id="preview-unit-title">MK-IV // VANGUARD</h4>
               <canvas id="loadout-preview-canvas" width="340" height="340"></canvas>
+              <div id="preview-special-desc" class="preview-special"></div>
               <div class="preview-hint">
-                UP / DOWN : SELECT SLOT<br />
-                LEFT / RIGHT : EQUIP MODULE<br />
+                UP / DOWN / CLICK : SELECT MECH<br />
                 ENTER / Z / SPACE : DROP NOW
               </div>
             </div>
@@ -786,10 +909,6 @@
               <div>
                 <div class="mini-bar-label"><span id="hud-shoulder-name">MISSILES [X]</span><span id="hud-shoulder-state">RDY</span></div>
                 <div class="mini-track"><div id="hud-shoulder-fill" class="mini-fill-shoulder" style="width:100%"></div></div>
-              </div>
-              <div>
-                <div class="mini-bar-label"><span>OVERHEAT [SPC]</span><span id="hud-boost-state">0%</span></div>
-                <div class="mini-track"><div id="hud-boost-fill" class="mini-fill-boost" style="width:0%"></div></div>
               </div>
             </div>
           </div>

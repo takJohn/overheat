@@ -251,6 +251,9 @@ export async function loadSprites() {
     expPillarImg,
     expNovaImg,
     expElectricImg,
+    mechRazorwingImg,
+    mechJuggernautImg,
+    playerPlasmaImg,
   ] = await Promise.all([
     loadImage('/assets/bg_canyon.jpg'),
     loadImage('/assets/player_mech.jpg'),
@@ -288,6 +291,9 @@ export async function loadSprites() {
     loadImage('/assets/explosion_pillar.jpg'),
     loadImage('/assets/explosion_nova.jpg'),
     loadImage('/assets/explosion_electric.jpg'),
+    loadImage('/assets/mech_razorwing.jpg'),
+    loadImage('/assets/mech_juggernaut.jpg'),
+    loadImage('/assets/player_plasma.jpg'),
   ]);
 
   // Painted Metal Slug canyon backdrop at 2x HD (960x464) color-graded into
@@ -303,6 +309,8 @@ export async function loadSprites() {
 
   // Chroma-keyed Metal Slug sprites at exact 1:1 native pixel density for 960x540 (2x HD) gameplay
   sprites.playerMech = processChromaSprite(mechImg, 96, 88, true);
+  sprites.mechRazorwing = processChromaSprite(mechRazorwingImg, 96, 92, true);
+  sprites.mechJuggernaut = processChromaSprite(mechJuggernautImg, 108, 100, true);
   sprites.trainCar = processChromaSprite(trainImg, 368, 124, true);
   sprites.scoutDrone = processChromaSprite(droneImg, 64, 52, true);
   sprites.railTurret = processChromaSprite(turretImg, 76, 68, true);
@@ -318,8 +326,10 @@ export async function loadSprites() {
   sprites.shoulderMissiles = processChromaSprite(missilesImg, 44, 32, true);
   sprites.shoulderRailgun = processChromaSprite(railgunImg, 68, 24, true);
 
-  // Exact 1:1 native Retina (340x340) Loadout Preview sprites (ZERO fractional scaling or upscaling!)
+  // Exact 1:1 native Retina (340x340) Mech Select Preview sprites (ZERO fractional scaling or upscaling!)
   sprites.playerMechHiRes = processChromaSprite(mechImg, 250, 230, true);
+  sprites.mechRazorwingHiRes = processChromaSprite(mechRazorwingImg, 260, 250, true);
+  sprites.mechJuggernautHiRes = processChromaSprite(mechJuggernautImg, 272, 252, true);
   sprites.weaponScattergunHiRes = processChromaSprite(scatterImg, 144, 76, true);
   sprites.weaponPlasmaHiRes = processChromaSprite(plasmaImg, 154, 70, true);
   sprites.shoulderMissilesHiRes = processChromaSprite(missilesImg, 114, 84, true);
@@ -352,6 +362,7 @@ export async function loadSprites() {
   sprites.bulletMagenta = processChromaSprite(bulletMagentaImg, 22, 22, true, true);
   sprites.bulletFlame = processChromaSprite(bulletFlameImg, 26, 26, true, true);
   sprites.playerMissile = processChromaSprite(playerMissileImg, 44, 18, true, true);
+  sprites.playerPlasma = processChromaSprite(playerPlasmaImg, 60, 28, true, true);
   sprites.fxOverheatWave = processChromaSprite(fxOverheatWaveImg, 260, 260, true, true);
 
   // Helper to slice a high-detail sprite into an independent articulated sub-part
@@ -403,6 +414,61 @@ export async function loadSprites() {
     plasma: makeWhiteMask(sprites.weaponPlasma),
     shoulderMissiles: makeWhiteMask(sprites.shoulderMissiles),
     shoulderRailgun: makeWhiteMask(sprites.shoulderRailgun),
+    razorwing: makeWhiteMask(sprites.mechRazorwing),
+    juggernaut: makeWhiteMask(sprites.mechJuggernaut),
+  };
+
+  // Articulated layers for VX-09 RAZORWING (reverse-joint walker legs + fighter-jet torso + twin plasma cannon)
+  const rw = sprites.mechRazorwing;
+  const razorwingParts = {
+    backLeg: slicePart(rw, 0.44, 0.54, 0.72, 1.0),
+    frontLeg: slicePart(rw, 0.18, 0.54, 0.52, 1.0),
+    torso: slicePart(rw, 0.0, 0.0, 0.84, 0.58),
+    gunArm: slicePart(rw, 0.44, 0.38, 1.0, 0.60),
+  };
+
+  // Articulated layers for HV-88 JUGGERNAUT (heavy piston legs + siege torso/cannon + rotary flak arm)
+  const jg = sprites.mechJuggernaut;
+  const juggernautParts = {
+    backLeg: slicePart(jg, 0.05, 0.64, 0.44, 1.0),
+    frontLeg: slicePart(jg, 0.46, 0.64, 0.82, 1.0),
+    torso: slicePart(jg, 0.0, 0.0, 0.90, 0.72),
+    gunArm: slicePart(jg, 0.62, 0.46, 1.0, 0.78),
+  };
+
+  // Unified Mech Sprite Registry for all 3 playable units (full articulated parts + white hit-flash masks!)
+  sprites.mechs = {
+    vanguard: {
+      body: sprites.playerMech,
+      hiRes: sprites.playerMechHiRes,
+      white: makeWhiteMask(sprites.playerMech),
+      parts: sprites.playerParts,
+      whiteParts: sprites.playerWhite,
+    },
+    razorwing: {
+      body: sprites.mechRazorwing,
+      hiRes: sprites.mechRazorwingHiRes,
+      white: sprites.playerWhite.razorwing,
+      parts: razorwingParts,
+      whiteParts: {
+        backLeg: makeWhiteMask(razorwingParts.backLeg),
+        frontLeg: makeWhiteMask(razorwingParts.frontLeg),
+        torso: makeWhiteMask(razorwingParts.torso),
+        gunArm: makeWhiteMask(razorwingParts.gunArm),
+      },
+    },
+    juggernaut: {
+      body: sprites.mechJuggernaut,
+      hiRes: sprites.mechJuggernautHiRes,
+      white: sprites.playerWhite.juggernaut,
+      parts: juggernautParts,
+      whiteParts: {
+        backLeg: makeWhiteMask(juggernautParts.backLeg),
+        frontLeg: makeWhiteMask(juggernautParts.frontLeg),
+        torso: makeWhiteMask(juggernautParts.torso),
+        gunArm: makeWhiteMask(juggernautParts.gunArm),
+      },
+    },
   };
 
   // Vlambeer-style pure solid-white hit-flash silhouette masks for every enemy & boss part!

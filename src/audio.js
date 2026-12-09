@@ -52,6 +52,7 @@ class SoundEngine {
     this.bgmVolume = 0.85;
 
     this.tracks = {};
+    this.tracksUnlocked = false;
     this.activeMode = null;
     this.fadeInterval = null;
 
@@ -71,8 +72,52 @@ class SoundEngine {
     }
   }
 
+  _getTargetVolume(mode) {
+    if (this.bgmMuted || this.muted) return 0;
+    return mode === 'boss' || mode === 'midboss' ? Math.min(1, this.bgmVolume + 0.08) : this.bgmVolume;
+  }
+
+  _unlockTracks() {
+    if (this.tracksUnlocked) return;
+    this.tracksUnlocked = true;
+    for (const [mode, el] of Object.entries(this.tracks)) {
+      if (mode === this.activeMode) continue;
+      el.muted = true;
+      const p = el.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (this.activeMode !== mode) {
+            el.pause();
+            el.currentTime = 0;
+          }
+          el.muted = false;
+        }).catch(() => {
+          el.muted = false;
+          this.tracksUnlocked = false;
+        });
+      } else {
+        if (this.activeMode !== mode) {
+          el.pause();
+          el.currentTime = 0;
+        }
+        el.muted = false;
+      }
+    }
+  }
+
   init() {
     this._ensureTracks();
+    this._unlockTracks();
+
+    // If the active BGM track was previously blocked by autoplay policy, resume on this user gesture
+    if (this.activeMode && !this.bgmMuted && !this.muted) {
+      const cur = this.tracks[this.activeMode];
+      if (cur && cur.paused) {
+        cur.muted = false;
+        cur.volume = this._getTargetVolume(this.activeMode);
+        cur.play().catch(() => {});
+      }
+    }
 
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
@@ -134,7 +179,8 @@ class SoundEngine {
     if (this.activeMode === mode) {
       const cur = this.tracks[mode];
       if (!this.bgmMuted && !this.muted && cur.paused) {
-        cur.volume = this.bgmVolume;
+        cur.muted = false;
+        cur.volume = this._getTargetVolume(mode);
         cur.play().catch(() => {});
       }
       return;
@@ -146,10 +192,19 @@ class SoundEngine {
     const nextEl = this.tracks[mode];
     const prevEl = prevMode ? this.tracks[prevMode] : null;
 
+    // Immediately stop any stale tracks from earlier interrupted fades
+    for (const [k, el] of Object.entries(this.tracks)) {
+      if (k !== mode && k !== prevMode) {
+        el.volume = 0;
+        el.pause();
+      }
+    }
+
     if (mode === 'boss' || mode === 'midboss' || mode === 'stage' || mode === 'loadout') {
       nextEl.currentTime = 0;
     }
 
+    nextEl.muted = false;
     if (!this.bgmMuted && !this.muted) {
       nextEl.play().catch(() => {});
     }
@@ -158,8 +213,9 @@ class SoundEngine {
       clearInterval(this.fadeInterval);
     }
 
-    const targetVol = this.bgmMuted || this.muted ? 0 : this.bgmVolume;
-    const step = 0.05;
+    const targetVol = this._getTargetVolume(mode);
+    const isBossTransition = mode === 'boss' || mode === 'midboss';
+    const step = isBossTransition ? 0.11 : 0.05;
 
     this.fadeInterval = window.setInterval(() => {
       let done = true;
@@ -173,7 +229,7 @@ class SoundEngine {
 
       if (prevEl && prevEl !== nextEl) {
         if (prevEl.volume > 0.01) {
-          prevEl.volume = Math.max(0, prevEl.volume - step * 1.2);
+          prevEl.volume = Math.max(0, prevEl.volume - step * 1.4);
           done = false;
         } else {
           prevEl.volume = 0;
@@ -190,9 +246,10 @@ class SoundEngine {
 
   toggleMusic() {
     this.bgmMuted = !this.bgmMuted;
-    const targetVol = this.bgmMuted || this.muted ? 0 : this.bgmVolume;
+    const targetVol = this._getTargetVolume(this.activeMode);
     for (const [mode, el] of Object.entries(this.tracks)) {
       if (mode === this.activeMode) {
+        el.muted = false;
         el.volume = targetVol;
         if (!this.bgmMuted && !this.muted && el.paused) {
           el.play().catch(() => {});

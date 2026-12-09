@@ -863,10 +863,10 @@ class Kiln04MidBoss {
         this.dead = true;
         this.hp = 0;
         audio.playArmorBreak();
-        world.triggerHitstop(3);
-        world.triggerFlash(0.6, PALETTE.f2);
-        world.spawnExplosion(t.x, t.y, 30, true);
-        world.spawnExplosion(this.x, this.y, 32, true);
+        world.triggerHitstop(2);
+        world.triggerFlash(0.35, PALETTE.f2);
+        world.spawnExplosion(t.x, t.y, 16, false);
+        world.spawnExplosion(this.x, this.y, 24, true);
         world.partBreaks++;
         world.cancelEnemyBullets(50);
         world.registerKill(this.x, this.y - 16, 5000, 'FUEL TANK INSTA-KILL!');
@@ -878,7 +878,7 @@ class Kiln04MidBoss {
       if (this.hp <= 0) {
         this.dead = true;
         world.triggerHitstop(2);
-        world.spawnExplosion(this.x, this.y, 34, true);
+        world.spawnExplosion(this.x, this.y, 24, true);
         world.cancelEnemyBullets(50);
         world.registerKill(this.x, this.y - 12, 2500, 'KILN-04 DOWN!');
       }
@@ -1094,6 +1094,7 @@ class IroncladLeviathan {
     this.spiralAngle = 0;
     this.dead = false;
     this.dyingTimer = 0;
+    this.dyingBlastCd = 0;
   }
 
   getGatlingPos() {
@@ -1226,10 +1227,11 @@ class IroncladLeviathan {
     this.coreFlash = 0.08;
     if (this.coreHp <= 0 && this.dyingTimer <= 0) {
       this.coreHp = 0;
-      this.dyingTimer = 2.2;
+      this.dyingTimer = 1.8;
+      this.dyingBlastCd = 0.08;
       world.enemyBullets.length = 0; // Clear all bullets on boss meltdown
-      world.triggerHitstop(3);
-      world.triggerFlash(0.75, '#ffffff');
+      world.triggerHitstop(2);
+      world.triggerFlash(0.38, '#ffffff');
       audio.playArmorBreak();
       world.showBanner('REACTOR MELTDOWN!', 'IRONCLAD LEVIATHAN DESTROYED', 2.6);
     }
@@ -1254,21 +1256,23 @@ class IroncladLeviathan {
       world.spawnSparks(this.x - 35 + Math.random() * 80, TRAIN_DECK_Y - 1, 1, PALETTE.y2, -80, -25);
     }
 
-    // Meltdown sequence
+    // Meltdown sequence (delta-time paced so it stays crisp at 60–144fps)
     if (this.dyingTimer > 0) {
       this.dyingTimer -= dt;
       this.x += 12 * dt;
-      if (Math.random() < 0.45) {
+      this.dyingBlastCd -= dt;
+      if (this.dyingBlastCd <= 0) {
+        this.dyingBlastCd = 0.24;
         world.spawnExplosion(
-          this.x + (Math.random() - 0.5) * 90,
-          this.y + (Math.random() - 0.5) * 80,
-          14,
-          true
+          this.x + (Math.random() - 0.5) * 80,
+          this.y + (Math.random() - 0.5) * 64,
+          10,
+          false
         );
       }
       if (this.dyingTimer <= 0) {
         this.dead = true;
-        world.spawnExplosion(this.x, this.y, 48, true);
+        world.spawnExplosion(this.x, this.y, 26, true);
         world.registerKill(this.x, this.y, 10000, 'LEVIATHAN DOWN!');
         world.stageClear = true;
         world.clearTime = world.stageTime;
@@ -1379,22 +1383,18 @@ class IroncladLeviathan {
     } else {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const pulse = 16 + Math.sin(this.age * 14) * 5;
-      const grad = ctx.createRadialGradient(c.x, c.y, 2, c.x, c.y, pulse + 10);
-      grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.4, PALETTE.c2);
-      grad.addColorStop(0.8, 'rgba(255, 94, 0, 0.5)');
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(Math.round(c.x), Math.round(c.y), pulse + 10, 0, Math.PI * 2);
-      ctx.fill();
-      if (this.coreFlash > 0) {
-        ctx.fillStyle = '#ffffff';
-        ctx.globalAlpha = 0.7;
-        ctx.beginPath();
-        ctx.arc(Math.round(c.x), Math.round(c.y), 16, 0, Math.PI * 2);
-        ctx.fill();
+      const coreSpr = world.sprites.explosionPlasma || world.sprites.bulletCyan;
+      const coreSz = Math.round(36 + Math.sin(this.age * 16) * 6);
+      if (coreSpr) {
+        ctx.save();
+        ctx.translate(Math.round(c.x), Math.round(c.y));
+        ctx.rotate(this.age * 3.2);
+        ctx.drawImage(coreSpr, Math.round(-coreSz / 2), Math.round(-coreSz / 2), coreSz, coreSz);
+        if (this.coreFlash > 0) {
+          ctx.globalAlpha = 0.85;
+          ctx.drawImage(coreSpr, Math.round(-coreSz * 0.6), Math.round(-coreSz * 0.6), Math.round(coreSz * 1.2), Math.round(coreSz * 1.2));
+        }
+        ctx.restore();
       }
       ctx.restore();
     }
@@ -1429,10 +1429,13 @@ class IroncladLeviathan {
       if (this.gatlingRecoil > 3.2) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
+        const fx = Math.round(gx + 2);
+        const fy = Math.round(gy + gh * 0.5);
         ctx.fillStyle = PALETTE.y3;
-        ctx.beginPath();
-        ctx.arc(gx + 2, gy + gh * 0.5, 7, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(fx - 7, fy - 2, 14, 4);
+        ctx.fillRect(fx - 2, fy - 7, 4, 14);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(fx - 3, fy - 3, 6, 6);
         ctx.restore();
       }
       if (this.gatlingFlash > 0) {
@@ -1621,56 +1624,87 @@ export class Stage1Director {
       if (this.phase !== 4) {
         this.phase = 4;
         this.sectionName = 'THE BRIDGE RUN';
-        this.waveTimer = 0.7;
+        this.waveTimer = 0.45;
         this.bridgeWaveIdx = 0;
         audio.setMusicMode('stage');
-        world.showBanner('SECTOR 4 // THE BRIDGE RUN', 'HIGH-SPEED AERIAL INTERCEPT — SAVE OVERHEAT!', 2.8);
+        world.showBanner('SECTOR 4 // THE BRIDGE RUN', 'HEAVY AERIAL INTERCEPT — HOLD THE LINE!', 2.8);
       }
 
       // High visibility! Smoothly bring in rushing viaduct steel arches & speed lines
       world.tunnelDarkness = 0;
       this.bridgeBlend = clamp(this.bridgeBlend + dt * 1.6, 0, 1);
 
-      // 2.5s pacing breather before IRONCLAD LEVIATHAN arrives!
-      if (t < 147.5) {
+      // 1.8s pacing breather before IRONCLAD LEVIATHAN arrives!
+      if (t < 148.2) {
         this.waveTimer -= dt;
         if (this.waveTimer <= 0) {
           this.bridgeWaveIdx++;
-          const pat = this.bridgeWaveIdx % 4;
+          const pat = this.bridgeWaveIdx % 5;
+          // Escalate wave tempo in the second half of the bridge run
+          const tempo = t >= 134 ? 0.85 : 1.0;
 
           if (pat === 1) {
-            // Orbital-Frame Striker V-formation + diagonal Proximity Mine cluster
-            this.waveTimer = 2.4;
-            const yBase = 58 + Math.random() * 55;
-            world.enemies.push(new Interceptor(WIDTH + 20, yBase));
-            world.enemies.push(new Interceptor(WIDTH + 54, clamp(yBase - 24, 34, 165)));
-            world.enemies.push(new Interceptor(WIDTH + 54, clamp(yBase + 24, 34, 165)));
-            for (let i = 0; i < 3; i++) {
+            // 5-unit Striker Spearhead + Spiral Rail-Turret on deck + fast Mine cluster
+            this.waveTimer = 1.85 * tempo;
+            const yBase = 68 + Math.random() * 44;
+            world.enemies.push(new Interceptor(WIDTH + 16, yBase));
+            world.enemies.push(new Interceptor(WIDTH + 44, clamp(yBase - 22, 32, 168)));
+            world.enemies.push(new Interceptor(WIDTH + 44, clamp(yBase + 22, 32, 168)));
+            world.enemies.push(new Interceptor(WIDTH + 72, clamp(yBase - 44, 28, 172)));
+            world.enemies.push(new Interceptor(WIDTH + 72, clamp(yBase + 44, 28, 172)));
+            world.enemies.push(new RailTurret(WIDTH + 34, 'spiral'));
+            for (let i = 0; i < 4; i++) {
               world.enemies.push(
-                new TunnelMine(WIDTH + 80 + i * 24, clamp(120 + (i - 1) * 26, 40, TRAIN_DECK_Y - 22), -125, 0)
+                new TunnelMine(WIDTH + 60 + i * 20, clamp(46 + i * 34, 34, TRAIN_DECK_Y - 22), -155, (Math.random() - 0.5) * 18)
               );
             }
           } else if (pat === 2) {
-            // Heavy Orbital Hover-Mech + Shielded Strider on train deck
-            this.waveTimer = 3.0;
-            world.enemies.push(new HeavyGunship(56 + Math.random() * 48));
-            world.enemies.push(new ShieldWalker(WIDTH + 28));
-            world.enemies.push(new ScoutDrone(WIDTH + 40, 125, 'swooper'));
+            // Twin Heavy Hover-Mechs + Shielded Strider on deck + Swooper Drone wing
+            this.waveTimer = 2.15 * tempo;
+            world.enemies.push(new HeavyGunship(46 + Math.random() * 24));
+            world.enemies.push(new HeavyGunship(122 + Math.random() * 24));
+            world.enemies.push(new ShieldWalker(WIDTH + 24));
+            for (let i = 0; i < 3; i++) {
+              world.enemies.push(new ScoutDrone(WIDTH + 30 + i * 26, 48 + i * 44, 'swooper'));
+            }
           } else if (pat === 3) {
-            // High-speed Drone & Striker crossfire + tight Mine wall (juicy Overheat target!)
-            this.waveTimer = 2.5;
-            world.enemies.push(new Interceptor(WIDTH + 20, 48));
-            world.enemies.push(new Interceptor(WIDTH + 48, 138));
-            for (let i = 0; i < 4; i++) {
+            // High-speed Mine Wall + Striker & Shooter Crossfire (juicy Overheat target!)
+            this.waveTimer = 1.75 * tempo;
+            const gapSlot = 1 + Math.floor(Math.random() * 4);
+            for (let i = 0; i < 6; i++) {
+              if (i === gapSlot) continue; // Readable weave corridor
               world.enemies.push(
-                new TunnelMine(WIDTH + 30 + i * 18, 48 + i * 34, -138, (Math.random() - 0.5) * 24)
+                new TunnelMine(WIDTH + 24 + (i % 2) * 18, 34 + i * 31, -168, (Math.random() - 0.5) * 20)
               );
             }
+            world.enemies.push(new Interceptor(WIDTH + 32, 42));
+            world.enemies.push(new Interceptor(WIDTH + 54, 102));
+            world.enemies.push(new Interceptor(WIDTH + 32, 158));
+            world.enemies.push(new ScoutDrone(WIDTH + 78, 66, 'shooter'));
+            world.enemies.push(new ScoutDrone(WIDTH + 96, 134, 'shooter'));
+          } else if (pat === 4) {
+            // Armored Deck Convoy (Ring Turret + ShieldWalker) + Heavy Air Cover
+            this.waveTimer = 2.1 * tempo;
+            world.enemies.push(new RailTurret(WIDTH + 18, 'ring'));
+            world.enemies.push(new ShieldWalker(WIDTH + 58));
+            world.enemies.push(new HeavyGunship(62 + Math.random() * 44));
+            world.enemies.push(new Interceptor(WIDTH + 30, 38));
+            world.enemies.push(new Interceptor(WIDTH + 60, 118));
+            world.enemies.push(new Interceptor(WIDTH + 90, 74));
           } else {
-            // Twin Orbital Hover-Mech Pincer Escort!
-            this.waveTimer = 3.6;
-            world.enemies.push(new HeavyGunship(52));
+            // Full Viaduct Blitz: Twin Hover-Mechs + Fan Turret + Striker Escort + Mines
+            this.waveTimer = 2.25 * tempo;
+            world.enemies.push(new HeavyGunship(48));
             world.enemies.push(new HeavyGunship(136));
+            world.enemies.push(new RailTurret(WIDTH + 36, 'fan'));
+            world.enemies.push(new Interceptor(WIDTH + 22, 92));
+            world.enemies.push(new Interceptor(WIDTH + 56, 56));
+            world.enemies.push(new Interceptor(WIDTH + 56, 132));
+            for (let i = 0; i < 4; i++) {
+              world.enemies.push(
+                new TunnelMine(WIDTH + 70 + i * 22, 42 + i * 36, -158, (Math.random() - 0.5) * 24)
+              );
+            }
           }
         }
       }
