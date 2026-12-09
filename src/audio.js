@@ -19,23 +19,23 @@ const SFX_FILES = {
   scattergun1: '/audio/sfx/scattergun.wav',
   scattergun2: '/audio/sfx/scattergun_2.wav',
   scattergun3: '/audio/sfx/scattergun_3.wav',
-  plasma: '/audio/sfx/plasma.ogg',
-  missile: '/audio/sfx/missile.ogg',
+  plasma: '/audio/sfx/plasma.m4a',
+  missile: '/audio/sfx/missile.m4a',
   railgun: '/audio/sfx/railgun.wav',
-  explosionSm: '/audio/sfx/explosion_sm.ogg',
-  explosionLg: '/audio/sfx/explosion_lg.ogg',
-  explosion3: '/audio/sfx/explosion_3.ogg',
+  explosionSm: '/audio/sfx/explosion_sm.m4a',
+  explosionLg: '/audio/sfx/explosion_lg.m4a',
+  explosion3: '/audio/sfx/explosion_3.m4a',
   hit1: '/audio/sfx/hit.wav',
   hit2: '/audio/sfx/hit_2.wav',
   hit3: '/audio/sfx/hit_3.wav',
   armorBreak: '/audio/sfx/armor_break.wav',
-  boost: '/audio/sfx/boost.ogg',
-  graze: '/audio/sfx/graze.ogg',
-  pickupHealth: '/audio/sfx/pickup_health.ogg',
-  pickupPower: '/audio/sfx/pickup_power.ogg',
-  uiSelect: '/audio/sfx/ui_select.ogg',
-  uiConfirm: '/audio/sfx/ui_confirm.ogg',
-  warning: '/audio/sfx/warning.ogg',
+  boost: '/audio/sfx/boost.m4a',
+  graze: '/audio/sfx/graze.m4a',
+  pickupHealth: '/audio/sfx/pickup_health.m4a',
+  pickupPower: '/audio/sfx/pickup_power.m4a',
+  uiSelect: '/audio/sfx/ui_select.m4a',
+  uiConfirm: '/audio/sfx/ui_confirm.m4a',
+  warning: '/audio/sfx/warning.m4a',
 };
 
 class SoundEngine {
@@ -176,8 +176,8 @@ class SoundEngine {
 
     const targetVol = this._getTargetVolume(mode);
     bgm.src = this._resolveUrl(url);
-    bgm.currentTime = 0;
     bgm.muted = false;
+    bgm.load();
 
     if (this.bgmMuted || this.muted) {
       bgm.volume = 0;
@@ -185,7 +185,11 @@ class SoundEngine {
     }
 
     // Start low on desktop for a smooth fade-in (iOS Safari ignores .volume and plays cleanly at full volume)
-    bgm.volume = Math.min(targetVol, 0.25);
+    try {
+      bgm.volume = Math.min(targetVol, 0.25);
+    } catch {
+      // Ignore read-only volume on iOS
+    }
     bgm.play().catch(() => {});
 
     const step = mode === 'boss' || mode === 'midboss' ? 0.14 : 0.08;
