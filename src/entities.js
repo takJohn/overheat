@@ -1200,10 +1200,46 @@ export class GameWorld {
         ctx.drawImage(pt.sprite, Math.round(-s / 2), Math.round(-s / 2), s, s);
         ctx.restore();
       } else {
+        // Soft incandescent velocity-stretched sparks (train-roof grinding sparks, hit & graze sparks — zero blocky squares!)
+        const spd = Math.hypot(pt.vx || 0, pt.vy || 0);
+        const r = Math.max(0.75, (pt.size || 1.8) * 0.55 * alpha + 0.45);
         ctx.globalAlpha = alpha * pProx;
-        ctx.fillStyle = pt.color;
-        const s = Math.max(1, Math.round(pt.size * alpha + 1));
-        ctx.fillRect(Math.round(pt.x - s / 2), Math.round(pt.y - s / 2), s, s);
+        if (spd > 28) {
+          const tailScale = clamp(spd * 0.022, 2.2, 6.5) * alpha;
+          const nx = (pt.vx || 0) / spd;
+          const ny = (pt.vy || 0) / spd;
+          const tx = pt.x - nx * tailScale;
+          const ty = pt.y - ny * tailScale;
+          ctx.lineCap = 'round';
+          // Soft colored outer spark glow
+          ctx.strokeStyle = pt.color;
+          ctx.lineWidth = r * 1.9;
+          ctx.globalAlpha = alpha * 0.42 * pProx;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(pt.x, pt.y);
+          ctx.stroke();
+          // Crisp hot core streak
+          ctx.strokeStyle = '#fff9e0';
+          ctx.lineWidth = Math.max(0.75, r * 0.85);
+          ctx.globalAlpha = alpha * 0.9 * pProx;
+          ctx.beginPath();
+          ctx.moveTo(pt.x - nx * tailScale * 0.55, pt.y - ny * tailScale * 0.55);
+          ctx.lineTo(pt.x, pt.y);
+          ctx.stroke();
+        } else {
+          // Soft round glowing mote when slow
+          ctx.fillStyle = pt.color;
+          ctx.globalAlpha = alpha * 0.45 * pProx;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, r * 1.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fff9e0';
+          ctx.globalAlpha = alpha * 0.85 * pProx;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, r * 0.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
     ctx.restore();

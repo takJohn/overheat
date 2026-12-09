@@ -1961,15 +1961,32 @@ export class Stage1Director {
       ctx.fillRect(x + 2, 0, 2, TRAIN_DECK_Y);
     }
 
-    // Diagonal rushing embers/sparks across the dusk air
+    // Soft glowing embers drifting diagonally across the dusk air (tapered faded trails + warm mote core!)
     const tEmber = performance.now() * 0.001;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
     for (let i = 0; i < 14; i++) {
       const ex = (WIDTH - ((tEmber * (140 + (i % 4) * 35) + i * 73) % (WIDTH + 40))) + 20;
-      const ey = ((i * 37 + tEmber * 22) % (TRAIN_DECK_Y - 12));
-      ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 220, 130, 0.45)' : 'rgba(255, 110, 35, 0.4)';
-      ctx.fillRect(Math.round(ex), Math.round(ey), 4 + (i % 3), 1);
+      const ey = (i * 37 + tEmber * 22) % (TRAIN_DECK_Y - 12);
+      const len = 5 + (i % 3) * 2.5;
+      const isGold = i % 3 === 0;
+      const grad = ctx.createLinearGradient(ex, ey, ex + len, ey - len * 0.18);
+      grad.addColorStop(0, isGold ? 'rgba(255, 232, 155, 0.52)' : 'rgba(255, 130, 45, 0.45)');
+      grad.addColorStop(0.5, isGold ? 'rgba(255, 185, 70, 0.2)' : 'rgba(255, 85, 20, 0.18)');
+      grad.addColorStop(1, 'rgba(255, 100, 20, 0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex + len, ey - len * 0.18);
+      ctx.stroke();
+
+      // Tiny soft glowing ember head
+      ctx.fillStyle = isGold ? 'rgba(255, 245, 200, 0.55)' : 'rgba(255, 195, 110, 0.48)';
+      ctx.beginPath();
+      ctx.arc(ex, ey, 0.9, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
 
@@ -2001,14 +2018,24 @@ export class Stage1Director {
         ctx.stroke();
       }
 
-      // High-speed horizontal wind streaks across the exposed canyon bridge
+      // Soft tapered horizontal wind wisps across the exposed canyon bridge (faded at both ends)
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = 'rgba(180, 235, 255, 0.22)';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.2;
       const wt = performance.now() * 0.001;
       for (let i = 0; i < 8; i++) {
         const wx = WIDTH - ((wt * (420 + i * 35) + i * 97) % (WIDTH + 80)) + 40;
         const wy = 24 + ((i * 29) % (TRAIN_DECK_Y - 40));
-        ctx.fillRect(Math.round(wx), wy, 26 + (i % 3) * 14, 1);
+        const wLen = 28 + (i % 3) * 14;
+        const wGrad = ctx.createLinearGradient(wx, wy, wx + wLen, wy);
+        wGrad.addColorStop(0, 'rgba(180, 235, 255, 0)');
+        wGrad.addColorStop(0.45, 'rgba(180, 235, 255, 0.2)');
+        wGrad.addColorStop(1, 'rgba(180, 235, 255, 0)');
+        ctx.strokeStyle = wGrad;
+        ctx.beginPath();
+        ctx.moveTo(wx, wy);
+        ctx.lineTo(wx + wLen, wy);
+        ctx.stroke();
       }
       ctx.restore();
     }
