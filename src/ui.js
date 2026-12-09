@@ -282,9 +282,10 @@ export class UiController {
   }
 
   updateLoadout(loadoutState, sprites, time) {
-    const rem = Math.max(0, loadoutState.timer);
-    this.elLoadoutTimer.textContent = `DEPLOY: ${rem.toFixed(1)}s`;
-    this.elLoadoutTimer.classList.toggle('urgent', rem < 3.0);
+    if (this.elLoadoutTimer) {
+      this.elLoadoutTimer.textContent = 'HANGAR READY';
+      this.elLoadoutTimer.classList.remove('urgent');
+    }
 
     const activeIdx = loadoutState.mechIndex || 0;
     const sig = `mech-${activeIdx}`;

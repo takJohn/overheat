@@ -109,9 +109,9 @@ function isDown(...codes) {
 // Game State Machine: 'TITLE' | 'LOADOUT' | 'PLAYING' | 'RESULTS' | 'GAMEOVER'
 let gameState = 'TITLE';
 let uiTime = 0;
+let resultsLockTimer = 0;
 
 const loadoutState = {
-  timer: 18.0,
   mechIndex: 0,
 };
 
@@ -125,7 +125,6 @@ function getSelectedMech() {
 function enterLoadout() {
   if (!sprites) return;
   gameState = 'LOADOUT';
-  loadoutState.timer = 18.0;
   ui.lastLoadoutSig = '';
   ui.setScreen('LOADOUT');
   audio.setPaused(false);
@@ -347,9 +346,7 @@ document.getElementById('loadout-slots')?.addEventListener('click', (e) => {
   }
 });
 
-function updateLoadout(dt) {
-  loadoutState.timer -= dt;
-
+function updateLoadout() {
   const count = MECH_ROSTER.length;
   if (wasPressed('ArrowUp', 'KeyW', 'ArrowLeft', 'KeyA')) {
     loadoutState.mechIndex = (loadoutState.mechIndex + count - 1) % count;
@@ -360,7 +357,7 @@ function updateLoadout(dt) {
     audio.playSelect();
   }
 
-  if (wasPressed('Enter', 'Space', 'KeyZ', 'KeyJ') || loadoutState.timer <= 0) {
+  if (wasPressed('Enter', 'Space', 'KeyZ', 'KeyJ')) {
     startRun();
   }
 }
@@ -401,7 +398,7 @@ function frame(now) {
     stage.scrollMid = (stage.scrollMid + 64 * dt) % 180;
     stage.scrollTrain = (stage.scrollTrain + 195 * dt) % carW;
     stage.renderBackground(ctx, { sprites, tunnelDarkness: 0 });
-    updateLoadout(dt);
+    updateLoadout();
     ui.updateLoadout(loadoutState, sprites, uiTime);
   } else if (gameState === 'PLAYING') {
     if (wasPressed('Escape', 'KeyP')) {
@@ -461,10 +458,12 @@ function frame(now) {
 
     if (world.stageClear) {
       gameState = 'RESULTS';
+      resultsLockTimer = 0.4;
       ui.setScreen('RESULTS');
       ui.showResults(world, false);
     } else if (world.gameOver) {
       gameState = 'GAMEOVER';
+      resultsLockTimer = 0.4;
       ui.setScreen('GAMEOVER');
       ui.showResults(world, true);
     }
@@ -487,7 +486,9 @@ function frame(now) {
   } else if (gameState === 'RESULTS' || gameState === 'GAMEOVER') {
     stage.renderBackground(ctx, world);
     world.renderEntities(ctx);
-    if (wasPressed('KeyR', 'Enter', 'KeyZ', 'Space')) {
+    if (resultsLockTimer > 0) {
+      resultsLockTimer -= dt;
+    } else if (wasPressed('KeyR', 'Enter')) {
       startRun();
     } else if (wasPressed('KeyL')) {
       enterLoadout();

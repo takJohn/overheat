@@ -1608,6 +1608,7 @@ export class Stage1Director {
     this.bridgeBlend = 0;
 
     this.phase = 0; // 1..5
+    this.openingStep = 0;
     this.waveTimer = 0.6;
     this.bridgeWaveIdx = 0;
     this.crateTimer = 2.5;
@@ -1655,6 +1656,36 @@ export class Stage1Director {
         this.sectionName = 'THE DROP';
         world.showBanner('STAGE 1: SCRAPYARD EXPRESS', 'SECTOR 1 // THE DROP', 2.8);
       }
+
+      // Scripted opening 2-beat tutorial wave:
+      // Beat 1 (0.9s): Clean 5-drone line to smoothly charge the reactor into 80% RED ZONE
+      // Beat 2 (4.8s): Dense 6-drone V-formation + crate right as 100% OVERHEAT locks in for a big first payoff!
+      if (this.openingStep === 0 && t >= 0.9) {
+        this.openingStep = 1;
+        for (let i = 0; i < 5; i++) {
+          world.enemies.push(new ScoutDrone(WIDTH + 18 + i * 24, 114 + (i % 2 === 0 ? -8 : 8), 'sine'));
+        }
+        return;
+      }
+      if (this.openingStep === 1 && t >= 4.8) {
+        this.openingStep = 2;
+        const vOffsets = [
+          [0, 0],
+          [22, -24],
+          [22, 24],
+          [44, -44],
+          [44, 0],
+          [44, 44],
+        ];
+        for (const [ox, oy] of vOffsets) {
+          world.enemies.push(new ScoutDrone(WIDTH + 20 + ox, clamp(106 + oy, 38, 174), 'sine'));
+        }
+        world.enemies.push(new CargoCrate(WIDTH + 48));
+        this.waveTimer = 2.8;
+        this.crateTimer = 4.6;
+        return;
+      }
+      if (this.openingStep < 2) return;
 
       this.waveTimer -= dt;
       if (this.waveTimer <= 0) {

@@ -101,6 +101,8 @@ export class GameWorld {
     this.afterimages = [];
     this.shockwaves = [];
     this.floatingTexts = [];
+    this.grazeMarks = [];
+    this.hitMarks = [];
     this.railBeams = [];
     this.pickups = [];
     this.explosionSprites = [];
@@ -494,6 +496,16 @@ export class GameWorld {
       }
     }
 
+    // Update Graze & Hit Impact Visual Marks
+    for (let i = this.grazeMarks.length - 1; i >= 0; i--) {
+      this.grazeMarks[i].life -= dt;
+      if (this.grazeMarks[i].life <= 0) this.grazeMarks.splice(i, 1);
+    }
+    for (let i = this.hitMarks.length - 1; i >= 0; i--) {
+      this.hitMarks[i].life -= dt;
+      if (this.hitMarks[i].life <= 0) this.hitMarks.splice(i, 1);
+    }
+
     // Update Player Bullets
     for (let i = this.playerBullets.length - 1; i >= 0; i--) {
       const b = this.playerBullets[i];
@@ -657,7 +669,7 @@ export class GameWorld {
 
         if (isHit) {
           if (p.invulnTimer <= 0) {
-            p.takeHit();
+            p.takeHit(b.x, b.y);
             this.enemyBullets.splice(i, 1);
             continue;
           }
@@ -673,7 +685,7 @@ export class GameWorld {
       for (const e of this.enemies) {
         if (e.dead || e.noBodyDamage) continue;
         if (e.hitTest && e.hitTest(p.x, p.y, 6)) {
-          p.takeHit();
+          p.takeHit((p.x + e.x) * 0.5, (p.y + e.y) * 0.5);
           break;
         }
       }
@@ -1198,6 +1210,100 @@ export class GameWorld {
     }
 
     const nowSec = performance.now() * 0.001;
+    const p = this.player;
+    const beamActive = p && p.megaBeamTimer > 0;
+
+    // 1. Crisp cockpit hitbox core pip (lets players read the exact hurtbox center inside chunky mechs)
+    if (p && !this.gameOver && !p.isDying) {
+      let nearestBulletD2 = Infinity;
+      for (const b of this.enemyBullets) {
+        const d2 = distSq(b.x, b.y, p.x, p.y);
+        if (d2 < nearestBulletD2) nearestBulletD2 = d2;
+      }
+      const dangerNear = nearestBulletD2 < 52 * 52;
+      const grazeGlow = p.grazeFlashTimer > 0;
+      const px = Math.round(p.x);
+      const py = Math.round(p.y);
+      const r = grazeGlow ? 3.5 : dangerNear ? 3 : 2.5;
+
+      ctx.save();
+      ctx.translate(px, py);
+      // Dark outer diamond rim for 100% contrast over white-hot mech/beam/explosions
+      ctx.beginPath();
+      ctx.moveTo(0, -(r + 1.4));
+      ctx.lineTo(r + 1.4, 0);
+      ctx.lineTo(0, r + 1.4);
+      ctx.lineTo(-(r + 1.4), 0);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(6, 8, 16, 0.85)';
+      ctx.fill();
+
+      // Inner bright core diamond (flashes cyan on graze, amber/white under nearby fire)
+      ctx.beginPath();
+      ctx.moveTo(0, -r);
+      ctx.lineTo(r, 0);
+      ctx.lineTo(0, r);
+      ctx.lineTo(-r, 0);
+      ctx.closePath();
+      ctx.fillStyle = grazeGlow ? '#00f5ff' : dangerNear ? '#fff7c2' : 'rgba(220, 245, 255, 0.78)';
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
+    }
+
+    // 2. Distinct Graze vs. Hit Impact Marks (cyan graze ring+label vs. crimson X-impact)
+    for (const g of this.grazeMarks) {
+      const t = 1 - g.life / g.maxLife;
+      const alpha = Math.max(0, 1 - t);
+      const r = 4 + t * 11;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.strokeStyle = '#00f5ff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(Math.round(g.x), Math.round(g.y), r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.font = 'bold 6.5px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#9efcff';
+      ctx.fillText('GRAZE', Math.round(g.x), Math.round(g.y - 6 - t * 8));
+      ctx.restore();
+    }
+
+    for (const h of this.hitMarks) {
+      const t = 1 - h.life / h.maxLife;
+      const alpha = Math.max(0, 1 - t);
+      const hx = Math.round(h.x);
+      const hy = Math.round(h.y);
+      const r = 5 + t * 15;
+      const arm = 5 + (1 - t) * 3;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      // Expanding crimson impact ring
+      ctx.strokeStyle = '#ff2a6d';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(hx, hy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      // High-contrast crimson/white X right where the shot clipped the mech
+      ctx.strokeStyle = '#14060d';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(hx - arm, hy - arm);
+      ctx.lineTo(hx + arm, hy + arm);
+      ctx.moveTo(hx + arm, hy - arm);
+      ctx.lineTo(hx - arm, hy + arm);
+      ctx.stroke();
+      ctx.strokeStyle = '#ff3b7f';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Enemy Bullets (always on top of beams & explosions, with dark rim during Solar Obliterator!)
     for (const b of this.enemyBullets) {
       const bx = b.x;
       const by = b.y;
@@ -1227,6 +1333,13 @@ export class GameWorld {
         const h = spr.height * 0.5 * pulseScale;
         ctx.save();
         ctx.translate(Math.round(bx), Math.round(by));
+        // Dark contrast halo so still-dangerous bullets stay razor-sharp over Solar Obliterator's bright glow
+        if (beamActive) {
+          ctx.fillStyle = 'rgba(6, 8, 16, 0.78)';
+          ctx.beginPath();
+          ctx.arc(0, 0, Math.max(w, h) * 0.56, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.rotate(b.age * (b.style === 'flame' ? 6 : 3.5));
         ctx.drawImage(spr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
         // Clean sprite-shaped bright energy pulse directly on the bullet sprite
@@ -1237,8 +1350,7 @@ export class GameWorld {
       }
     }
 
-    // Diegetic on-mech tutorial cue the FIRST time Overheat reaches 100% (stays near the player's eyes!)
-    const p = this.player;
+    // 4. Diegetic on-mech threshold cues (80% RED ZONE & 100% OVERHEAT READY — right near the player's eyes!)
     if (!this.gameOver && !p.isDying && p.isOverheatReady() && !p.hasFiredOverheatOnce) {
       const pulse = 0.65 + 0.35 * Math.sin(nowSec * 14);
       const label = `[SPACE/SHF] ${p.mech.specialName}!`;
@@ -1258,6 +1370,26 @@ export class GameWorld {
       ctx.fillRect(cx - 2, cy + 4, 4, 2);
       ctx.fillRect(cx - 1, cy + 6, 2, 1);
       ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, cx, cy);
+      ctx.restore();
+    } else if (!this.gameOver && !p.isDying && p.redZoneCueTimer > 0 && p.isRedZone()) {
+      const fade = Math.min(1, p.redZoneCueTimer * 2.5);
+      const label = 'RED ZONE 80%+  2X SCORE';
+      const cx = clamp(Math.round(p.x), 74, WIDTH - 74);
+      const cy = Math.max(38, Math.round(p.y - 34));
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.font = 'bold 7px monospace';
+      ctx.textAlign = 'center';
+      const tw = ctx.measureText(label).width + 10;
+      ctx.fillStyle = 'rgba(18, 12, 8, 0.88)';
+      ctx.fillRect(Math.round(cx - tw / 2), cy - 9, Math.round(tw), 13);
+      ctx.strokeStyle = '#ff9d2e';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(cx - tw / 2) + 0.5, cy - 8.5, Math.round(tw) - 1, 12);
+      ctx.fillStyle = '#ff9d2e';
+      ctx.fillRect(cx - 2, cy + 4, 4, 2);
+      ctx.fillStyle = '#fff2a6';
       ctx.fillText(label, cx, cy);
       ctx.restore();
     }
@@ -1294,6 +1426,8 @@ export class Player {
     this.overheatReadyNotified = false;
     this.hasFiredOverheatOnce = false;
     this.hasSeenRedZoneCue = false;
+    this.redZoneCueTimer = 0;
+    this.grazeFlashTimer = 0;
 
     // Special Overheat active states
     this.overdriveTimer = 0; // Razorwing: 4.5s Hyper Overdrive
@@ -1339,9 +1473,12 @@ export class Player {
     const prev = this.heat;
     this.heat = Math.min(100, this.heat + amount);
     this.coolDelayTimer = this.mechId === 'juggernaut' ? 0.72 : 0.55;
-    if (this.heat >= 80 && prev < 80 && !this.hasSeenRedZoneCue) {
-      this.hasSeenRedZoneCue = true;
-      this.world.addFloatingText(this.x, this.y - 24, 'RED ZONE! 2X SCORE', PALETTE.y3, 1.3);
+    if (this.heat >= 80 && prev < 80) {
+      this.redZoneCueTimer = 1.65;
+      if (!this.hasSeenRedZoneCue) {
+        this.hasSeenRedZoneCue = true;
+        this.world.addFloatingText(this.x, this.y - 24, 'RED ZONE! 2X SCORE', PALETTE.y3, 1.3);
+      }
     }
     if (this.heat >= 100 && prev < 100) {
       this.overheatReadyNotified = true;
@@ -1462,16 +1599,20 @@ export class Player {
       this.heat = Math.max(0, this.heat - 8);
     }
     this.grazeSpeedTimer = 0.38;
+    this.grazeFlashTimer = 0.24;
     audio.playGraze();
-    // Directional graze spark streak away from bullet + crisp micro-feedback
+    // Directional graze spark streak away from bullet + crisp cyan graze ring at exact near-miss point
+    const gx = (this.x + bx) * 0.5;
+    const gy = (this.y + by) * 0.5;
     const dx = this.x - bx;
     const dy = this.y - by;
     const len = Math.max(1, Math.hypot(dx, dy));
     this.world.addShake(1.6, dx / len, dy / len);
-    this.world.spawnSparks((this.x + bx) * 0.5, (this.y + by) * 0.5, 7, PALETTE.c2, (dx / len) * 65, (dy / len) * 65);
+    this.world.spawnSparks(gx, gy, 7, PALETTE.c2, (dx / len) * 65, (dy / len) * 65);
+    this.world.grazeMarks.push({ x: gx, y: gy, life: 0.28, maxLife: 0.28 });
   }
 
-  takeHit() {
+  takeHit(hitX = this.x, hitY = this.y) {
     if (this.invulnTimer > 0 || this.isDying) return;
     this.hp -= 1;
     this.world.hitsTaken += 1;
@@ -1482,13 +1623,14 @@ export class Player {
       this.addHeat(10);
     }
 
-    // Visceral physical knockback + squash jolt + pure white sprite flash + crimson vignette
+    // Visceral physical knockback + squash jolt + pure white sprite flash + crimson impact marker
     this.vx = -145;
     this.vy = -48;
     this.squashX = 0.76;
     this.squashY = 1.26;
     this.hitFlashTimer = 0.085;
     this.world.damageVignette = 1.0;
+    this.world.hitMarks.push({ x: hitX, y: hitY, life: 0.36, maxLife: 0.36 });
 
     audio.playPlayerHit();
     this.world.triggerHitstop(3);
@@ -1571,6 +1713,8 @@ export class Player {
     if (this.overheatBuffer > 0) this.overheatBuffer -= dt;
     if (this.shoulderBuffer > 0) this.shoulderBuffer -= dt;
     if (this.grazeSpeedTimer > 0) this.grazeSpeedTimer -= dt;
+    if (this.grazeFlashTimer > 0) this.grazeFlashTimer -= dt;
+    if (this.redZoneCueTimer > 0) this.redZoneCueTimer -= dt;
     if (this.muzzleFlash > 0) this.muzzleFlash -= dt;
     if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 32);
     if (this.shoulderRecoil > 0) this.shoulderRecoil = Math.max(0, this.shoulderRecoil - dt * 24);
