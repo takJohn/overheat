@@ -220,60 +220,61 @@ const touchInput = {
   overheatQueued: false,
 };
 
-const elMoveZone = document.getElementById('touch-move-zone');
-if (elMoveZone) {
-  elMoveZone.addEventListener(
-    'touchstart',
-    (e) => {
-      if (gameState !== 'PLAYING') return;
-      e.preventDefault();
-      audio.init();
-      if (touchInput.moveId === null && e.changedTouches.length > 0) {
-        const t = e.changedTouches[0];
-        touchInput.moveId = t.identifier;
-        touchInput.lastX = t.clientX;
-        touchInput.lastY = t.clientY;
-        touchInput.active = true;
-      }
-    },
-    { passive: false }
-  );
+// Bind drag-to-fly on the full window so the black letterbox bars around the 16:9 canvas work too!
+window.addEventListener(
+  'touchstart',
+  (e) => {
+    if (gameState !== 'PLAYING') return;
+    if (e.target && e.target.closest && e.target.closest('button, #touch-actions, #btn-touch-pause, .touch-btn')) {
+      return;
+    }
+    e.preventDefault();
+    audio.init();
+    if (touchInput.moveId === null && e.changedTouches.length > 0) {
+      const t = e.changedTouches[0];
+      touchInput.moveId = t.identifier;
+      touchInput.lastX = t.clientX;
+      touchInput.lastY = t.clientY;
+      touchInput.active = true;
+    }
+  },
+  { passive: false }
+);
 
-  elMoveZone.addEventListener(
-    'touchmove',
-    (e) => {
-      if (touchInput.moveId === null) return;
-      e.preventDefault();
-      const rect = stageFrame.getBoundingClientRect();
-      for (const t of e.changedTouches) {
-        if (t.identifier === touchInput.moveId) {
-          const rawDx = t.clientX - touchInput.lastX;
-          const rawDy = t.clientY - touchInput.lastY;
-          touchInput.lastX = t.clientX;
-          touchInput.lastY = t.clientY;
-          if (rect.width > 0 && rect.height > 0) {
-            touchInput.dx += (rawDx / rect.width) * WIDTH * 1.18;
-            touchInput.dy += (rawDy / rect.height) * HEIGHT * 1.18;
-          }
-          break;
-        }
-      }
-    },
-    { passive: false }
-  );
-
-  const endMoveTouch = (e) => {
+window.addEventListener(
+  'touchmove',
+  (e) => {
+    if (touchInput.moveId === null) return;
+    e.preventDefault();
+    const rect = stageFrame.getBoundingClientRect();
     for (const t of e.changedTouches) {
       if (t.identifier === touchInput.moveId) {
-        touchInput.moveId = null;
-        touchInput.active = false;
+        const rawDx = t.clientX - touchInput.lastX;
+        const rawDy = t.clientY - touchInput.lastY;
+        touchInput.lastX = t.clientX;
+        touchInput.lastY = t.clientY;
+        if (rect.width > 0 && rect.height > 0) {
+          touchInput.dx += (rawDx / rect.width) * WIDTH * 1.18;
+          touchInput.dy += (rawDy / rect.height) * HEIGHT * 1.18;
+        }
         break;
       }
     }
-  };
-  elMoveZone.addEventListener('touchend', endMoveTouch, { passive: true });
-  elMoveZone.addEventListener('touchcancel', endMoveTouch, { passive: true });
-}
+  },
+  { passive: false }
+);
+
+const endMoveTouch = (e) => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === touchInput.moveId) {
+      touchInput.moveId = null;
+      touchInput.active = false;
+      break;
+    }
+  }
+};
+window.addEventListener('touchend', endMoveTouch, { passive: true });
+window.addEventListener('touchcancel', endMoveTouch, { passive: true });
 
 function bindHoldTouchBtn(id, onChange) {
   const el = document.getElementById(id);
