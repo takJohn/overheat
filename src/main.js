@@ -10,8 +10,9 @@ const ctx = canvas.getContext('2d', { alpha: false });
 ctx.imageSmoothingEnabled = false;
 
 function resizeStage() {
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
+  const vv = window.visualViewport;
+  const vw = vv ? vv.width : window.innerWidth;
+  const vh = vv ? vv.height : window.innerHeight;
   const scale = Math.min(vw / WIDTH, vh / HEIGHT);
   const cssW = Math.floor(WIDTH * scale);
   const cssH = Math.floor(HEIGHT * scale);
@@ -19,7 +20,22 @@ function resizeStage() {
   stageFrame.style.height = `${cssH}px`;
 }
 window.addEventListener('resize', resizeStage);
+window.addEventListener('orientationchange', () => {
+  setTimeout(resizeStage, 120);
+});
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', resizeStage);
+}
 resizeStage();
+
+// Auto-detect touch devices (desktop stays 100% clean)
+function enableTouchMode() {
+  document.body.classList.add('is-touch');
+}
+if (window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0) {
+  enableTouchMode();
+}
+window.addEventListener('touchstart', enableTouchMode, { once: true, passive: true });
 
 const ui = new UiController();
 let sprites = null;
@@ -168,6 +184,140 @@ document.getElementById('btn-pause-crt')?.addEventListener('click', () => {
   audio.playSelect();
 });
 
+// Multi-touch mobile input state (left thumb drag-to-fly + right thumb action buttons)
+const touchInput = {
+  moveId: null,
+  lastX: 0,
+  lastY: 0,
+  dx: 0,
+  dy: 0,
+  active: false,
+  shoulder: false,
+  vent: false,
+  overheatQueued: false,
+};
+
+const elMoveZone = document.getElementById('touch-move-zone');
+if (elMoveZone) {
+  elMoveZone.addEventListener(
+    'touchstart',
+    (e) => {
+      if (gameState !== 'PLAYING') return;
+      e.preventDefault();
+      audio.init();
+      if (touchInput.moveId === null && e.changedTouches.length > 0) {
+        const t = e.changedTouches[0];
+        touchInput.moveId = t.identifier;
+        touchInput.lastX = t.clientX;
+        touchInput.lastY = t.clientY;
+        touchInput.active = true;
+      }
+    },
+    { passive: false }
+  );
+
+  elMoveZone.addEventListener(
+    'touchmove',
+    (e) => {
+      if (touchInput.moveId === null) return;
+      e.preventDefault();
+      const rect = stageFrame.getBoundingClientRect();
+      for (const t of e.changedTouches) {
+        if (t.identifier === touchInput.moveId) {
+          const rawDx = t.clientX - touchInput.lastX;
+          const rawDy = t.clientY - touchInput.lastY;
+          touchInput.lastX = t.clientX;
+          touchInput.lastY = t.clientY;
+          if (rect.width > 0 && rect.height > 0) {
+            touchInput.dx += (rawDx / rect.width) * WIDTH * 1.18;
+            touchInput.dy += (rawDy / rect.height) * HEIGHT * 1.18;
+          }
+          break;
+        }
+      }
+    },
+    { passive: false }
+  );
+
+  const endMoveTouch = (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === touchInput.moveId) {
+        touchInput.moveId = null;
+        touchInput.active = false;
+        break;
+      }
+    }
+  };
+  elMoveZone.addEventListener('touchend', endMoveTouch, { passive: true });
+  elMoveZone.addEventListener('touchcancel', endMoveTouch, { passive: true });
+}
+
+function bindHoldTouchBtn(id, onChange) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const start = (e) => {
+    e.preventDefault();
+    audio.init();
+    el.classList.add('pressed');
+    onChange(true);
+  };
+  const end = (e) => {
+    e.preventDefault();
+    el.classList.remove('pressed');
+    onChange(false);
+  };
+  el.addEventListener('touchstart', start, { passive: false });
+  el.addEventListener('touchend', end, { passive: false });
+  el.addEventListener('touchcancel', end, { passive: false });
+}
+
+bindHoldTouchBtn('btn-touch-shoulder', (down) => {
+  touchInput.shoulder = down;
+});
+bindHoldTouchBtn('btn-touch-focus', (down) => {
+  touchInput.vent = down;
+});
+
+const elTouchOverheat = document.getElementById('btn-touch-overheat');
+if (elTouchOverheat) {
+  elTouchOverheat.addEventListener(
+    'touchstart',
+    (e) => {
+      e.preventDefault();
+      audio.init();
+      elTouchOverheat.classList.add('pressed');
+      touchInput.overheatQueued = true;
+    },
+    { passive: false }
+  );
+  const endOh = (e) => {
+    e.preventDefault();
+    elTouchOverheat.classList.remove('pressed');
+  };
+  elTouchOverheat.addEventListener('touchend', endOh, { passive: false });
+  elTouchOverheat.addEventListener('touchcancel', endOh, { passive: false });
+}
+
+document.getElementById('btn-touch-pause')?.addEventListener('click', () => {
+  audio.init();
+  pauseRun();
+});
+
+document.getElementById('btn-results-restart')?.addEventListener('click', () => {
+  audio.init();
+  if (gameState === 'RESULTS' || gameState === 'GAMEOVER') startRun();
+});
+
+document.getElementById('btn-results-mech')?.addEventListener('click', () => {
+  audio.init();
+  if (gameState === 'RESULTS' || gameState === 'GAMEOVER') enterLoadout();
+});
+
+document.getElementById('btn-dismiss-rotate')?.addEventListener('click', () => {
+  document.body.classList.add('portrait-dismissed');
+  resizeStage();
+});
+
 document.getElementById('loadout-slots')?.addEventListener('click', (e) => {
   if (gameState !== 'LOADOUT') return;
   const card = e.target.closest('[data-mech-idx]');
@@ -245,11 +395,17 @@ function frame(now) {
         right: isDown('ArrowRight', 'KeyD'),
         up: isDown('ArrowUp', 'KeyW'),
         down: isDown('ArrowDown', 'KeyS'),
-        fire: isDown('KeyZ', 'KeyJ'),
-        shoulder: isDown('KeyX', 'KeyK'),
-        overheatPressed: wasPressed('ShiftLeft', 'ShiftRight', 'Space'),
-        vent: isDown('KeyC', 'KeyL'),
+        fire: isDown('KeyZ', 'KeyJ') || touchInput.active,
+        shoulder: isDown('KeyX', 'KeyK') || touchInput.shoulder,
+        overheatPressed: wasPressed('ShiftLeft', 'ShiftRight', 'Space') || touchInput.overheatQueued,
+        vent: isDown('KeyC', 'KeyL') || touchInput.vent,
+        touchActive: touchInput.active,
+        touchDx: touchInput.dx,
+        touchDy: touchInput.dy,
       };
+      touchInput.dx = 0;
+      touchInput.dy = 0;
+      touchInput.overheatQueued = false;
 
       stage.update(dt, world);
       world.update(dt, input);

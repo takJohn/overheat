@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>OVERHEAT // SCRAPYARD EXPRESS</title>
   <meta name="description" content="A high-framerate 90s pixel-art arcade mech shooter. Build Reactor Heat into the Red Zone, graze bullets, and unleash signature Overheat specials across Scrapyard Express." />
   <meta name="theme-color" content="#0b0e18" />
@@ -44,13 +44,18 @@
       padding: 0;
       box-sizing: border-box;
       user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
 
     html, body {
       width: 100%;
       height: 100%;
+      height: 100dvh;
       background: #06070c;
       overflow: hidden;
+      touch-action: none;
+      overscroll-behavior: none;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1034,6 +1039,310 @@
       font-weight: 900;
       letter-spacing: 0.12em;
     }
+
+    .results-actions {
+      display: none;
+      gap: 10px;
+      justify-content: center;
+      margin-top: 12px;
+    }
+
+    body.is-touch .results-actions {
+      display: flex;
+    }
+
+    /* ================= MOBILE TOUCH CONTROLS (TOUCH DEVICES ONLY) ================= */
+    #touch-controls {
+      display: none;
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+    }
+
+    body.is-touch #touch-controls {
+      display: block;
+    }
+
+    #touch-move-zone {
+      position: absolute;
+      left: 0;
+      top: 56px;
+      bottom: 0;
+      width: 66%;
+      pointer-events: auto;
+      touch-action: none;
+    }
+
+    .touch-drag-hint {
+      position: absolute;
+      left: 12px;
+      bottom: 10px;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      color: rgba(238, 243, 255, 0.42);
+      pointer-events: none;
+    }
+
+    #btn-touch-pause {
+      position: absolute;
+      top: 58px;
+      right: 10px;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: rgba(11, 15, 25, 0.72);
+      border: 1px solid rgba(130, 165, 220, 0.45);
+      color: #eef3ff;
+      font-size: 13px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: auto;
+      touch-action: manipulation;
+    }
+
+    .touch-btn-cluster {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .touch-col {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .touch-btn {
+      pointer-events: auto;
+      touch-action: none;
+      border-radius: 50%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: inherit;
+      font-weight: 900;
+      letter-spacing: 0.06em;
+      color: #eef3ff;
+      background: rgba(11, 15, 25, 0.68);
+      border: 2px solid rgba(130, 165, 220, 0.5);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+      transition: transform 0.06s ease, background 0.08s ease;
+    }
+
+    .touch-btn.pressed {
+      transform: scale(0.92);
+      background: rgba(36, 48, 76, 0.92);
+    }
+
+    #btn-touch-focus {
+      width: 52px;
+      height: 52px;
+      font-size: 9px;
+      border-color: rgba(0, 229, 255, 0.6);
+      color: var(--cyan);
+    }
+
+    #btn-touch-shoulder {
+      width: 58px;
+      height: 58px;
+      font-size: 9.5px;
+      border-color: rgba(247, 198, 37, 0.72);
+      color: #fff099;
+    }
+
+    #btn-touch-overheat {
+      width: 72px;
+      height: 72px;
+      font-size: 10px;
+      border-color: rgba(255, 106, 26, 0.55);
+      color: rgba(255, 210, 160, 0.75);
+      opacity: 0.65;
+    }
+
+    #btn-touch-overheat.ready {
+      opacity: 1;
+      color: #101218;
+      background: linear-gradient(180deg, #fff2a6, #ff7b1a);
+      border-color: #ffffff;
+      animation: overheat-box-flash 0.34s ease-in-out infinite;
+    }
+
+    /* Portrait rotation suggestion on narrow phones */
+    #rotate-notice {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(6, 7, 12, 0.92);
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+    }
+
+    @media (orientation: portrait) and (max-width: 740px) {
+      body.is-touch:not(.portrait-dismissed) #rotate-notice {
+        display: flex;
+      }
+    }
+
+    /* ================= RESPONSIVE MOBILE / SMALL VIEWPORT SCALING ================= */
+    @media (max-width: 900px), (max-height: 520px) {
+      .screen-body {
+        padding: 8px 14px;
+        gap: 7px;
+      }
+
+      #title-logo-canvas {
+        width: min(68%, 360px);
+      }
+
+      .title-plate {
+        font-size: 9.5px;
+        padding: 3px 12px;
+      }
+
+      .title-grid {
+        gap: 8px;
+        max-width: 640px;
+      }
+
+      .info-card {
+        padding: 7px 10px;
+      }
+
+      .info-card h3 {
+        font-size: 9.5px;
+        margin-bottom: 4px;
+      }
+
+      .ctrl-line, .mech-tip {
+        font-size: 9px;
+        line-height: 1.3;
+      }
+
+      .highscores-strip {
+        padding: 4px 10px;
+      }
+
+      .cta-btn {
+        padding: 7px 20px;
+        font-size: 11px;
+      }
+
+      /* Compact Mech Select on phones */
+      .loadout-header {
+        max-width: 680px;
+      }
+
+      .loadout-title, .loadout-timer {
+        font-size: 13px;
+        padding: 4px 10px;
+      }
+
+      .loadout-slots {
+        gap: 8px;
+      }
+
+      .mech-card {
+        padding: 6px 8px;
+      }
+
+      .mech-name {
+        font-size: 11px;
+      }
+
+      .mech-role {
+        font-size: 7.5px;
+      }
+
+      .mech-preview-canvas {
+        width: 96px;
+        height: 90px;
+        margin: 0 0 2px;
+      }
+
+      .mech-stat {
+        grid-template-columns: 50px 1fr;
+        font-size: 7.5px;
+      }
+
+      .mech-kit-line, .mech-special-line {
+        font-size: 8px;
+        margin-bottom: 2px;
+      }
+
+      .mech-special-sub {
+        display: none;
+      }
+
+      .hangar-hint {
+        display: none;
+      }
+
+      /* Compact HUD on small landscape phones */
+      #hud-overlay {
+        padding: 5px 8px;
+      }
+
+      .hud-heat-box {
+        min-width: 170px;
+        max-width: 195px;
+        padding: 5px 8px;
+      }
+
+      .hud-center-box {
+        min-width: 185px;
+        max-width: 225px;
+        padding: 4px 8px;
+      }
+
+      .hud-right-box {
+        min-width: 145px;
+        padding: 5px 8px;
+      }
+
+      .hud-row, .sector-name, .sector-time, .chain-row {
+        font-size: 9px;
+      }
+
+      .score-val {
+        font-size: 13px;
+      }
+
+      .sector-sub {
+        font-size: 7.5px;
+      }
+
+      .results-card {
+        padding: 12px 16px;
+        max-width: 520px;
+      }
+
+      .results-header {
+        font-size: 14px;
+        margin-bottom: 8px;
+      }
+
+      .stat-row {
+        font-size: 10px;
+        padding: 3px 0;
+      }
+
+      .rank-letter {
+        font-size: 46px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -1151,6 +1460,21 @@
           <div id="hud-banner-title"></div>
           <div id="hud-banner-sub"></div>
         </div>
+
+        <!-- Mobile Touch Controls (auto-shown on touchscreens only) -->
+        <div id="touch-controls">
+          <div id="touch-move-zone">
+            <div class="touch-drag-hint">DRAG TO FLY · AUTO-FIRE</div>
+          </div>
+          <button id="btn-touch-pause" aria-label="Pause">❚❚</button>
+          <div class="touch-btn-cluster">
+            <div class="touch-col">
+              <button id="btn-touch-focus" class="touch-btn">FOCUS</button>
+              <button id="btn-touch-shoulder" class="touch-btn">RIG</button>
+            </div>
+            <button id="btn-touch-overheat" class="touch-btn">OVER<br />HEAT</button>
+          </div>
+        </div>
       </div>
 
       <!-- STAGE CLEAR / GAME OVER RESULTS -->
@@ -1171,6 +1495,10 @@
               PRESS [R] OR [ENTER] FOR INSTANT RESTART
               <span>PRESS [L] TO CHANGE MECH</span>
             </div>
+            <div class="results-actions">
+              <button id="btn-results-restart" class="pause-btn primary" style="width:auto;padding:8px 18px;">↻ RESTART</button>
+              <button id="btn-results-mech" class="pause-btn" style="width:auto;padding:8px 18px;">⚙ CHANGE MECH</button>
+            </div>
           </div>
         </div>
         <div class="hazard-strip"></div>
@@ -1190,6 +1518,15 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Portrait Rotate Hint (Mobile Only) -->
+  <div id="rotate-notice">
+    <div class="glass-panel pause-card">
+      <div class="pause-title" style="font-size:16px;">ROTATE TO LANDSCAPE</div>
+      <div class="pause-sub" style="margin-bottom:14px;">OVERHEAT IS BUILT FOR 16:9 WIDESCREEN</div>
+      <button id="btn-dismiss-rotate" class="pause-btn primary">PLAY IN PORTRAIT ANYWAY</button>
     </div>
   </div>
 

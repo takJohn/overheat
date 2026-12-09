@@ -1584,21 +1584,39 @@ export class Player {
       this.triggerThermalVent();
     }
 
-    // Movement physics: Steve Swink asymmetric Attack / Counter-Thrust / Release envelope!
+    // Movement physics: Keyboard asymmetric Swink envelope OR smooth 1:1 mobile touch-drag!
     let baseSpeed = this.mech.speed;
     if (this.overdriveTimer > 0) baseSpeed *= 1.18;
     if (this.megaBeamTimer > 0) baseSpeed *= 0.55;
     if (this.grazeSpeedTimer > 0) baseSpeed *= 1.28;
     if (this.isVenting || this.isFocusing) baseSpeed *= 0.45;
-    const targetVx = ix * baseSpeed;
-    const targetVy = iy * baseSpeed;
 
-    // Fast attack when accelerating, extra-snappy counter-thrust on reversal, weighty glide on release
-    const accel = this.mech.accel;
-    const rateX = ix === 0 ? 17 : ix * this.vx < 0 ? accel * 1.55 : accel;
-    const rateY = iy === 0 ? 17 : iy * this.vy < 0 ? accel * 1.55 : accel;
-    this.vx += (targetVx - this.vx) * (1 - Math.exp(-rateX * dt));
-    this.vy += (targetVy - this.vy) * (1 - Math.exp(-rateY * dt));
+    if (input.touchActive && (Math.abs(input.touchDx) > 0.01 || Math.abs(input.touchDy) > 0.01)) {
+      const slowMult = this.isVenting || this.isFocusing ? 0.45 : 1.0;
+      const maxStep = baseSpeed * 1.55 * dt;
+      const rawDx = input.touchDx * slowMult;
+      const rawDy = input.touchDy * slowMult;
+      const stepDist = Math.hypot(rawDx, rawDy);
+      const scale = stepDist > maxStep && stepDist > 0 ? maxStep / stepDist : 1;
+      const dx = rawDx * scale;
+      const dy = rawDy * scale;
+      this.vx = clamp(dx / Math.max(0.008, dt), -baseSpeed * 1.3, baseSpeed * 1.3);
+      this.vy = clamp(dy / Math.max(0.008, dt), -baseSpeed * 1.3, baseSpeed * 1.3);
+      this.x = clamp(this.x + dx, 22, WIDTH - 24);
+      this.y = clamp(this.y + dy, 34, TRAIN_DECK_Y - 19);
+    } else {
+      const targetVx = ix * baseSpeed;
+      const targetVy = iy * baseSpeed;
+
+      // Fast attack when accelerating, extra-snappy counter-thrust on reversal, weighty glide on release
+      const accel = this.mech.accel;
+      const rateX = ix === 0 ? 17 : ix * this.vx < 0 ? accel * 1.55 : accel;
+      const rateY = iy === 0 ? 17 : iy * this.vy < 0 ? accel * 1.55 : accel;
+      this.vx += (targetVx - this.vx) * (1 - Math.exp(-rateX * dt));
+      this.vy += (targetVy - this.vy) * (1 - Math.exp(-rateY * dt));
+      this.x = clamp(this.x + this.vx * dt, 22, WIDTH - 24);
+      this.y = clamp(this.y + this.vy * dt, 34, TRAIN_DECK_Y - 19);
+    }
 
     // Subtle cyan speed-streak particle while graze micro-boost is active
     if (this.grazeSpeedTimer > 0 && Math.random() < 0.45) {
@@ -1616,9 +1634,6 @@ export class Player {
         gravity: 0,
       });
     }
-
-    this.x = clamp(this.x + this.vx * dt, 22, WIDTH - 24);
-    this.y = clamp(this.y + this.vy * dt, 34, TRAIN_DECK_Y - 19);
 
     // Articulated leg stride vs hover + tactile landing squash & liftoff spark burst
     const onDeck = this.y >= TRAIN_DECK_Y - 22;

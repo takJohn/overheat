@@ -117,6 +117,7 @@ export class UiController {
     this.elBannerTitle = document.getElementById('hud-banner-title');
     this.elBannerSub = document.getElementById('hud-banner-sub');
     this.elDamageVignette = document.getElementById('damage-vignette');
+    this.elTouchOverheat = document.getElementById('btn-touch-overheat');
 
     // Results elements
     this.elResultsCard = document.getElementById('results-card');
@@ -404,6 +405,9 @@ export class UiController {
     this.elHeatFill.classList.toggle('red-zone', red && !ready);
     this.elHeatFill.classList.toggle('lockout', lock);
     this.elHeatFill.classList.toggle('overheat-ready', ready);
+    if (this.elTouchOverheat) {
+      this.elTouchOverheat.classList.toggle('ready', ready);
+    }
 
     if (p.overdriveTimer > 0) {
       this.elHeatStatus.textContent = `⚡ HYPER OVERDRIVE ${p.overdriveTimer.toFixed(1)}s`;
