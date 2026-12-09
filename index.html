@@ -1161,12 +1161,25 @@
     }
 
     #btn-touch-overheat {
+      width: 60px;
+      height: 60px;
+      font-size: 9px;
+      border-color: rgba(255, 106, 26, 0.55);
+      color: rgba(255, 210, 160, 0.78);
+      opacity: 0.68;
+    }
+
+    #btn-touch-fire {
       width: 72px;
       height: 72px;
-      font-size: 10px;
-      border-color: rgba(255, 106, 26, 0.55);
-      color: rgba(255, 210, 160, 0.75);
-      opacity: 0.65;
+      font-size: 11px;
+      border-color: rgba(255, 198, 37, 0.85);
+      background: rgba(255, 106, 26, 0.34);
+      color: #ffffff;
+    }
+
+    #btn-touch-fire.pressed {
+      background: rgba(255, 120, 30, 0.78);
     }
 
     #btn-touch-overheat.ready {
@@ -1464,7 +1477,7 @@
         <!-- Mobile Touch Controls (auto-shown on touchscreens only) -->
         <div id="touch-controls">
           <div id="touch-move-zone">
-            <div class="touch-drag-hint">DRAG TO FLY · AUTO-FIRE</div>
+            <div class="touch-drag-hint">DRAG TO FLY</div>
           </div>
           <button id="btn-touch-pause" aria-label="Pause">❚❚</button>
           <div class="touch-btn-cluster">
@@ -1472,7 +1485,10 @@
               <button id="btn-touch-focus" class="touch-btn">SLOW<br />VENT</button>
               <button id="btn-touch-shoulder" class="touch-btn">MISSILE</button>
             </div>
-            <button id="btn-touch-overheat" class="touch-btn">OVER<br />HEAT</button>
+            <div class="touch-col">
+              <button id="btn-touch-overheat" class="touch-btn">OVER<br />HEAT</button>
+              <button id="btn-touch-fire" class="touch-btn">FIRE</button>
+            </div>
           </div>
         </div>
       </div>

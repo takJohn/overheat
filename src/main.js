@@ -199,6 +199,7 @@ const touchInput = {
   dx: 0,
   dy: 0,
   active: false,
+  fire: false,
   shoulder: false,
   vent: false,
   overheatQueued: false,
@@ -278,6 +279,9 @@ function bindHoldTouchBtn(id, onChange) {
   el.addEventListener('touchcancel', end, { passive: false });
 }
 
+bindHoldTouchBtn('btn-touch-fire', (down) => {
+  touchInput.fire = down;
+});
 bindHoldTouchBtn('btn-touch-shoulder', (down) => {
   touchInput.shoulder = down;
 });
@@ -402,7 +406,7 @@ function frame(now) {
         right: isDown('ArrowRight', 'KeyD'),
         up: isDown('ArrowUp', 'KeyW'),
         down: isDown('ArrowDown', 'KeyS'),
-        fire: isDown('KeyZ', 'KeyJ') || touchInput.active,
+        fire: isDown('KeyZ', 'KeyJ') || touchInput.fire,
         shoulder: isDown('KeyX', 'KeyK') || touchInput.shoulder,
         overheatPressed: wasPressed('ShiftLeft', 'ShiftRight', 'Space') || touchInput.overheatQueued,
         vent: isDown('KeyC', 'KeyL') || touchInput.vent,
