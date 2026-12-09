@@ -691,6 +691,9 @@ export class GameWorld {
         if (e.dead || e.noBodyDamage) continue;
         if (e.hitTest && e.hitTest(p.x, p.y, 6)) {
           p.takeHit((p.x + e.x) * 0.5, (p.y + e.y) * 0.5);
+          if (e.breakOnRam && e.takeDamage) {
+            e.takeDamage(999, this);
+          }
           break;
         }
       }

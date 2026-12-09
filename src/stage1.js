@@ -124,7 +124,7 @@ class CargoCrate {
     this.radius = 12;
     this.hitFlash = 0;
     this.dead = false;
-    this.noBodyDamage = true; // Destructible cover/prop on train roof
+    this.breakOnRam = true; // Solid obstacle on train roof — ramming shatters it for 1 armor plate!
   }
 
   hitTest(x, y, r) {
