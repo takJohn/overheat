@@ -524,6 +524,8 @@ loadSprites((done, total) => {
     }
     ui.setScreen('TITLE');
     ui.renderTitleLogo(sprites);
+    // Pre-build the 3 Mech Select cards & preview canvases once so pressing Enter on Title is 0ms instant!
+    ui.initLoadoutCards(sprites);
     requestAnimationFrame(frame);
   })
   .catch((err) => {

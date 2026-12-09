@@ -1756,10 +1756,13 @@ export class Player {
     this.world.triggerFlash(0.32, isCrate ? PALETTE.f2 : PALETTE.m2);
     this.world.spawnSparks(this.x, this.y, 16, isCrate ? PALETTE.y2 : PALETTE.m2, -45, -20);
     this.world.spawnSparks(this.x, this.y, 8, PALETTE.y3, -30, -35);
-    // Distinct cause-of-damage callout cleanly below the mech so the player always knows what hit them!
+    // Distinct cause-of-damage callout cleanly below the mech (replaces any prior damage label so back-to-back hits never stack!)
+    this.world.floatingTexts = this.world.floatingTexts.filter(
+      (ft) => ft.text !== 'BULLET HIT!' && ft.text !== 'CRATE IMPACT!' && ft.text !== 'COLLISION!'
+    );
     const dmgLabel = isCrate ? 'CRATE IMPACT!' : isCollision ? 'COLLISION!' : 'BULLET HIT!';
     const dmgColor = isCrate ? '#ffca57' : '#ff77a8';
-    this.world.addFloatingText(this.x, this.y + 24, dmgLabel, dmgColor, 1.2);
+    this.world.addFloatingText(this.x, this.y + 24, dmgLabel, dmgColor, 1.15);
 
     if (this.hp <= 0) {
       // Trigger dramatic 1.85s chain-explosion meltdown before Game Over screen!

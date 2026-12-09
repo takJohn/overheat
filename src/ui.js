@@ -281,10 +281,60 @@ export class UiController {
     this.elResults.classList.toggle('hidden', state !== 'RESULTS' && state !== 'GAMEOVER');
   }
 
+  initLoadoutCards(sprites) {
+    if (this.mechCardsReady) return;
+    this.mechCardsReady = true;
+
+    const makeBars = (val, color) => {
+      let html = '';
+      for (let i = 0; i < 5; i++) {
+        html += `<span class="stat-pip ${i < val ? 'on' : ''}" style="${i < val ? `background:${color};box-shadow:0 0 6px ${color}88` : ''}"></span>`;
+      }
+      return html;
+    };
+
+    this.elLoadoutSlots.innerHTML = MECH_ROSTER.map((m, i) => `
+        <div class="glass-panel mech-card" data-mech-idx="${i}">
+          <div class="mech-selected-pill">★ SELECTED</div>
+          <div class="mech-card-top">
+            <span class="mech-name">${m.code} ${m.name}</span>
+            <span class="mech-role">${m.role}</span>
+          </div>
+          <canvas class="mech-preview-canvas" data-mech-canvas="${i}" width="340" height="320"></canvas>
+          <div class="mech-stats-row">
+            <div class="mech-stat"><span>ARMOR (${m.maxHp})</span><div class="stat-pips">${makeBars(m.stats.armor, '#00ff88')}</div></div>
+            <div class="mech-stat"><span>SPEED</span><div class="stat-pips">${makeBars(m.stats.speed, '#00e5ff')}</div></div>
+            <div class="mech-stat"><span>ATTACK</span><div class="stat-pips">${makeBars(m.stats.attack, '#ff6a1a')}</div></div>
+          </div>
+          <div class="mech-kit-line">
+            <strong>${m.mainGunName}</strong> + ${m.shoulderName}
+          </div>
+          <div class="mech-special-line" style="color:${m.accent}">
+            ⚡ ${m.specialName}
+            <span class="mech-special-sub">${m.specialDesc}</span>
+          </div>
+        </div>`).join('');
+
+    this.mechCardEls = Array.from(this.elLoadoutSlots.querySelectorAll('.mech-card'));
+    this.mechPreviewCanvases = Array.from(this.elLoadoutSlots.querySelectorAll('.mech-preview-canvas')).map((c) => {
+      const cctx = c.getContext('2d');
+      cctx.imageSmoothingEnabled = false;
+      return cctx;
+    });
+
+    if (sprites) {
+      this.updateLoadout({ mechIndex: 0 }, sprites, 0);
+    }
+  }
+
   updateLoadout(loadoutState, sprites, time) {
     if (this.elLoadoutTimer) {
       this.elLoadoutTimer.textContent = 'HANGAR READY';
       this.elLoadoutTimer.classList.remove('urgent');
+    }
+
+    if (!this.mechCardsReady) {
+      this.initLoadoutCards(null);
     }
 
     const activeIdx = loadoutState.mechIndex || 0;
@@ -292,43 +342,24 @@ export class UiController {
 
     if (sig !== this.lastLoadoutSig) {
       this.lastLoadoutSig = sig;
-      const makeBars = (val, color) => {
-        let html = '';
-        for (let i = 0; i < 5; i++) {
-          html += `<span class="stat-pip ${i < val ? 'on' : ''}" style="${i < val ? `background:${color};box-shadow:0 0 6px ${color}88` : ''}"></span>`;
-        }
-        return html;
-      };
-
-      this.elLoadoutSlots.innerHTML = MECH_ROSTER.map((m, i) => {
+      MECH_ROSTER.forEach((m, i) => {
+        const card = this.mechCardEls[i];
+        if (!card) return;
         const selected = i === activeIdx;
-        return `
-          <div class="glass-panel mech-card ${selected ? 'active' : ''}" data-mech-idx="${i}" style="${selected ? `border-top-color:${m.accent};border-color:${m.accent};box-shadow:0 0 28px ${m.accent}55, inset 0 0 18px ${m.accent}22` : ''}">
-            <div class="mech-selected-pill ${selected ? 'show' : ''}" style="${selected ? `background:${m.accent};color:#0a0d16` : ''}">★ SELECTED</div>
-            <div class="mech-card-top">
-              <span class="mech-name" style="color:${selected ? m.accent : '#eef3ff'}">${m.code} ${m.name}</span>
-              <span class="mech-role">${m.role}</span>
-            </div>
-            <canvas class="mech-preview-canvas" data-mech-canvas="${i}" width="340" height="320"></canvas>
-            <div class="mech-stats-row">
-              <div class="mech-stat"><span>ARMOR (${m.maxHp})</span><div class="stat-pips">${makeBars(m.stats.armor, '#00ff88')}</div></div>
-              <div class="mech-stat"><span>SPEED</span><div class="stat-pips">${makeBars(m.stats.speed, '#00e5ff')}</div></div>
-              <div class="mech-stat"><span>ATTACK</span><div class="stat-pips">${makeBars(m.stats.attack, '#ff6a1a')}</div></div>
-            </div>
-            <div class="mech-kit-line">
-              <strong>${m.mainGunName}</strong> + ${m.shoulderName}
-            </div>
-            <div class="mech-special-line" style="color:${m.accent}">
-              ⚡ ${m.specialName}
-              <span class="mech-special-sub">${m.specialDesc}</span>
-            </div>
-          </div>`;
-      }).join('');
-
-      this.mechPreviewCanvases = Array.from(this.elLoadoutSlots.querySelectorAll('.mech-preview-canvas')).map((c) => {
-        const cctx = c.getContext('2d');
-        cctx.imageSmoothingEnabled = false;
-        return cctx;
+        card.classList.toggle('active', selected);
+        card.style.borderTopColor = selected ? m.accent : '';
+        card.style.borderColor = selected ? m.accent : '';
+        card.style.boxShadow = selected ? `0 0 28px ${m.accent}55, inset 0 0 18px ${m.accent}22` : '';
+        const pill = card.querySelector('.mech-selected-pill');
+        if (pill) {
+          pill.classList.toggle('show', selected);
+          pill.style.background = selected ? m.accent : '';
+          pill.style.color = selected ? '#0a0d16' : '';
+        }
+        const nameEl = card.querySelector('.mech-name');
+        if (nameEl) {
+          nameEl.style.color = selected ? m.accent : '#eef3ff';
+        }
       });
     }
 
