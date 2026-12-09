@@ -418,6 +418,11 @@ export class GameWorld {
     // Hitstop freezes combat simulation for crisp impact weight
     if (this.hitstop > 0) {
       this.hitstop -= dt;
+      // Keep weapon cooldowns ticking during hitstop so taking a hit never causes a dropped-fire pause
+      if (this.player && !this.player.isDying) {
+        if (this.player.primaryCd > 0) this.player.primaryCd = Math.max(0, this.player.primaryCd - dt);
+        if (this.player.shoulderCd > 0) this.player.shoulderCd = Math.max(0, this.player.shoulderCd - dt);
+      }
       this.shakePhase += dt * 75;
       this.shakeMag = Math.max(0, this.shakeMag - dt * 16);
       return;
@@ -1187,17 +1192,20 @@ export class GameWorld {
       ctx.restore();
     }
 
-    // 11. Floating Score / Callout Text
+    // 11. Floating Score / Callout Text (clamped inside viewport so edge popups like "HULL DAMAGE!" never clip!)
     ctx.font = 'bold 7px monospace';
     ctx.textAlign = 'center';
     for (const ft of this.floatingTexts) {
       const alpha = clamp(ft.life / ft.maxLife, 0, 1);
+      const halfW = ctx.measureText(ft.text).width * 0.5;
+      const drawX = Math.round(clamp(ft.x, halfW + 4, WIDTH - halfW - 4));
+      const drawY = Math.round(clamp(ft.y, 12, HEIGHT - 6));
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.fillStyle = '#000000';
-      ctx.fillText(ft.text, Math.round(ft.x) + 1, Math.round(ft.y) + 1);
+      ctx.fillText(ft.text, drawX + 1, drawY + 1);
       ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+      ctx.fillText(ft.text, drawX, drawY);
       ctx.restore();
     }
   }
@@ -1633,7 +1641,7 @@ export class Player {
     this.world.hitMarks.push({ x: hitX, y: hitY, life: 0.36, maxLife: 0.36 });
 
     audio.playPlayerHit();
-    this.world.triggerHitstop(3);
+    this.world.triggerHitstop(2);
     this.world.addShake(10, -1, 0);
     this.world.triggerFlash(0.32, PALETTE.m2);
     this.world.spawnSparks(this.x, this.y, 16, PALETTE.m2, -45, -20);

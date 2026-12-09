@@ -303,7 +303,8 @@ export class UiController {
       this.elLoadoutSlots.innerHTML = MECH_ROSTER.map((m, i) => {
         const selected = i === activeIdx;
         return `
-          <div class="glass-panel mech-card ${selected ? 'active' : ''}" data-mech-idx="${i}" style="${selected ? `border-top-color:${m.accent};border-color:${m.accent}cc;box-shadow:0 0 22px ${m.accent}33` : ''}">
+          <div class="glass-panel mech-card ${selected ? 'active' : ''}" data-mech-idx="${i}" style="${selected ? `border-top-color:${m.accent};border-color:${m.accent};box-shadow:0 0 28px ${m.accent}55, inset 0 0 18px ${m.accent}22` : ''}">
+            <div class="mech-selected-pill ${selected ? 'show' : ''}" style="${selected ? `background:${m.accent};color:#0a0d16` : ''}">★ SELECTED</div>
             <div class="mech-card-top">
               <span class="mech-name" style="color:${selected ? m.accent : '#eef3ff'}">${m.code} ${m.name}</span>
               <span class="mech-role">${m.role}</span>

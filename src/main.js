@@ -18,6 +18,9 @@ function resizeStage() {
   const cssH = Math.floor(HEIGHT * scale);
   stageFrame.style.width = `${cssW}px`;
   stageFrame.style.height = `${cssH}px`;
+  // Scale HUD proportionally when stage-frame shrinks (e.g. 600x900 portrait or compact windows)
+  const hudScale = Math.min(1, Math.max(0.55, cssW / 900));
+  stageFrame.style.setProperty('--hud-scale', hudScale.toFixed(3));
 }
 window.addEventListener('resize', resizeStage);
 window.addEventListener('orientationchange', () => {
@@ -90,6 +93,10 @@ window.addEventListener('keyup', (e) => {
 
 window.addEventListener('blur', () => {
   keys.clear();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) keys.clear();
 });
 
 function wasPressed(...codes) {
