@@ -364,35 +364,54 @@ class SoundEngine {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
 
-    // 1. Massive low-end artillery/Gauss thunderclap (pitched way down for huge bass weight!)
-    this._playSample('explosionLg', 1.65, 0.56, 0.02, 0, 0.0);
-    this._playSample('scattergun1', 1.5, 0.48, 0.02, 0, 0.08);
-    this._playSample('armorBreak', 1.35, 0.52, 0.02, 0, 0.04);
+    // 1. SHARP INITIAL FIRE CRACK (0ms–70ms: razor-crisp electromagnetic trigger snap!)
+    this._playSample('railgun', 1.55, 1.08, 0.02, 0, 0.14);
+    if (this.noiseBuffer) {
+      const snap = this.ctx.createBufferSource();
+      snap.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(2200, now);
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(1.15, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      snap.connect(hp);
+      hp.connect(sg);
+      sg.connect(this.master);
+      snap.start(now);
+      snap.stop(now + 0.075);
+    }
 
-    // 2. Chest-rattling dual sub-bass cannon drop (135Hz -> 24Hz)
+    // 2. MASSIVE BASSY SHOCKWAVE TAIL (blooms 25ms right after the sharp crack!)
+    const tBoom = now + 0.025;
+    this._playSample('explosionLg', 1.65, 0.56, 0.02, 0.025, 0.0);
+    this._playSample('scattergun1', 1.45, 0.48, 0.02, 0.025, 0.08);
+    this._playSample('armorBreak', 1.3, 0.52, 0.02, 0.02, 0.04);
+
+    // Dual chest-rattling sub-bass cannon drop (135Hz -> 24Hz)
     this._subDrop(135, 24, 0.68, 1.85);
     this._subDrop(88, 22, 0.72, 1.5);
 
-    // 3. Deep low-passed shockwave rumble (pure bass boom, zero shrill pea-shooter treble!)
+    // Deep low-passed shockwave rumble tail
     if (this.noiseBuffer) {
       const nSrc = this.ctx.createBufferSource();
       nSrc.buffer = this.noiseBuffer;
       const lpNoise = this.ctx.createBiquadFilter();
       lpNoise.type = 'lowpass';
-      lpNoise.frequency.setValueAtTime(420, now);
-      lpNoise.frequency.exponentialRampToValueAtTime(75, now + 0.55);
+      lpNoise.frequency.setValueAtTime(420, tBoom);
+      lpNoise.frequency.exponentialRampToValueAtTime(75, tBoom + 0.55);
       lpNoise.Q.value = 1.8;
       const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(1.6, now);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+      ng.gain.setValueAtTime(1.6, tBoom);
+      ng.gain.exponentialRampToValueAtTime(0.001, tBoom + 0.58);
       nSrc.connect(lpNoise);
       lpNoise.connect(ng);
       ng.connect(this.master);
-      nSrc.start(now);
-      nSrc.stop(now + 0.6);
+      nSrc.start(tBoom);
+      nSrc.stop(tBoom + 0.6);
     }
 
-    // 4. Overdriven sub-bass electromagnetic growl (220Hz -> 36Hz, heavy lowpass at 520Hz)
+    // Overdriven sub-bass electromagnetic growl tail (220Hz / 112Hz -> 48Hz / 24Hz)
     const shaper = this.ctx.createWaveShaper();
     const curve = new Float32Array(256);
     for (let i = 0; i < 256; i++) {
@@ -403,12 +422,12 @@ class SoundEngine {
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(540, now);
-    lp.frequency.exponentialRampToValueAtTime(95, now + 0.64);
+    lp.frequency.setValueAtTime(540, tBoom);
+    lp.frequency.exponentialRampToValueAtTime(95, tBoom + 0.64);
     lp.Q.value = 3.2;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(1.25, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.66);
+    g.gain.setValueAtTime(1.25, tBoom);
+    g.gain.exponentialRampToValueAtTime(0.001, tBoom + 0.66);
     shaper.connect(lp);
     lp.connect(g);
     g.connect(this.master);
@@ -416,11 +435,11 @@ class SoundEngine {
     for (const freq of [220, 112]) {
       const osc = this.ctx.createOscillator();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.22, now + 0.62);
+      osc.frequency.setValueAtTime(freq, tBoom);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.22, tBoom + 0.62);
       osc.connect(shaper);
-      osc.start(now);
-      osc.stop(now + 0.66);
+      osc.start(tBoom);
+      osc.stop(tBoom + 0.66);
     }
   }
 
