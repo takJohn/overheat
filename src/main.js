@@ -35,7 +35,14 @@ function enableTouchMode() {
 if (window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0) {
   enableTouchMode();
 }
-window.addEventListener('touchstart', enableTouchMode, { once: true, passive: true });
+window.addEventListener(
+  'touchstart',
+  () => {
+    enableTouchMode();
+    audio.init();
+  },
+  { passive: true }
+);
 
 const ui = new UiController();
 let sprites = null;

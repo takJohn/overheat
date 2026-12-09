@@ -118,6 +118,7 @@ export class UiController {
     this.elBannerSub = document.getElementById('hud-banner-sub');
     this.elDamageVignette = document.getElementById('damage-vignette');
     this.elTouchOverheat = document.getElementById('btn-touch-overheat');
+    this.elTouchShoulder = document.getElementById('btn-touch-shoulder');
 
     // Results elements
     this.elResultsCard = document.getElementById('results-card');
@@ -407,6 +408,9 @@ export class UiController {
     this.elHeatFill.classList.toggle('overheat-ready', ready);
     if (this.elTouchOverheat) {
       this.elTouchOverheat.classList.toggle('ready', ready);
+    }
+    if (this.elTouchShoulder) {
+      this.elTouchShoulder.textContent = p.mech.shoulder === 'missiles' ? 'MISSILE' : 'RAILGUN';
     }
 
     if (p.overdriveTimer > 0) {

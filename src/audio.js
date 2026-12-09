@@ -52,8 +52,7 @@ class SoundEngine {
     this.bgmPaused = false;
     this.bgmVolume = 0.85;
 
-    this.tracks = {};
-    this.tracksUnlocked = false;
+    this.bgmEl = null;
     this.activeMode = null;
     this.fadeInterval = null;
 
@@ -67,15 +66,15 @@ class SoundEngine {
     return url.startsWith('/') ? `${base}${url.slice(1)}` : url;
   }
 
-  _ensureTracks() {
-    if (Object.keys(this.tracks).length > 0) return;
-    for (const [mode, url] of Object.entries(BGM_TRACKS)) {
-      const el = new Audio(this._resolveUrl(url));
-      el.loop = true;
-      el.preload = 'auto';
-      el.volume = 0;
-      this.tracks[mode] = el;
-    }
+  _ensureBgmEl() {
+    if (this.bgmEl) return this.bgmEl;
+    const el = new Audio();
+    el.loop = true;
+    el.preload = 'auto';
+    el.playsInline = true;
+    el.setAttribute('playsinline', '');
+    this.bgmEl = el;
+    return el;
   }
 
   _getTargetVolume(mode) {
@@ -86,51 +85,19 @@ class SoundEngine {
 
   setPaused(paused) {
     this.bgmPaused = Boolean(paused);
-    if (this.activeMode && this.tracks[this.activeMode]) {
-      this.tracks[this.activeMode].volume = this._getTargetVolume(this.activeMode);
-    }
-  }
-
-  _unlockTracks() {
-    if (this.tracksUnlocked) return;
-    this.tracksUnlocked = true;
-    for (const [mode, el] of Object.entries(this.tracks)) {
-      if (mode === this.activeMode) continue;
-      el.muted = true;
-      const p = el.play();
-      if (p && typeof p.then === 'function') {
-        p.then(() => {
-          if (this.activeMode !== mode) {
-            el.pause();
-            el.currentTime = 0;
-          }
-          el.muted = false;
-        }).catch(() => {
-          el.muted = false;
-          this.tracksUnlocked = false;
-        });
-      } else {
-        if (this.activeMode !== mode) {
-          el.pause();
-          el.currentTime = 0;
-        }
-        el.muted = false;
-      }
+    if (this.bgmEl && this.activeMode) {
+      this.bgmEl.volume = this._getTargetVolume(this.activeMode);
     }
   }
 
   init() {
-    this._ensureTracks();
-    this._unlockTracks();
+    const bgm = this._ensureBgmEl();
 
-    // If the active BGM track was previously blocked by autoplay policy, resume on this user gesture
-    if (this.activeMode && !this.bgmMuted && !this.muted) {
-      const cur = this.tracks[this.activeMode];
-      if (cur && cur.paused) {
-        cur.muted = false;
-        cur.volume = this._getTargetVolume(this.activeMode);
-        cur.play().catch(() => {});
-      }
+    // Resume BGM immediately inside this user gesture (essential for iOS Safari & Android Chrome!)
+    if (this.activeMode && !this.bgmMuted && !this.muted && bgm.paused) {
+      bgm.muted = false;
+      bgm.volume = this._getTargetVolume(this.activeMode);
+      bgm.play().catch(() => {});
     }
 
     if (this.ctx) {
@@ -184,96 +151,70 @@ class SoundEngine {
   }
 
   // =========================================================
-  // REAL MP3 BGM PLAYER WITH SMOOTH CROSSFADES
+  // SINGLE-ELEMENT MP3 BGM PLAYER (100% iOS SAFARI + DESKTOP SAFE)
   // =========================================================
 
   setMusicMode(mode) {
-    this._ensureTracks();
-    if (!this.tracks[mode]) return;
+    const url = BGM_TRACKS[mode];
+    if (!url) return;
+    const bgm = this._ensureBgmEl();
+
     if (this.activeMode === mode) {
-      const cur = this.tracks[mode];
-      if (!this.bgmMuted && !this.muted && cur.paused) {
-        cur.muted = false;
-        cur.volume = this._getTargetVolume(mode);
-        cur.play().catch(() => {});
+      if (!this.bgmMuted && !this.muted && bgm.paused) {
+        bgm.muted = false;
+        bgm.volume = this._getTargetVolume(mode);
+        bgm.play().catch(() => {});
       }
       return;
     }
 
-    const prevMode = this.activeMode;
     this.activeMode = mode;
-
-    const nextEl = this.tracks[mode];
-    const prevEl = prevMode ? this.tracks[prevMode] : null;
-
-    // Immediately stop any stale tracks from earlier interrupted fades
-    for (const [k, el] of Object.entries(this.tracks)) {
-      if (k !== mode && k !== prevMode) {
-        el.volume = 0;
-        el.pause();
-      }
-    }
-
-    if (mode === 'boss' || mode === 'midboss' || mode === 'stage' || mode === 'loadout') {
-      nextEl.currentTime = 0;
-    }
-
-    nextEl.muted = false;
-    if (!this.bgmMuted && !this.muted) {
-      nextEl.play().catch(() => {});
-    }
-
     if (this.fadeInterval !== null) {
       clearInterval(this.fadeInterval);
+      this.fadeInterval = null;
     }
 
     const targetVol = this._getTargetVolume(mode);
-    const isBossTransition = mode === 'boss' || mode === 'midboss';
-    const step = isBossTransition ? 0.11 : 0.05;
+    bgm.src = this._resolveUrl(url);
+    bgm.currentTime = 0;
+    bgm.muted = false;
 
+    if (this.bgmMuted || this.muted) {
+      bgm.volume = 0;
+      return;
+    }
+
+    // Start low on desktop for a smooth fade-in (iOS Safari ignores .volume and plays cleanly at full volume)
+    bgm.volume = Math.min(targetVol, 0.25);
+    bgm.play().catch(() => {});
+
+    const step = mode === 'boss' || mode === 'midboss' ? 0.14 : 0.08;
     this.fadeInterval = window.setInterval(() => {
-      let done = true;
-      if (nextEl.volume < targetVol) {
-        nextEl.volume = Math.min(targetVol, nextEl.volume + step);
-        done = false;
-      } else if (nextEl.volume > targetVol) {
-        nextEl.volume = Math.max(targetVol, nextEl.volume - step);
-        done = false;
+      if (!this.bgmEl || this.bgmMuted || this.muted) {
+        clearInterval(this.fadeInterval);
+        this.fadeInterval = null;
+        return;
       }
-
-      if (prevEl && prevEl !== nextEl) {
-        if (prevEl.volume > 0.01) {
-          prevEl.volume = Math.max(0, prevEl.volume - step * 1.4);
-          done = false;
-        } else {
-          prevEl.volume = 0;
-          prevEl.pause();
-        }
-      }
-
-      if (done) {
+      const goal = this._getTargetVolume(this.activeMode);
+      if (this.bgmEl.volume < goal - 0.02) {
+        this.bgmEl.volume = Math.min(goal, this.bgmEl.volume + step);
+      } else {
+        this.bgmEl.volume = goal;
         clearInterval(this.fadeInterval);
         this.fadeInterval = null;
       }
-    }, 30);
+    }, 35);
   }
 
   toggleMusic() {
     this.bgmMuted = !this.bgmMuted;
-    const targetVol = this._getTargetVolume(this.activeMode);
-    for (const [mode, el] of Object.entries(this.tracks)) {
-      if (mode === this.activeMode) {
-        el.muted = false;
-        el.volume = targetVol;
-        if (!this.bgmMuted && !this.muted && el.paused) {
-          el.play().catch(() => {});
-        } else if (this.bgmMuted) {
-          el.pause();
-        }
-      } else {
-        el.volume = 0;
-        el.pause();
-      }
+    const bgm = this._ensureBgmEl();
+    if (this.bgmMuted || this.muted) {
+      bgm.pause();
+    } else if (this.activeMode) {
+      bgm.muted = false;
+      bgm.volume = this._getTargetVolume(this.activeMode);
+      bgm.play().catch(() => {});
     }
     return !this.bgmMuted;
   }
