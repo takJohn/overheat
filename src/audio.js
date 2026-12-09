@@ -264,7 +264,7 @@ class SoundEngine {
     return true;
   }
 
-  _playSample(key, volume = 0.8, rate = 1.0, jitter = 0.0, delay = 0) {
+  _playSample(key, volume = 0.8, rate = 1.0, jitter = 0.0, delay = 0, offset = 0) {
     if (!this._ready()) return;
     const buf = this.buffers[key];
     if (!buf) return;
@@ -279,7 +279,7 @@ class SoundEngine {
     g.gain.setValueAtTime(volume, now);
     src.connect(g);
     g.connect(this.master);
-    src.start(now);
+    src.start(now, Math.min(offset, Math.max(0, buf.duration - 0.02)));
   }
 
   _subDrop(fStart, fEnd, dur, vol) {
@@ -364,49 +364,60 @@ class SoundEngine {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
 
-    // 1. Massive layered hypersonic cannon crack (deepened railgun + pitched-down cannon + plasma body!)
-    this._playSample('railgun', 1.45, 0.86, 0.02);
-    this._playSample('scattergun1', 1.15, 0.65, 0.02);
-    this._playSample('plasma', 1.0, 0.72, 0.02);
-    this._subDrop(220, 26, 0.48, 1.15);
+    // 1. ZERO-LATENCY hypersonic Gauss Cannon thunderclap (skips leading silence in WAVs!)
+    this._playSample('railgun', 2.2, 0.92, 0.02, 0, 0.14);
+    this._playSample('armorBreak', 1.25, 0.78, 0.02, 0, 0.04);
+    this._playSample('explosionLg', 1.1, 1.22, 0.02, 0, 0.0);
+    this._playSample('plasma', 1.2, 0.74, 0.02, 0, 0.0);
+    this._subDrop(260, 24, 0.52, 1.35);
 
-    // 2. Supersonic whip-crack noise transient (0.11s)
+    // 2. Supersonic whip-crack transient right at 0ms
     if (this.noiseBuffer) {
       const nSrc = this.ctx.createBufferSource();
       nSrc.buffer = this.noiseBuffer;
-      const hp = this.ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.setValueAtTime(1400, now);
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2600, now);
+      bp.Q.value = 0.9;
       const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(0.95, now);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-      nSrc.connect(hp);
-      hp.connect(ng);
+      ng.gain.setValueAtTime(1.3, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      nSrc.connect(bp);
+      bp.connect(ng);
       ng.connect(this.master);
       nSrc.start(now);
-      nSrc.stop(now + 0.13);
+      nSrc.stop(now + 0.16);
     }
 
-    // 3. Thick detuned electromagnetic rail-coil roar (lowpass keeps full mid-bass body!)
+    // 3. Overdriven dual-coil electromagnetic rail roar (cuts straight through the metal BGM!)
+    const shaper = this.ctx.createWaveShaper();
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) {
+      const x = (i * 2) / 256 - 1;
+      curve[i] = Math.tanh(x * 3.5);
+    }
+    shaper.curve = curve;
+
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(3800, now);
-    lp.frequency.exponentialRampToValueAtTime(240, now + 0.56);
-    lp.Q.value = 3.8;
+    lp.frequency.setValueAtTime(4400, now);
+    lp.frequency.exponentialRampToValueAtTime(220, now + 0.6);
+    lp.Q.value = 4.2;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.75, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+    g.gain.setValueAtTime(0.95, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+    shaper.connect(lp);
     lp.connect(g);
     g.connect(this.master);
 
-    for (const detune of [1.0, 1.014]) {
+    for (const detune of [1.0, 1.018]) {
       const osc = this.ctx.createOscillator();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(980 * detune, now);
-      osc.frequency.exponentialRampToValueAtTime(105 * detune, now + 0.55);
-      osc.connect(lp);
+      osc.frequency.setValueAtTime(1120 * detune, now);
+      osc.frequency.exponentialRampToValueAtTime(92 * detune, now + 0.58);
+      osc.connect(shaper);
       osc.start(now);
-      osc.stop(now + 0.58);
+      osc.stop(now + 0.62);
     }
   }
 
