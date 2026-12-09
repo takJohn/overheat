@@ -77,7 +77,7 @@ let gameState = 'TITLE';
 let uiTime = 0;
 
 const loadoutState = {
-  timer: 12.0,
+  timer: 18.0,
   mechIndex: 0,
 };
 
@@ -91,7 +91,7 @@ function getSelectedMech() {
 function enterLoadout() {
   if (!sprites) return;
   gameState = 'LOADOUT';
-  loadoutState.timer = 12.0;
+  loadoutState.timer = 18.0;
   ui.lastLoadoutSig = '';
   ui.setScreen('LOADOUT');
   audio.setMusicMode('loadout');

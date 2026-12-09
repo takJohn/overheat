@@ -992,14 +992,25 @@ export class GameWorld {
       const h = spr.height * 0.5 * ex.scale * popScale;
       const alpha = t > 0.74 ? clamp((1 - t) / 0.26, 0, 1) : 1;
 
+      // Briefly soften explosions closest to the player so the few pixels around your hurtbox stay readable!
+      let proxAlpha = 1.0;
+      let nearPlayer = false;
+      if (!this.gameOver && !this.player.isDying) {
+        const pd = Math.hypot(ex.x - this.player.x, ex.y - this.player.y);
+        if (pd < 58) {
+          nearPlayer = true;
+          proxAlpha = clamp(0.26 + (pd / 58) * 0.74, 0.26, 1.0);
+        }
+      }
+
       ctx.save();
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = alpha * proxAlpha;
       ctx.translate(Math.round(ex.x), Math.round(ex.y));
       ctx.rotate(ex.rot);
       ctx.scale(ex.flipX || 1, ex.flipY || 1);
       ctx.drawImage(spr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
-      // Brief white-hot ignition punch on first 16% of blast
-      if (t < 0.16) {
+      // Brief white-hot ignition punch on first 16% of blast (muted right over the player for clean bullet read)
+      if (t < 0.16 && !nearPlayer) {
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = (1 - t / 0.16) * 0.8;
         ctx.drawImage(spr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
@@ -1013,16 +1024,22 @@ export class GameWorld {
     for (const pt of this.particles) {
       if (!pt.additive) continue;
       const alpha = clamp(pt.life / pt.maxLife, 0, 1);
+      // Soften bright additive particles directly overlapping the player's hurtbox
+      let pProx = 1.0;
+      if (!this.gameOver && !this.player.isDying) {
+        const pd = Math.hypot(pt.x - this.player.x, pt.y - this.player.y);
+        if (pd < 24) pProx = 0.45 + (pd / 24) * 0.55;
+      }
       if (pt.sprite) {
         const s = Math.max(4, Math.round(pt.size * (0.75 + 0.55 * (1 - alpha))));
         ctx.save();
-        ctx.globalAlpha = alpha * (pt.alphaScale || 0.7);
+        ctx.globalAlpha = alpha * (pt.alphaScale || 0.7) * pProx;
         ctx.translate(Math.round(pt.x), Math.round(pt.y));
         ctx.rotate(pt.rot || 0);
         ctx.drawImage(pt.sprite, Math.round(-s / 2), Math.round(-s / 2), s, s);
         ctx.restore();
       } else {
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = alpha * pProx;
         ctx.fillStyle = pt.color;
         const s = Math.max(1, Math.round(pt.size * alpha + 1));
         ctx.fillRect(Math.round(pt.x - s / 2), Math.round(pt.y - s / 2), s, s);
@@ -1156,15 +1173,66 @@ export class GameWorld {
       }
     }
 
-    // Precision Touhou/CAVE focus hitbox indicator ONLY while holding Manual Vent/Slow (C/L)!
+    // High-contrast CAVE/Touhou precision hitbox marker while holding Vent / Focus Slow (C/L)!
     const p = this.player;
-    if (!this.gameOver && !p.isDying && p.isVenting) {
+    if (!this.gameOver && !p.isDying && (p.isVenting || p.isFocusing)) {
+      const hx = Math.round(p.x);
+      const hy = Math.round(p.y);
+      const pulse = 0.75 + 0.25 * Math.sin(nowSec * 18);
       ctx.save();
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(Math.round(p.x - 2), Math.round(p.y - 2), 4, 4);
+      // Subtle outer graze-rim corner ticks (±16px) so players can read the graze sweet spot
+      ctx.fillStyle = `rgba(0, 229, 255, ${0.42 * pulse})`;
+      const gx = hx - 16;
+      const gy = hy - 16;
+      ctx.fillRect(gx, gy, 4, 1);
+      ctx.fillRect(gx, gy, 1, 4);
+      ctx.fillRect(hx + 12, gy, 4, 1);
+      ctx.fillRect(hx + 15, gy, 1, 4);
+      ctx.fillRect(gx, hy + 15, 4, 1);
+      ctx.fillRect(gx, hy + 12, 1, 4);
+      ctx.fillRect(hx + 12, hy + 15, 4, 1);
+      ctx.fillRect(hx + 15, hy + 12, 1, 4);
+
+      // Dark high-contrast halo around the exact 14x14px hurtbox so it pops over bright explosions!
+      ctx.strokeStyle = 'rgba(6, 8, 16, 0.92)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(hx - 7, hy - 7, 14, 14);
+      // Crisp bright cyan hurtbox border matching exact 14x14px collision box
       ctx.strokeStyle = PALETTE.c2;
       ctx.lineWidth = 1;
-      ctx.strokeRect(Math.round(p.x - 6.5), Math.round(p.y - 6.5), 13, 13);
+      ctx.strokeRect(hx - 7 + 0.5, hy - 7 + 0.5, 13, 13);
+
+      // Unmistakable dark-rimmed glowing center core pixel crosshair
+      ctx.fillStyle = 'rgba(6, 8, 16, 0.9)';
+      ctx.fillRect(hx - 4, hy - 4, 8, 8);
+      ctx.fillStyle = PALETTE.m2;
+      ctx.fillRect(hx - 3, hy - 3, 6, 6);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(hx - 2, hy - 2, 4, 4);
+      ctx.restore();
+    }
+
+    // Diegetic on-mech tutorial cue the FIRST time Overheat reaches 100% (stays near the player's eyes!)
+    if (!this.gameOver && !p.isDying && p.isOverheatReady() && !p.hasFiredOverheatOnce) {
+      const pulse = 0.65 + 0.35 * Math.sin(nowSec * 14);
+      const label = `[SPACE/SHF] ${p.mech.specialName}!`;
+      const cx = clamp(Math.round(p.x), 74, WIDTH - 74);
+      const cy = Math.max(38, Math.round(p.y - 34));
+      ctx.save();
+      ctx.font = 'bold 7.5px monospace';
+      ctx.textAlign = 'center';
+      const tw = ctx.measureText(label).width + 10;
+      ctx.fillStyle = `rgba(10, 12, 22, ${0.88 * pulse + 0.1})`;
+      ctx.fillRect(Math.round(cx - tw / 2), cy - 9, Math.round(tw), 13);
+      ctx.strokeStyle = p.mech.accent;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(cx - tw / 2) + 0.5, cy - 8.5, Math.round(tw) - 1, 12);
+      // Small downward pointer toward the mech
+      ctx.fillStyle = p.mech.accent;
+      ctx.fillRect(cx - 2, cy + 4, 4, 2);
+      ctx.fillRect(cx - 1, cy + 6, 2, 1);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, cx, cy);
       ctx.restore();
     }
   }
@@ -1198,8 +1266,11 @@ export class Player {
     this.lockoutTimer = 0;
     this.lockoutDuration = this.mech.lockoutDuration;
     this.isVenting = false;
+    this.isFocusing = false;
     this.ventSoundTimer = 0;
     this.overheatReadyNotified = false;
+    this.hasFiredOverheatOnce = false;
+    this.hasSeenRedZoneCue = false;
 
     // Special Overheat active states
     this.overdriveTimer = 0; // Razorwing: 4.5s Hyper Overdrive
@@ -1245,6 +1316,10 @@ export class Player {
     const prev = this.heat;
     this.heat = Math.min(100, this.heat + amount);
     this.coolDelayTimer = this.mechId === 'juggernaut' ? 0.72 : 0.55;
+    if (this.heat >= 80 && prev < 80 && !this.hasSeenRedZoneCue) {
+      this.hasSeenRedZoneCue = true;
+      this.world.addFloatingText(this.x, this.y - 24, 'RED ZONE! 2X SCORE', PALETTE.y3, 1.3);
+    }
     if (this.heat >= 100 && prev < 100) {
       this.overheatReadyNotified = true;
       audio.playConfirm();
@@ -1256,6 +1331,7 @@ export class Player {
   triggerThermalVent() {
     this.heat = 100;
     this.overheatReadyNotified = false;
+    this.hasFiredOverheatOnce = true;
 
     if (this.mech.specialId === 'overdrive') {
       // VX-09 RAZORWING: HYPER OVERDRIVE — bullet-clearing pulse + 4.5s zero-lockout overdrive!
@@ -1493,8 +1569,10 @@ export class Player {
       iy /= mag;
     }
 
-    // Manual Vent (C or L)
-    this.isVenting = input.vent && this.lockoutTimer <= 0;
+    // Manual Vent (C or L): vents heat below 100%, OR acts purely as precision Focus Slow-Move when 100% is locked!
+    const holdSlow = input.vent && this.lockoutTimer <= 0;
+    this.isFocusing = holdSlow && this.heat >= 100;
+    this.isVenting = holdSlow && this.heat < 100;
 
     // Player-triggered OVERHEAT BLAST (Shift or Space) when meter is charged to 100%!
     if ((input.overheatPressed || this.overheatBuffer > 0) && this.isOverheatReady()) {
@@ -1507,7 +1585,7 @@ export class Player {
     if (this.overdriveTimer > 0) baseSpeed *= 1.18;
     if (this.megaBeamTimer > 0) baseSpeed *= 0.55;
     if (this.grazeSpeedTimer > 0) baseSpeed *= 1.28;
-    if (this.isVenting) baseSpeed *= 0.45;
+    if (this.isVenting || this.isFocusing) baseSpeed *= 0.45;
     const targetVx = ix * baseSpeed;
     const targetVy = iy * baseSpeed;
 

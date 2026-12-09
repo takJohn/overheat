@@ -228,6 +228,9 @@ export class UiController {
     } else if (lock) {
       this.elHeatStatus.textContent = `❄ VENT LOCKOUT ${p.lockoutTimer.toFixed(1)}s`;
       this.elHeatStatus.style.color = '#00f5ff';
+    } else if (p.isFocusing) {
+      this.elHeatStatus.textContent = `🎯 FOCUS · ${p.mech.specialName} [SPC]`;
+      this.elHeatStatus.style.color = '#00f5ff';
     } else if (p.isOverheatReady()) {
       this.elHeatStatus.textContent = `⚡ ${p.mech.specialName} [SPACE]`;
       this.elHeatStatus.style.color = '#ffffff';

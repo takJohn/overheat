@@ -1036,14 +1036,36 @@ class Kiln04MidBoss {
     }
     ctx.restore();
 
-    // Weakpoint callout arrow on rear yellow fuel tank
+    // Weakpoint target brackets + mini HP bar on rear yellow fuel tank
     const t = this.getTankCenter();
+    const tx = Math.round(t.x);
+    const ty = Math.round(t.y);
+    const tRatio = clamp(this.tankHp / this.tankMaxHp, 0, 1);
+    ctx.save();
+    ctx.fillStyle = this.tankFlash > 0 ? '#ffffff' : PALETTE.y3;
+    const bx = tx - 11;
+    const by = ty - 13;
+    const bw = 22;
+    const bh = 26;
+    ctx.fillRect(bx, by, 5, 1);
+    ctx.fillRect(bx, by, 1, 5);
+    ctx.fillRect(bx + bw - 5, by, 5, 1);
+    ctx.fillRect(bx + bw - 1, by, 1, 5);
+    ctx.fillRect(bx, by + bh - 1, 5, 1);
+    ctx.fillRect(bx, by + bh - 5, 1, 5);
+    ctx.fillRect(bx + bw - 5, by + bh - 1, 5, 1);
+    ctx.fillRect(bx + bw - 1, by + bh - 5, 1, 5);
+    // Mini tank HP bar
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(tx - 12, ty - 20, 24, 3);
+    ctx.fillStyle = PALETTE.y3;
+    ctx.fillRect(tx - 11, ty - 19, Math.round(22 * tRatio), 1);
     if (Math.floor(this.age * 6) % 2 === 0) {
-      ctx.fillStyle = PALETTE.y3;
       ctx.font = 'bold 6px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('▼ TANK', Math.round(t.x), Math.round(t.y - 22));
+      ctx.fillText('▼ TANK', tx, ty - 22);
     }
+    ctx.restore();
 
     // Telegraph dash warning banner
     if (this.state === 'telegraph') {
@@ -1095,6 +1117,7 @@ class IroncladLeviathan {
     this.dead = false;
     this.dyingTimer = 0;
     this.dyingBlastCd = 0;
+    this.armorFeedbackCd = 0;
   }
 
   getGatlingPos() {
@@ -1144,38 +1167,46 @@ class IroncladLeviathan {
 
     // If AoE (Thermal Vent) with no specific impact point, damage active weakpoints
     if (hx === null || hy === null) {
-      if (this.gatlingAlive) this._damageGatling(dmg * 0.75, world);
-      if (this.missileAlive) this._damageMissile(dmg * 0.75, world);
-      if (this.phase === 2) this._damageCore(dmg, world);
+      if (this.gatlingAlive) this._damageGatling(dmg * 0.75, world, true);
+      if (this.missileAlive) this._damageMissile(dmg * 0.75, world, true);
+      if (this.phase === 2) this._damageCore(dmg, world, true);
       return;
     }
 
     if (this.gatlingAlive && Math.abs(hx - g.x) <= 26 && Math.abs(hy - g.y) <= 18) {
-      this._damageGatling(dmg, world);
+      this._damageGatling(dmg, world, true);
+      world.spawnSparks(hx, hy, 5, PALETTE.y3, -40, -20);
       return;
     }
     if (this.missileAlive && Math.abs(hx - m.x) <= 24 && Math.abs(hy - m.y) <= 20) {
-      this._damageMissile(dmg, world);
+      this._damageMissile(dmg, world, true);
+      world.spawnSparks(hx, hy, 5, PALETTE.y3, -40, -25);
       return;
     }
     if (this.phase === 2 && Math.abs(hx - c.x) <= 26 && Math.abs(hy - c.y) <= 26) {
-      this._damageCore(dmg, world);
+      this._damageCore(dmg, world, true);
+      world.spawnSparks(hx, hy, 6, PALETTE.c2, -45, -20);
       return;
     }
 
-    // Glancing hit on armored hull -> tiny chip damage to active phase
+    // Glancing hit on armored hull -> metallic grey ricochet sparks (NO white mount flash!)
+    world.spawnSparks(hx, hy, 3, '#8b99b5', -75, -35);
+    if (this.armorFeedbackCd <= 0) {
+      this.armorFeedbackCd = 0.85;
+      world.addFloatingText(hx, hy - 8, 'ARMOR', '#8b99b5', 0.55);
+    }
     if (this.phase === 2) {
-      this._damageCore(dmg * 0.25, world);
+      this._damageCore(dmg * 0.25, world, false);
     } else if (this.gatlingAlive) {
-      this._damageGatling(dmg * 0.15, world);
+      this._damageGatling(dmg * 0.15, world, false);
     } else if (this.missileAlive) {
-      this._damageMissile(dmg * 0.15, world);
+      this._damageMissile(dmg * 0.15, world, false);
     }
   }
 
-  _damageGatling(dmg, world) {
+  _damageGatling(dmg, world, isDirect = true) {
     this.gatlingHp -= dmg;
-    this.gatlingFlash = 0.08;
+    if (isDirect) this.gatlingFlash = 0.09;
     if (this.gatlingHp <= 0 && this.gatlingAlive) {
       this.gatlingAlive = false;
       this.gatlingHp = 0;
@@ -1191,9 +1222,9 @@ class IroncladLeviathan {
     }
   }
 
-  _damageMissile(dmg, world) {
+  _damageMissile(dmg, world, isDirect = true) {
     this.missileHp -= dmg;
-    this.missileFlash = 0.08;
+    if (isDirect) this.missileFlash = 0.09;
     if (this.missileHp <= 0 && this.missileAlive) {
       this.missileAlive = false;
       this.missileHp = 0;
@@ -1222,9 +1253,9 @@ class IroncladLeviathan {
     }
   }
 
-  _damageCore(dmg, world) {
+  _damageCore(dmg, world, isDirect = true) {
     this.coreHp -= dmg;
-    this.coreFlash = 0.08;
+    if (isDirect) this.coreFlash = 0.09;
     if (this.coreHp <= 0 && this.dyingTimer <= 0) {
       this.coreHp = 0;
       this.dyingTimer = 1.8;
@@ -1248,6 +1279,7 @@ class IroncladLeviathan {
     if (this.gatlingFlash > 0) this.gatlingFlash -= dt;
     if (this.missileFlash > 0) this.missileFlash -= dt;
     if (this.coreFlash > 0) this.coreFlash -= dt;
+    if (this.armorFeedbackCd > 0) this.armorFeedbackCd -= dt;
     if (this.gatlingRecoil > 0) this.gatlingRecoil = Math.max(0, this.gatlingRecoil - dt * 18);
     if (this.missileRecoil > 0) this.missileRecoil = Math.max(0, this.missileRecoil - dt * 16);
 
@@ -1444,6 +1476,51 @@ class IroncladLeviathan {
         ctx.globalAlpha = 0.85;
         ctx.drawImage(wm, gx, gy, gw, gh);
         ctx.restore();
+      }
+    }
+
+    // Diegetic target lock brackets & mini HP bars on active destructible weak points!
+    const drawWeakpointHud = (cx, cy, halfW, halfH, ratio, color, flashing) => {
+      const x0 = Math.round(cx - halfW);
+      const y0 = Math.round(cy - halfH);
+      const w = Math.round(halfW * 2);
+      const h = Math.round(halfH * 2);
+      const bl = 5;
+      ctx.save();
+      ctx.globalAlpha = flashing ? 1.0 : 0.6 + 0.3 * Math.sin(this.age * 10);
+      ctx.fillStyle = flashing ? '#ffffff' : color;
+      // 4 crisp corner brackets
+      ctx.fillRect(x0, y0, bl, 1);
+      ctx.fillRect(x0, y0, 1, bl);
+      ctx.fillRect(x0 + w - bl, y0, bl, 1);
+      ctx.fillRect(x0 + w - 1, y0, 1, bl);
+      ctx.fillRect(x0, y0 + h - 1, bl, 1);
+      ctx.fillRect(x0, y0 + h - bl, 1, bl);
+      ctx.fillRect(x0 + w - bl, y0 + h - 1, bl, 1);
+      ctx.fillRect(x0 + w - 1, y0 + h - bl, 1, bl);
+      // Slim part-HP bar right above the mount
+      const barW = 28;
+      const bx = Math.round(cx - barW / 2);
+      const by = y0 - 5;
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+      ctx.fillRect(bx - 1, by - 1, barW + 2, 4);
+      ctx.fillStyle = flashing ? '#ffffff' : color;
+      ctx.fillRect(bx, by, Math.max(1, Math.round(barW * clamp(ratio, 0, 1))), 2);
+      ctx.restore();
+    };
+
+    if (this.dyingTimer <= 0) {
+      if (this.gatlingAlive) {
+        const g = this.getGatlingPos();
+        drawWeakpointHud(g.x, g.y, 22, 13, this.gatlingHp / this.gatlingMaxHp, PALETTE.y3, this.gatlingFlash > 0);
+      }
+      if (this.missileAlive) {
+        const m = this.getMissilePos();
+        drawWeakpointHud(m.x, m.y, 20, 15, this.missileHp / this.missileMaxHp, PALETTE.y3, this.missileFlash > 0);
+      }
+      if (this.phase === 2) {
+        drawWeakpointHud(c.x, c.y, 20, 20, this.coreHp / this.coreMaxHp, PALETTE.c2, this.coreFlash > 0);
       }
     }
   }
