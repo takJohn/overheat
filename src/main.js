@@ -162,6 +162,12 @@ document.getElementById('btn-pause-music')?.addEventListener('click', () => {
   if (world) ui.updatePause(world, !audio.bgmMuted);
 });
 
+document.getElementById('btn-pause-crt')?.addEventListener('click', () => {
+  audio.init();
+  ui.toggleCrt();
+  audio.playSelect();
+});
+
 document.getElementById('loadout-slots')?.addEventListener('click', (e) => {
   if (gameState !== 'LOADOUT') return;
   const card = e.target.closest('[data-mech-idx]');
@@ -219,8 +225,7 @@ function frame(now) {
     stage.scrollTrain = (stage.scrollTrain + 195 * dt) % carW;
     stage.renderBackground(ctx, { sprites, tunnelDarkness: 0 });
     ui.setScreen('TITLE');
-    ui.renderTitleLogo(sprites);
-    ui.renderHighScores();
+    ui.renderTitleLogo(sprites, uiTime);
     if (wasPressed('Enter', 'Space', 'KeyZ', 'KeyJ')) {
       enterLoadout();
     }
@@ -303,6 +308,9 @@ function frame(now) {
       startRun();
     } else if (wasPressed('KeyL')) {
       enterLoadout();
+    } else if (wasPressed('KeyV')) {
+      ui.toggleCrt();
+      audio.playSelect();
     }
   } else if (gameState === 'RESULTS' || gameState === 'GAMEOVER') {
     stage.renderBackground(ctx, world);

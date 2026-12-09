@@ -63,13 +63,28 @@ export class UiController {
     this.elTitle = document.getElementById('screen-title');
     this.elTitleLogoCanvas = document.getElementById('title-logo-canvas');
     this.titleLogoCtx = this.elTitleLogoCanvas ? this.elTitleLogoCanvas.getContext('2d') : null;
-    this.titleLogoDrawn = false;
+    this.logoScratch = document.createElement('canvas');
+    this.logoScratch.width = 960;
+    this.logoScratch.height = 260;
+    this.logoScratchCtx = this.logoScratch.getContext('2d');
+    this.logoEmbers = [];
+    this.lastLogoTime = 0;
     this.elHighScoresList = document.getElementById('title-highscores-list');
     this.elLoadout = document.getElementById('screen-loadout');
     this.elHud = document.getElementById('hud-overlay');
     this.elPause = document.getElementById('screen-pause');
     this.elPauseMeta = document.getElementById('pause-meta');
     this.elPauseMusicBtn = document.getElementById('btn-pause-music');
+    this.elPauseCrtBtn = document.getElementById('btn-pause-crt');
+    this.elCrtScanlines = document.getElementById('crt-scanlines');
+    this.crtEnabled = true;
+    try {
+      const savedCrt = window.localStorage.getItem('overheat_crt_v1');
+      if (savedCrt === 'off') this.crtEnabled = false;
+    } catch {
+      // Ignore storage access errors
+    }
+    this.applyCrtSetting();
     this.elResults = document.getElementById('screen-results');
 
     // Mech Select elements
@@ -115,14 +130,92 @@ export class UiController {
     this.lastScreen = '';
   }
 
-  renderTitleLogo(sprites) {
-    if (this.titleLogoDrawn || !this.titleLogoCtx || !sprites?.titleLogo) return;
-    this.titleLogoDrawn = true;
+  renderTitleLogo(sprites, time = 0) {
+    if (!this.titleLogoCtx || !sprites?.titleLogo) return;
     const ctx = this.titleLogoCtx;
+    const sctx = this.logoScratchCtx;
+    const spr = sprites.titleLogo;
+    const dt = Math.min(0.05, Math.max(0, time - this.lastLogoTime));
+    this.lastLogoTime = time;
+
+    // Spawn rising hand-drawn flame/smoke embers along the fiery bottom of the wordmark
+    if (dt > 0 && Math.random() < 0.35 && this.logoEmbers.length < 18) {
+      this.logoEmbers.push({
+        x: 155 + Math.random() * 650,
+        y: 190 + Math.random() * 24,
+        vx: (Math.random() - 0.5) * 28,
+        vy: -42 - Math.random() * 48,
+        size: 16 + Math.random() * 14,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 3,
+        isSmoke: Math.random() < 0.35,
+        life: 0.9 + Math.random() * 0.6,
+        maxLife: 1.5,
+      });
+    }
+
     ctx.clearRect(0, 0, 960, 260);
     ctx.imageSmoothingEnabled = false;
-    const spr = sprites.titleLogo;
-    ctx.drawImage(spr, Math.round((960 - spr.width) / 2), Math.round((260 - spr.height) / 2));
+
+    // 1. Subtle heavy hover bob + draw base logo onto scratch canvas for alpha-masked chrome sweep
+    const bob = Math.round(Math.sin(time * 2.6) * 4);
+    const lx = Math.round((960 - spr.width) / 2);
+    const ly = Math.round((260 - spr.height) / 2) + bob;
+
+    sctx.clearRect(0, 0, 960, 260);
+    sctx.imageSmoothingEnabled = false;
+    sctx.globalCompositeOperation = 'source-over';
+    sctx.drawImage(spr, lx, ly);
+
+    // 2. Diagonal Neo-Geo chrome glint sweep every 3.4 seconds (strictly masked to logo pixels!)
+    const cycle = time % 3.4;
+    if (cycle < 0.85) {
+      const p = cycle / 0.85;
+      const sx = -180 + p * 1320;
+      sctx.save();
+      sctx.globalCompositeOperation = 'source-atop';
+      const grad = sctx.createLinearGradient(sx - 70, 0, sx + 70, 120);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      grad.addColorStop(0.45, 'rgba(255, 245, 210, 0.52)');
+      grad.addColorStop(0.55, 'rgba(255, 255, 255, 0.72)');
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      sctx.fillStyle = grad;
+      sctx.fillRect(0, 0, 960, 260);
+      sctx.restore();
+    }
+
+    // 3. Draw composited logo + gentle molten heat pulse
+    ctx.drawImage(this.logoScratch, 0, 0);
+    const heatPulse = 0.08 + 0.08 * Math.sin(time * 7.5);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = heatPulse;
+    ctx.drawImage(spr, lx, ly);
+    ctx.restore();
+
+    // 4. Update & draw rising hand-drawn pixel-art flame embers & heat smoke wisps
+    for (let i = this.logoEmbers.length - 1; i >= 0; i--) {
+      const e = this.logoEmbers[i];
+      e.life -= dt;
+      if (e.life <= 0) {
+        this.logoEmbers.splice(i, 1);
+        continue;
+      }
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      e.rot += e.vrot * dt;
+      const alpha = clamp(e.life / e.maxLife, 0, 1);
+      const eSpr = e.isSmoke ? sprites.explosionSmoke : sprites.bulletFlame;
+      if (!eSpr) continue;
+      const sz = Math.round(e.size * (e.isSmoke ? 1.0 + (1 - alpha) * 0.7 : 0.65 + alpha * 0.45));
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = alpha * (e.isSmoke ? 0.28 : 0.72);
+      ctx.translate(Math.round(e.x), Math.round(e.y));
+      ctx.rotate(e.rot);
+      ctx.drawImage(eSpr, Math.round(-sz / 2), Math.round(-sz / 2), sz, sz);
+      ctx.restore();
+    }
   }
 
   renderHighScores() {
@@ -145,6 +238,26 @@ export class UiController {
       .join('');
   }
 
+  applyCrtSetting() {
+    if (this.elCrtScanlines) {
+      this.elCrtScanlines.classList.toggle('hidden', !this.crtEnabled);
+    }
+    if (this.elPauseCrtBtn) {
+      this.elPauseCrtBtn.textContent = `▦ CRT SCANLINES: ${this.crtEnabled ? 'ON' : 'OFF'} [V]`;
+    }
+  }
+
+  toggleCrt() {
+    this.crtEnabled = !this.crtEnabled;
+    try {
+      window.localStorage.setItem('overheat_crt_v1', this.crtEnabled ? 'on' : 'off');
+    } catch {
+      // Ignore storage access errors
+    }
+    this.applyCrtSetting();
+    return this.crtEnabled;
+  }
+
   updatePause(world, isMusicOn) {
     if (this.elPauseMeta && world) {
       const m = world.player.mech;
@@ -153,6 +266,7 @@ export class UiController {
     if (this.elPauseMusicBtn) {
       this.elPauseMusicBtn.textContent = `♪ MUSIC: ${isMusicOn ? 'ON' : 'OFF'} [M]`;
     }
+    this.applyCrtSetting();
   }
 
   setScreen(state) {

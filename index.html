@@ -51,10 +51,28 @@
       image-rendering: crisp-edges;
     }
 
+    /* Light 90s Arcade CRT Scanline Overlay (layered over pixel-art canvas, behind crisp UI text!) */
+    #crt-scanlines {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1;
+      background:
+        repeating-linear-gradient(
+          0deg,
+          rgba(0, 0, 0, 0.14) 0px,
+          rgba(0, 0, 0, 0.14) 1px,
+          rgba(0, 0, 0, 0) 1px,
+          rgba(0, 0, 0, 0) 3px
+        ),
+        radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 64%, rgba(0, 0, 0, 0.28) 100%);
+    }
+
     /* Native-resolution Hi-DPI UI overlay anchored to 16:9 stage frame */
     #ui-layer {
       position: absolute;
       inset: 0;
+      z-index: 2;
       pointer-events: none;
       display: flex;
       flex-direction: column;
@@ -999,6 +1017,7 @@
 <body>
   <div id="stage-frame">
     <canvas id="game-canvas" width="960" height="540"></canvas>
+    <div id="crt-scanlines"></div>
 
     <div id="ui-layer">
       <div id="damage-vignette"></div>
@@ -1145,6 +1164,7 @@
             <button id="btn-pause-restart" class="pause-btn">↻ RESTART SORTIE [R]</button>
             <button id="btn-pause-mech" class="pause-btn">⚙ CHANGE MECH [L]</button>
             <button id="btn-pause-music" class="pause-btn">♪ MUSIC: ON [M]</button>
+            <button id="btn-pause-crt" class="pause-btn">▦ CRT SCANLINES: ON [V]</button>
           </div>
         </div>
       </div>

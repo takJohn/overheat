@@ -41,12 +41,14 @@ function makeCanvas(w, h, drawFn) {
 }
 
 function loadImage(src) {
+  const base = import.meta.env.BASE_URL || './';
+  const resolved = src.startsWith('/') ? `${base}${src.slice(1)}` : src;
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
     img.onerror = (err) => reject(err);
-    img.src = src;
+    img.src = resolved;
   });
 }
 

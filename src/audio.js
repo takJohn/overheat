@@ -62,10 +62,15 @@ class SoundEngine {
     this.lastHitTime = 0;
   }
 
+  _resolveUrl(url) {
+    const base = import.meta.env.BASE_URL || './';
+    return url.startsWith('/') ? `${base}${url.slice(1)}` : url;
+  }
+
   _ensureTracks() {
     if (Object.keys(this.tracks).length > 0) return;
     for (const [mode, url] of Object.entries(BGM_TRACKS)) {
-      const el = new Audio(url);
+      const el = new Audio(this._resolveUrl(url));
       el.loop = true;
       el.preload = 'auto';
       el.volume = 0;
@@ -168,7 +173,7 @@ class SoundEngine {
     if (this.loadingStarted || !this.ctx) return;
     this.loadingStarted = true;
     for (const [key, url] of Object.entries(SFX_FILES)) {
-      fetch(url)
+      fetch(this._resolveUrl(url))
         .then((res) => (res.ok ? res.arrayBuffer() : null))
         .then((ab) => (ab && this.ctx ? this.ctx.decodeAudioData(ab) : null))
         .then((decoded) => {
