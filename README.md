@@ -1,42 +1,70 @@
-# OVERHEAT // SCRAPYARD EXPRESS
+# OVERHEAT // Scrapyard Express
 
-A high-framerate 90s-inspired pixel-art mech arcade shooter built with **Vite**, **Vanilla JavaScript**, and **HTML5 Canvas 2D**.
+A high-framerate 90s pixel-art arcade mech shooter built with **Vite**, **Vanilla JavaScript**, and **HTML5 Canvas 2D**.
 
-Ride the white-hot **Red Zone**, weave and graze enemy bullets to cool your reactor, collect floating weapon upgrades, and detonate screen-clearing **Overheat Blasts** across the roof of a speeding armored freight train.
+**[▶ Play Now in Browser (GitHub Pages)](https://takjohn.github.io/overheat/)**
 
-## Features
-- **2× HD Pixel-Art Visuals (`960×540`):** Articulated multi-part player mech, 2× HD *Metal Slug* / *Armored Core*-style enemies, bosses, destructible train cargo crates, 8 hand-drawn explosion sprite variations, and a native-resolution Hi-DPI HUD overlay.
-- **Core Heat & Graze Loop:**
-  - **Hit-Based Heat Meter (0%–100%):** Landing shots charges your reactor; hitting **80%–100% (Red Zone)** grants `+35%` fire rate, `+25%` damage, and a `2×` score multiplier.
-  - **Manual Overheat Blast (`Shift` / `Space`):** Once charged to `100%`, your meter locks in until you detonate a massive bullet-erasing AoE shockwave (`50 × chain` bonus per bullet).
-  - **Bullet Grazing:** Skimming within pixels of enemy projectiles sparks your chassis, cools `-8%` heat, and grants a brief speed boost.
-- **10-Second Pre-Run Loadout Select:** Mix & match **Main Gun** (Gatling / Scattergun / Plasma), **Shoulder Rig** (Lock-On Missiles / Heavy Railgun), and **Reactor Core** (Fury Core / Cryo-Pack) with live Retina unit preview.
-- **Stage 1 — Scrapyard Express:**
-  1. **The Drop** — Drone squads, Interceptors, and destructible cargo crates
-  2. **The Gauntlet** — Armored Rail-Turrets, Shielded Striders, and Orbital Hover-Mechs
-  3. **Mid-Boss: KILN-04** — Heavy siege-mech with a destructible rear fuel tank instant-kill weakpoint
-  4. **The Bridge Run** — High-speed viaduct aerial intercept
-  5. **Boss: IRONCLAD LEVIATHAN** — Multi-part tracked locomotive fortress with shearing weapon mounts and Phase 2 exposed reactor core
-- **Dynamic CC0 Metal Soundtrack & Sampled SFX:** 5 auto-crossfading themes (Title, Loadout, Stage, Mid-Boss, Final Boss) and randomized multi-sample Web Audio SFX pools.
+![OVERHEAT Gameplay — MK-IV Vanguard in battle aboard Scrapyard Express](docs/screenshot.png)
 
-## Controls (Keyboard)
+---
+
+## How to Play
+
+Battle across the roof of a speeding armored freight train in **Stage 1: Scrapyard Express**. Unlike traditional shooters where overheating is a penalty, **OVERHEAT makes heat something you want to chase**:
+
+1. **Build Heat by Landing Hits:** Shooting enemies fills your **Reactor Heat** gauge (`0%–100%`).
+2. **Push into the Red Zone (`80%–100%`):** Your mech runs white-hot with **+35% fire rate**, **+25% damage**, and a **2× score multiplier**.
+3. **Trigger Your Overheat Special (`100% Locked`):** Once your meter hits `100%`, it **stays locked** until you press **`Space`** or **`Shift`** to unleash your mech's signature Overheat Special.
+4. **Graze Enemy Bullets (`8px`):** Skimming past enemy projectiles sparks your chassis, vents `-8%` heat (below 100%), awards bonus points, and gives a brief micro-speed boost.
+5. **Focus / Manual Vent (`C` or `L`):** Hold to slow your movement and reveal your exact `14×14px` precision hitbox for tight bullet weaving. Below `100%`, it rapidly cools your reactor; at `100%`, it acts purely as **Focus Mode** without disarming your charged Overheat!
+6. **Shoot Floating Supply Pods:** Crack open aerial supply pods for **Green Armor Repair** canisters and **Yellow Energy Core** weapon upgrades (`LV1 → LV3`).
+
+### Controls (Keyboard)
+
 | Key | Action |
-| --- | --- |
-| `WASD` / `Arrow Keys` | Move & Maneuver |
-| `Z` or `J` | Primary Fire |
-| `X` or `K` | Shoulder Rig (Missiles / Railgun) |
-| `Shift` or `Space` | Detonate Overheat Blast (at 100%) |
-| `C` or `L` | Manual Vent / Slow Focus Move |
-| `M` | Toggle Music Mute |
-| `R` or `Enter` | Instant Restart (Results / Game Over) |
+| :--- | :--- |
+| **`WASD`** / **`Arrow Keys`** | Move & Maneuver |
+| **`Z`** or **`J`** | Primary Weapon (builds Reactor Heat on hit) |
+| **`X`** or **`K`** | Shoulder Weapon (heavy burst / high heat spike) |
+| **`Space`** or **`Shift`** | Trigger Overheat Special (when charged to `100%`) |
+| **`C`** or **`L`** | Manual Vent (below `100%`) / Precision Focus Slow-Move (at `100%`) |
+| **`Esc`** or **`P`** | Pause Menu (Resume, Restart, Change Mech, Toggle Music / CRT) |
+| **`M`** | Toggle Music Mute |
+| **`V`** *(while paused)* | Toggle CRT Scanlines (`ON` / `OFF`) |
+
+---
+
+## Playable Mechs
+
+Choose your unit in the 3-column Hangar Select screen before every drop:
+
+| Unit | Role | Armor | Speed | Weapons | Overheat Special (`Space` / `Shift`) |
+| :--- | :--- | :---: | :---: | :--- | :--- |
+| **MK-IV VANGUARD** | Assault · Balanced | 5 | Balanced | Vulcan Gatling + Lock-On Missiles | **Thermal Nova** — Massive radial shockwave that erases nearby enemy bullets for bonus score and blasts all surrounding foes. |
+| **VX-09 RAZORWING** | Interceptor · High-Speed DPS | 3 | Fast | Twin Pulse Plasma + Blitz Rail-Lance | **Hyper Overdrive** — Bullet-clearing cyan pulse + 4.5s zero-lockout overdrive with triple-stream plasma, boosted fire rate/damage, and afterimages. |
+| **HV-88 JUGGERNAUT** | Siege Titan · Heavy Armor | 8 | Slow | Heavy Flak Cannon + Siege Rail-Cannon | **Solar Obliterator** — 1.6s screen-wide molten plasma mega-beam that vaporizes bullets in its path and melts bosses continuously. |
+
+---
+
+## Stage 1: Scrapyard Express
+
+1. **The Drop (`0:00–0:45`):** Scout drone waves, swoopers, and destructible cargo crates.
+2. **The Gauntlet (`0:45–1:30`):** Armored rail-turrets firing geometric *Ikaruga*-style bullet arcs designed for grazing.
+3. **Mid-Boss — KILN-04 (`1:30–2:00`):** Heavy bipedal loader with sweeping twin flame jets, anti-air mortars, and roof-spanning charges. Destroy its **rear yellow fuel tank** for an instant-kill bonus!
+4. **The Bridge Run (`2:00–2:30`):** High-speed viaduct aerial intercept with striker squadrons, hover-mechs, rail-turrets, and proximity mine walls.
+5. **Boss — IRONCLAD LEVIATHAN (`2:30+`):** Multi-part armored locomotive fortress. Shear off the **Gatling Arm** and **Missile Pod** mounts (marked with target brackets) to blow open the **Exposed Reactor Core** for Phase 2 meltdown.
+
+---
 
 ## Run Locally
+
 ```bash
 npm install
 npm run dev
 ```
-Then open `http://localhost:5173/` in your browser.
 
-## Credits
-- CC0 Metal & Synth Music: *nene* & *Joth* (OpenGameArt.org)
-- CC0 Sound Effects: *rubberduck* & *Impacts & Guns SFX* (OpenGameArt.org)
+Open `http://localhost:5173/` in your browser. To build for production:
+
+```bash
+npm run build
+```
