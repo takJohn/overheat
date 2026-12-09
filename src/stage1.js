@@ -1952,71 +1952,13 @@ export class Stage1Director {
     ctx.fillStyle = hazeGrad;
     ctx.fillRect(0, 0, WIDTH, TRAIN_DECK_Y);
 
-    // 2b. Distant Parallax Industrial Refinery Skyline Silhouette (muted dark navy so bullets still pop 100%!)
-    const skylineOff = Math.floor(this.scrollFar * 1.65) % 240;
-    const tSky = performance.now() * 0.001;
-    ctx.save();
-    for (let sx = -skylineOff; sx < WIDTH + 240; sx += 240) {
-      ctx.fillStyle = 'rgba(11, 16, 30, 0.72)';
-      // Factory block + cooling tower + twin smokestacks + gantry crane
-      ctx.fillRect(sx + 8, TRAIN_DECK_Y - 54, 42, 54);
-      ctx.fillRect(sx + 16, TRAIN_DECK_Y - 78, 8, 24);
-      ctx.fillRect(sx + 32, TRAIN_DECK_Y - 72, 7, 18);
-      // Sloped industrial roof shed
-      ctx.fillRect(sx + 64, TRAIN_DECK_Y - 38, 54, 38);
-      ctx.fillRect(sx + 74, TRAIN_DECK_Y - 48, 26, 10);
-      // Tall refinery tower & silo
-      ctx.fillRect(sx + 136, TRAIN_DECK_Y - 68, 28, 68);
-      ctx.fillRect(sx + 144, TRAIN_DECK_Y - 88, 10, 20);
-      ctx.fillRect(sx + 174, TRAIN_DECK_Y - 44, 46, 44);
-      // Thin crane arm silhouette
-      ctx.fillRect(sx + 194, TRAIN_DECK_Y - 74, 4, 30);
-      ctx.fillRect(sx + 184, TRAIN_DECK_Y - 74, 32, 3);
-
-      // Soft warm refinery furnace glow on the horizon behind the stacks
-      const pulse = 0.55 + 0.45 * Math.sin(tSky * 2.4 + sx * 0.03);
-      ctx.fillStyle = `rgba(255, 115, 30, ${(0.07 * pulse).toFixed(3)})`;
-      ctx.fillRect(sx + 14, TRAIN_DECK_Y - 86, 28, 10);
-
-      // Tiny warm amber factory window slits & distant aviation blinkers
-      ctx.fillStyle = 'rgba(247, 185, 65, 0.35)';
-      ctx.fillRect(sx + 16, TRAIN_DECK_Y - 42, 6, 2);
-      ctx.fillRect(sx + 28, TRAIN_DECK_Y - 42, 6, 2);
-      ctx.fillRect(sx + 76, TRAIN_DECK_Y - 28, 8, 2);
-      ctx.fillRect(sx + 92, TRAIN_DECK_Y - 28, 8, 2);
-      ctx.fillRect(sx + 144, TRAIN_DECK_Y - 52, 10, 2);
-      ctx.fillRect(sx + 184, TRAIN_DECK_Y - 32, 12, 2);
-
-      if (Math.floor(tSky * 1.8 + sx) % 2 === 0) {
-        ctx.fillStyle = 'rgba(255, 70, 70, 0.65)';
-        ctx.fillRect(sx + 148, TRAIN_DECK_Y - 90, 2, 2);
-        ctx.fillRect(sx + 195, TRAIN_DECK_Y - 76, 2, 2);
-      }
-    }
-    ctx.restore();
-
-    // 3. Fast Midground Steel Trestle Pylons & Overhead Catenary Power Lines
+    // 3. Fast Midground Steel Trestle Pylons & Rushing Spark Streaks
     const midOff = Math.floor(this.scrollMid);
-    // Subtle sagging overhead power cable linking the trestle pylons
-    ctx.save();
-    ctx.strokeStyle = 'rgba(55, 78, 112, 0.42)';
-    ctx.lineWidth = 1;
-    for (let x = -midOff; x < WIDTH + 180; x += 180) {
-      ctx.beginPath();
-      ctx.moveTo(x + 6, 26);
-      ctx.quadraticCurveTo(x + 96, 42, x + 186, 26);
-      ctx.stroke();
-    }
-    ctx.restore();
-
     for (let x = -midOff; x < WIDTH + 180; x += 180) {
       ctx.fillStyle = 'rgba(12, 18, 32, 0.78)';
       ctx.fillRect(x, 0, 12, TRAIN_DECK_Y);
       ctx.fillStyle = 'rgba(65, 95, 138, 0.5)';
       ctx.fillRect(x + 2, 0, 2, TRAIN_DECK_Y);
-      // Small horizontal insulator crossbar where the power line mounts
-      ctx.fillStyle = 'rgba(35, 50, 76, 0.85)';
-      ctx.fillRect(x - 3, 24, 18, 3);
     }
 
     // Diagonal rushing embers/sparks across the dusk air
