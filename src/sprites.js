@@ -54,7 +54,7 @@ function loadImage(src) {
 
 // Removes #00FF00 chroma-key green background cleanly (including JPEG compression halo)
 // and crops tightly to the opaque sprite bounds, then scales crisply to target dimensions.
-function processChromaSprite(img, targetW, targetH, preserveAspect = true, clearInteriorGreen = true) {
+function processChromaSprite(img, targetW, targetH, preserveAspect = true, clearInteriorGreen = true, strictBg = false) {
   // Work at max 512px for fast, clean flood-fill & despill
   const workScale = Math.min(1, 512 / Math.max(img.width, img.height));
   const sw = Math.max(1, Math.round(img.width * workScale));
@@ -74,6 +74,9 @@ function processChromaSprite(img, targetW, targetH, preserveAspect = true, clear
     const r = d[idx];
     const g = d[idx + 1];
     const b = d[idx + 2];
+    if (strictBg) {
+      return g > 180 && r < 95 && b < 95 && g > r * 1.9 && g > b * 1.9;
+    }
     return g > 95 && g > r * 1.28 && g > b * 1.28;
   };
 
@@ -144,10 +147,12 @@ function processChromaSprite(img, targetW, targetH, preserveAspect = true, clear
           const b = d[idx + 2];
           const maxRB = Math.max(r, b);
           if (g > maxRB + 28) {
-            if (pass === 0 && g > maxRB + 62) {
+            if (!strictBg && pass === 0 && g > maxRB + 62) {
               d[idx + 3] = 0;
-            } else {
+            } else if (!strictBg) {
               d[idx + 1] = Math.min(g, maxRB + 6);
+            } else if (g > 185 && maxRB < 90) {
+              d[idx + 3] = 0;
             }
           }
         }
@@ -350,10 +355,10 @@ export async function loadSprites(onProgress = null) {
 
   // Metal Slug-caliber Crates & Floating Supply Pods (2x HD)
   sprites.crateCargo = processChromaSprite(crateCargoImg, 60, 54, true, true);
-  // Keep interior emerald-green medical cross intact on Repair Pod & Pickup!
-  sprites.crateRepair = processChromaSprite(crateRepairImg, 62, 62, true, false);
+  // Keep interior emerald-green liquid core & medical cross 100% intact on Repair Pod & Pickup!
+  sprites.crateRepair = processChromaSprite(crateRepairImg, 62, 62, true, false, true);
   sprites.cratePower = processChromaSprite(cratePowerImg, 62, 62, true, true);
-  sprites.pickupRepair = processChromaSprite(pickupRepairImg, 48, 48, true, false);
+  sprites.pickupRepair = processChromaSprite(pickupRepairImg, 48, 48, true, false, true);
   sprites.pickupPower = processChromaSprite(pickupPowerImg, 48, 48, true, true);
 
   // Metal Slug-caliber IRONCLAD LEVIATHAN destructible boss parts, Tunnel Mine & Explosion VFX (2x HD)
