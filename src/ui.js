@@ -410,14 +410,15 @@ export class UiController {
       this.elTouchOverheat.classList.toggle('ready', ready);
     }
     if (this.elTouchShoulder) {
-      this.elTouchShoulder.textContent = p.mech.shoulder === 'missiles' ? 'MISSILE' : 'RAILGUN';
+      this.elTouchShoulder.textContent =
+        p.mech.shoulder === 'missiles' ? 'MISSILE' : p.mech.shoulder === 'grenade' ? 'MORTAR' : 'RAILGUN';
     }
 
     if (p.overdriveTimer > 0) {
       this.elHeatStatus.textContent = `⚡ HYPER OVERDRIVE ${p.overdriveTimer.toFixed(1)}s`;
       this.elHeatStatus.style.color = '#00f5ff';
-    } else if (p.barrageRemaining > 0) {
-      this.elHeatStatus.textContent = `💣 SIEGE BARRAGE (${p.barrageRemaining})`;
+    } else if (p.megaBeamTimer > 0) {
+      this.elHeatStatus.textContent = `🔥 SOLAR OBLITERATOR ${p.megaBeamTimer.toFixed(1)}s`;
       this.elHeatStatus.style.color = '#fff2a6';
     } else if (lock) {
       this.elHeatStatus.textContent = `❄ VENT LOCKOUT ${p.lockoutTimer.toFixed(1)}s`;
