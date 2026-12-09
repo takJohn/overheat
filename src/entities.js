@@ -34,7 +34,7 @@ export const MECH_ROSTER = [
     code: 'VX-09',
     name: 'RAZORWING',
     role: 'INTERCEPTOR // HIGH-SPEED DPS',
-    maxHp: 3,
+    maxHp: 4,
     speed: 226,
     accel: 38,
     mainGun: 'plasma',
@@ -184,6 +184,10 @@ export class GameWorld {
     this.chain = Math.min(8, this.chain + 1);
     this.maxChain = Math.max(this.maxChain, this.chain);
     this.chainTimer = 2.0;
+    // Reward aggressive kills across all 3 mechs with +6% Reactor Heat so Vanguard & Razorwing reach Overheat reliably!
+    if (this.player && !this.player.isDying) {
+      this.player.addHeat(6);
+    }
     this.triggerHitstop(1); // Subtle 1-frame kinesthetic snap on every kill
     audio.playChainKill(this.chain);
   }
@@ -1463,6 +1467,26 @@ export class GameWorld {
       ctx.fillStyle = '#fff2a6';
       ctx.fillText(label, cx, cy);
       ctx.restore();
+    } else if (!this.gameOver && !p.isDying && this.stageTime >= 0.45 && this.stageTime < 4.5 && !p.hasFlownUp) {
+      const pulse = 0.72 + 0.28 * Math.sin(nowSec * 10);
+      const label = '▲ FLY UP TO AIM';
+      const cx = clamp(Math.round(p.x), 48, WIDTH - 48);
+      const cy = Math.max(32, Math.round(p.y - 35));
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.font = 'bold 6.5px monospace';
+      ctx.textAlign = 'center';
+      const tw = ctx.measureText(label).width + 8;
+      ctx.fillStyle = 'rgba(10, 14, 26, 0.88)';
+      ctx.fillRect(Math.round(cx - tw / 2), cy - 8, Math.round(tw), 11);
+      ctx.strokeStyle = '#00e5ff';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(cx - tw / 2) + 0.5, cy - 7.5, Math.round(tw) - 1, 10);
+      ctx.fillStyle = '#00e5ff';
+      ctx.fillRect(cx - 2, cy + 3, 4, 2);
+      ctx.fillStyle = '#eef8ff';
+      ctx.fillText(label, cx, cy);
+      ctx.restore();
     }
   }
 }
@@ -1482,7 +1506,8 @@ export class Player {
     this.hp = this.mech.maxHp;
     this.maxHp = this.mech.maxHp;
     this.weaponLevel = 1; // Upgrades up to LV3 via floating Weapon Power-Up crates!
-    this.invulnTimer = 1.0;
+    this.invulnTimer = 1.8;
+    this.hasFlownUp = false;
     this.hitFlashTimer = 0;
     this.isDying = false;
     this.dyingTimer = 0;
@@ -1873,6 +1898,9 @@ export class Player {
       this.x = clamp(this.x + this.vx * dt, 22, WIDTH - 24);
       this.y = clamp(this.y + this.vy * dt, 34, TRAIN_DECK_Y - 19);
     }
+    if (this.y < TRAIN_DECK_Y - 34) {
+      this.hasFlownUp = true;
+    }
 
     // Subtle cyan speed-streak particle while graze micro-boost is active
     if (this.grazeSpeedTimer > 0 && Math.random() < 0.45) {
@@ -2248,6 +2276,25 @@ export class Player {
       ctx.fillStyle = `rgba(0, 0, 0, ${sAlpha})`;
       ctx.fillRect(px - sW, TRAIN_DECK_Y - 1, sW * 2, 3);
     }
+
+    // 0b. Subtle atmospheric backlit silhouette rim so the mech always pops off the dark twilight canyon at rest!
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const rimGrad = ctx.createRadialGradient(px, py - 2, 4, px, py - 2, 32);
+    const rimRgb =
+      this.mechId === 'razorwing'
+        ? '0, 229, 255'
+        : this.mechId === 'juggernaut'
+          ? '255, 148, 41'
+          : '247, 198, 37';
+    rimGrad.addColorStop(0, `rgba(${rimRgb}, 0.24)`);
+    rimGrad.addColorStop(0.55, `rgba(${rimRgb}, 0.09)`);
+    rimGrad.addColorStop(1, `rgba(${rimRgb}, 0)`);
+    ctx.fillStyle = rimGrad;
+    ctx.beginPath();
+    ctx.arc(px, py - 2, 32, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
     // 1. Diegetic Hand-Drawn Reactor Steam & Plasma Wisps (no floating square blocks!)
     if (this.heat > 58 && this.lockoutTimer <= 0 && Math.random() < (this.isOverheatReady() ? 0.26 : this.isRedZone() ? 0.18 : 0.1)) {

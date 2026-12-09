@@ -1661,12 +1661,14 @@ export class Stage1Director {
       }
 
       // Scripted opening 2-beat tutorial wave:
-      // Beat 1 (0.9s): Clean 5-drone line to smoothly charge the reactor into 80% RED ZONE
+      // Beat 1 (0.9s): Rising diagonal 5-drone staircase (y=172 -> 102) that naturally teaches flying UP to aim
+      // and smoothly charges the reactor into 80% RED ZONE!
       // Beat 2 (4.8s): Dense 6-drone V-formation + crate right as 100% OVERHEAT locks in for a big first payoff!
       if (this.openingStep === 0 && t >= 0.9) {
         this.openingStep = 1;
-        for (let i = 0; i < 5; i++) {
-          world.enemies.push(new ScoutDrone(WIDTH + 18 + i * 24, 114 + (i % 2 === 0 ? -8 : 8), 'sine'));
+        const stairY = [172, 152, 134, 118, 102];
+        for (let i = 0; i < stairY.length; i++) {
+          world.enemies.push(new ScoutDrone(WIDTH + 18 + i * 24, stairY[i], 'sine'));
         }
         return;
       }
