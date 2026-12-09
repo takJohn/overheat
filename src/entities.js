@@ -583,11 +583,11 @@ export class GameWorld {
       }
     }
 
-    // Update Enemy Bullets + Graze & Player Hit Detection (shmups.system11.org precision standard!)
-    // Tight 14x14px core hurtbox + forgiving 0.55x bullet core collision for fair weaving, with 9px graze rim
+    // Update Enemy Bullets + Graze & Player Hit Detection
+    // Honest 22x22px torso hurtbox + 0.72x bullet core so torso hits register cleanly while wingtips/feet stay fair
     const p = this.player;
-    const hurtHalfW = 7;
-    const hurtHalfH = 7;
+    const hurtHalfW = 11;
+    const hurtHalfH = 11;
     const grazePad = 9;
 
     for (let i = this.enemyBullets.length - 1; i >= 0; i--) {
@@ -604,7 +604,7 @@ export class GameWorld {
       if (!this.gameOver && !p.isDying) {
         const dx = Math.abs(b.x - p.x);
         const dy = Math.abs(b.y - p.y);
-        const br = b.radius * 0.55; // Forgiving inner bullet core (CAVE / Treasure standard)
+        const br = b.radius * 0.72; // Crisp inner bullet core
         const isHit = dx <= hurtHalfW + br && dy <= hurtHalfH + br;
         const isGraze = dx <= hurtHalfW + grazePad + b.radius && dy <= hurtHalfH + grazePad + b.radius;
 
@@ -1185,18 +1185,18 @@ export class GameWorld {
       const coreSpr = this.sprites.bulletCyan;
       ctx.save();
       ctx.translate(hx, hy);
-      // Tiny dark contrast diamond behind the core orb so it reads clearly over explosions
+      // Dark contrast diamond behind the core orb matching the 22x22px torso hurtbox
       ctx.fillStyle = 'rgba(6, 8, 16, 0.85)';
       ctx.beginPath();
-      ctx.moveTo(0, -6);
-      ctx.lineTo(6, 0);
-      ctx.lineTo(0, 6);
-      ctx.lineTo(-6, 0);
+      ctx.moveTo(0, -10);
+      ctx.lineTo(10, 0);
+      ctx.lineTo(0, 10);
+      ctx.lineTo(-10, 0);
       ctx.closePath();
       ctx.fill();
       if (coreSpr) {
         ctx.rotate(nowSec * 5);
-        const s = Math.round(9 + Math.sin(nowSec * 16) * 1.2);
+        const s = Math.round(15 + Math.sin(nowSec * 16) * 1.5);
         ctx.drawImage(coreSpr, Math.round(-s / 2), Math.round(-s / 2), s, s);
       }
       ctx.restore();
