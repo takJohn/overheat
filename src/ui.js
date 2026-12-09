@@ -416,8 +416,8 @@ export class UiController {
     if (p.overdriveTimer > 0) {
       this.elHeatStatus.textContent = `⚡ HYPER OVERDRIVE ${p.overdriveTimer.toFixed(1)}s`;
       this.elHeatStatus.style.color = '#00f5ff';
-    } else if (p.megaBeamTimer > 0) {
-      this.elHeatStatus.textContent = `🔥 SOLAR OBLITERATOR ${p.megaBeamTimer.toFixed(1)}s`;
+    } else if (p.barrageRemaining > 0) {
+      this.elHeatStatus.textContent = `💣 SIEGE BARRAGE (${p.barrageRemaining})`;
       this.elHeatStatus.style.color = '#fff2a6';
     } else if (lock) {
       this.elHeatStatus.textContent = `❄ VENT LOCKOUT ${p.lockoutTimer.toFixed(1)}s`;

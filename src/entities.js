@@ -68,9 +68,9 @@ export const MECH_ROSTER = [
     rateMult: 0.85,
     shoulderMaxCd: 3.0,
     lockoutDuration: 1.25,
-    specialId: 'megaBeam',
-    specialName: 'SOLAR OBLITERATOR',
-    specialDesc: '1.3s SCREEN-WIDE MOLTEN MEGA-BEAM VAPORIZES BULLETS & BOSSES',
+    specialId: 'barrage',
+    specialName: 'SIEGE BARRAGE',
+    specialDesc: '8 ARCING INCENDIARY GRENADES THAT BLAST & ERASE ENEMY BULLETS',
     accent: '#ff6a1a',
     jetColor: '#ff9429',
     stats: { armor: 5, speed: 2, attack: 5 },
@@ -530,10 +530,47 @@ export class GameWorld {
         }
       }
 
+      if (b.gravity) {
+        b.vy += b.gravity * dt;
+        if (Math.random() < 0.55) {
+          this.spawnSmoke(b.x - 4, b.y, -28, -10, 3.2);
+        }
+      }
+
       b.x += b.vx * dt;
       b.y += b.vy * dt;
 
-      if (b.x < -30 || b.x > WIDTH + 40 || b.y < -30 || b.y > HEIGHT + 30 || b.age > b.maxAge) {
+      // Helper for arcing Siege Grenade AoE bullet-erasing detonation!
+      const detonateGrenade = (gx, gy) => {
+        const blastR = b.aoeRadius || 62;
+        this.spawnExplosion(gx, gy, 18, true);
+        // Erase all enemy bullets within blast radius for bonus score!
+        for (let j = this.enemyBullets.length - 1; j >= 0; j--) {
+          const eb = this.enemyBullets[j];
+          if (distSq(gx, gy, eb.x, eb.y) <= blastR * blastR) {
+            this.enemyBullets.splice(j, 1);
+            this.bulletsErased++;
+            this.score += 50 * this.chain;
+            this.spawnSparks(eb.x, eb.y, 3, PALETTE.y3);
+          }
+        }
+        // Deal heavy AoE damage to all enemies in blast radius!
+        for (const en of this.enemies) {
+          if (en.dead) continue;
+          if (distSq(gx, gy, en.x, en.y) <= (blastR + (en.radius || 16)) ** 2) {
+            en.takeDamage(b.damage, this, true, gx, gy);
+          }
+        }
+      };
+
+      // Siege grenades detonate dramatically when slamming into the speeding train roof!
+      if (b.kind === 'grenade' && b.y >= TRAIN_DECK_Y - 4) {
+        detonateGrenade(b.x, TRAIN_DECK_Y - 4);
+        this.playerBullets.splice(i, 1);
+        continue;
+      }
+
+      if (b.x < -30 || b.x > WIDTH + 40 || b.y < -60 || b.y > HEIGHT + 30 || b.age > b.maxAge) {
         this.playerBullets.splice(i, 1);
         continue;
       }
@@ -544,6 +581,11 @@ export class GameWorld {
         if (e.dead) continue;
         if (b.pierce && b.hitSet && b.hitSet.has(e)) continue;
         if (e.hitTest && e.hitTest(b.x, b.y, b.radius)) {
+          if (b.kind === 'grenade') {
+            detonateGrenade(b.x, b.y);
+            consumed = true;
+            break;
+          }
           e.takeDamage(b.damage, this, b.heavy, b.x, b.y);
           if (b.heatOnHit) {
             this.player.addHeat(b.heatOnHit);
@@ -872,6 +914,19 @@ export class GameWorld {
         } else {
           ctx.fillStyle = PALETTE.c2;
           ctx.fillRect(-10, -2, 20, 4);
+        }
+      } else if (b.kind === 'grenade') {
+        const ang = Math.atan2(b.vy, b.vx);
+        const gspr = this.sprites.playerGrenade;
+        ctx.translate(Math.round(b.x), Math.round(b.y));
+        ctx.rotate(ang);
+        if (gspr) {
+          const gw = gspr.width * 0.5;
+          const gh = gspr.height * 0.5;
+          ctx.drawImage(gspr, Math.round(-gw / 2), Math.round(-gh / 2), gw, gh);
+        } else {
+          ctx.fillStyle = PALETTE.f2;
+          ctx.fillRect(-6, -4, 12, 8);
         }
       } else if (b.kind === 'missile') {
         const ang = Math.atan2(b.vy, b.vx);
@@ -1239,9 +1294,9 @@ export class Player {
     this.overdriveTimer = 0; // Razorwing: 4.5s Hyper Overdrive
     this.overdriveDuration = 4.5;
     this.afterimageCd = 0;
-    this.megaBeamTimer = 0; // Juggernaut: 1.3s Solar Obliterator Mega-Beam
-    this.megaBeamDuration = 1.3;
-    this.megaBeamTickCd = 0;
+    this.barrageRemaining = 0; // Juggernaut: 8-shell arcing Siege Grenade Barrage
+    this.barrageTotal = 8;
+    this.barrageCd = 0;
 
     // Weapon cooldowns & animation
     this.primaryCd = 0;
@@ -1271,11 +1326,11 @@ export class Player {
   }
 
   isOverheatReady() {
-    return this.heat >= 100 && this.lockoutTimer <= 0 && this.overdriveTimer <= 0 && this.megaBeamTimer <= 0;
+    return this.heat >= 100 && this.lockoutTimer <= 0 && this.overdriveTimer <= 0 && this.barrageRemaining <= 0;
   }
 
   addHeat(amount) {
-    if (this.lockoutTimer > 0 || this.overdriveTimer > 0 || this.megaBeamTimer > 0) return;
+    if (this.lockoutTimer > 0 || this.overdriveTimer > 0 || this.barrageRemaining > 0) return;
     const prev = this.heat;
     this.heat = Math.min(100, this.heat + amount);
     this.coolDelayTimer = this.mechId === 'juggernaut' ? 0.72 : 0.55;
@@ -1324,21 +1379,19 @@ export class Player {
       return;
     }
 
-    if (this.mech.specialId === 'megaBeam') {
-      // HV-88 JUGGERNAUT: SOLAR OBLITERATOR — 1.6s colossal screen-spanning molten plasma mega-beam!
-      this.megaBeamTimer = this.megaBeamDuration;
-      this.megaBeamTickCd = 0;
-      this.invulnTimer = Math.max(this.invulnTimer, 0.65);
-      this.squashX = 0.82;
-      this.squashY = 1.2;
-      this.vx -= 55;
+    if (this.mech.specialId === 'barrage') {
+      // HV-88 JUGGERNAUT: SIEGE BARRAGE — launches 8 arcing incendiary grenades across the screen!
+      this.barrageRemaining = this.barrageTotal;
+      this.barrageCd = 0;
+      this.invulnTimer = Math.max(this.invulnTimer, 0.5);
+      this.squashX = 0.86;
+      this.squashY = 1.16;
       audio.playThermalVent();
-      audio.playRailgun();
-      this.world.triggerHitstop(4);
-      this.world.addShake(11, -1, 0);
-      this.world.triggerFlash(0.42, '#ffe0a3');
-      this.world.addFloatingText(this.x, this.y - 28, 'SOLAR OBLITERATOR!', PALETTE.f2, 1.45);
-      this.world.spawnSparks(this.x + 22, this.y - 2, 26, PALETTE.f2);
+      this.world.triggerHitstop(3);
+      this.world.addShake(8, -1, 0);
+      this.world.triggerFlash(0.32, '#ffe0a3');
+      this.world.addFloatingText(this.x, this.y - 28, 'SIEGE BARRAGE!', PALETTE.f2, 1.45);
+      this.world.spawnSparks(this.x + 8, this.y - 16, 20, PALETTE.f2);
       return;
     }
 
@@ -1541,7 +1594,7 @@ export class Player {
     // Movement physics: Keyboard asymmetric Swink envelope OR smooth 1:1 mobile touch-drag!
     let baseSpeed = this.mech.speed;
     if (this.overdriveTimer > 0) baseSpeed *= 1.18;
-    if (this.megaBeamTimer > 0) baseSpeed *= 0.55;
+    if (this.barrageRemaining > 0) baseSpeed *= 0.85;
     if (this.grazeSpeedTimer > 0) baseSpeed *= 1.28;
 
     if (input.touchActive && (Math.abs(input.touchDx) > 0.01 || Math.abs(input.touchDy) > 0.01)) {
@@ -1646,47 +1699,47 @@ export class Player {
         this.overdriveTimer = 0;
         this.heat = 0;
       }
-    } else if (this.megaBeamTimer > 0) {
-      // HV-88 JUGGERNAUT: Solar Obliterator Mega-Beam active — continuous lane vaporizer!
-      this.megaBeamTimer -= dt;
-      this.heat = Math.max(0, (this.megaBeamTimer / this.megaBeamDuration) * 100);
-      this.world.addShake(3.2, -1, (Math.random() - 0.5) * 0.6);
+    } else if (this.barrageRemaining > 0) {
+      // HV-88 JUGGERNAUT: Staggered 8-shell arcing Siege Grenade Barrage!
+      this.barrageCd -= dt;
+      this.heat = Math.max(0, (this.barrageRemaining / this.barrageTotal) * 100);
+      if (this.barrageCd <= 0) {
+        const idx = this.barrageTotal - this.barrageRemaining;
+        this.barrageRemaining--;
+        this.barrageCd = 0.105;
 
-      const beamX = this.x + 22;
-      const beamY = this.y - 2;
-      const beamHalfH = 20;
+        // Fan parabolic arcs from near-mid to far-right across the battlefield!
+        const frac = idx / Math.max(1, this.barrageTotal - 1);
+        const vx = 165 + frac * 175 + (Math.random() - 0.5) * 18;
+        const vy = -155 - Math.sin(frac * Math.PI) * 95 - Math.random() * 22;
+        const dmg = 56 * (1 + (this.weaponLevel - 1) * 0.14);
 
-      // Vaporize every enemy bullet in the beam corridor for bonus score!
-      for (let i = this.world.enemyBullets.length - 1; i >= 0; i--) {
-        const eb = this.world.enemyBullets[i];
-        if (eb.x >= beamX - 8 && Math.abs(eb.y - beamY) <= beamHalfH + eb.radius) {
-          this.world.enemyBullets.splice(i, 1);
-          this.world.bulletsErased++;
-          this.world.score += 50 * this.world.chain;
-          this.world.spawnSparks(eb.x, eb.y, 3, PALETTE.y3);
+        this.world.playerBullets.push({
+          x: this.x + 6,
+          y: this.y - 16,
+          vx,
+          vy,
+          gravity: 395,
+          damage: dmg,
+          aoeRadius: 62,
+          radius: 7,
+          kind: 'grenade',
+          heavy: true,
+          color: PALETTE.f2,
+          age: 0,
+          maxAge: 2.8,
+        });
+
+        this.recoil = 4.5;
+        this.shoulderRecoil = 5.0;
+        this.vx -= 14;
+        this.world.addShake(2.6, -1, 0.4);
+        this.world.spawnSparks(this.x + 12, this.y - 18, 6, PALETTE.y3, 45, -65);
+        audio.playGrenadeLaunch();
+
+        if (this.barrageRemaining <= 0) {
+          this.lockoutTimer = 0.85;
         }
-      }
-
-      // Deal rapid continuous heavy damage to all enemies in the beam!
-      this.megaBeamTickCd -= dt;
-      if (this.megaBeamTickCd <= 0) {
-        this.megaBeamTickCd = 0.08;
-        const tickDmg = 14 * (1 + (this.weaponLevel - 1) * 0.14);
-        for (const e of this.world.enemies) {
-          if (e.dead) continue;
-          for (let sx = beamX; sx <= WIDTH; sx += 16) {
-            if (e.hitTest && e.hitTest(sx, beamY, beamHalfH)) {
-              e.takeDamage(tickDmg, this.world, true, sx, beamY);
-              this.world.spawnSparks(sx, beamY + (Math.random() - 0.5) * 18, 4, PALETTE.f2);
-              break;
-            }
-          }
-        }
-      }
-
-      if (this.megaBeamTimer <= 0) {
-        this.megaBeamTimer = 0;
-        this.lockoutTimer = 0.75;
       }
     } else if (this.lockoutTimer > 0) {
       this.lockoutTimer -= dt;
@@ -1707,8 +1760,8 @@ export class Player {
       }
     }
 
-    // Weapons (disabled during Thermal Vent lockout or Solar Obliterator beam)
-    if (this.lockoutTimer <= 0 && this.megaBeamTimer <= 0) {
+    // Weapons (disabled during Thermal Vent lockout)
+    if (this.lockoutTimer <= 0) {
       if (input.fire && this.primaryCd <= 0) {
         this.firePrimary();
       }
@@ -2197,37 +2250,5 @@ export class Player {
     }
 
     ctx.restore();
-
-    // 4. HV-88 JUGGERNAUT Special Overheat: Hand-Drawn 2x HD SOLAR OBLITERATOR MEGA-BEAM!
-    if (this.megaBeamTimer > 0) {
-      const ratio = clamp(this.megaBeamTimer / this.megaBeamDuration, 0, 1);
-      const scaleY = Math.min(1, ratio * 4.0) * (0.94 + 0.08 * Math.sin(nowT * 55));
-      const beamX = px + 20;
-      const beamY = py - 2;
-      const beamSpr = sprites.fxSolarBeam;
-
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      if (beamSpr) {
-        const bw = beamSpr.width * 0.5;
-        const bh = Math.max(10, Math.round(beamSpr.height * 0.5 * scaleY));
-        const flipY = Math.floor(nowT * 26) % 2 === 0 ? 1 : -1;
-        ctx.save();
-        ctx.translate(beamX, beamY);
-        ctx.scale(1, flipY);
-        ctx.drawImage(beamSpr, 0, Math.round(-bh / 2), bw, bh);
-        // Second crisp hot-core pass for intense white-gold radiance
-        ctx.globalAlpha = 0.45 + 0.2 * Math.sin(nowT * 42);
-        ctx.drawImage(beamSpr, 0, Math.round(-bh * 0.36), bw, Math.round(bh * 0.72));
-        ctx.restore();
-      }
-      // Hand-drawn explosion sprite muzzle flare at reactor cannon origin!
-      const flareSpr = sprites.explosionNova || sprites.explosionFireball;
-      if (flareSpr) {
-        const fSz = Math.round(56 * scaleY);
-        ctx.drawImage(flareSpr, Math.round(beamX - fSz * 0.42), Math.round(beamY - fSz * 0.5), fSz, fSz);
-      }
-      ctx.restore();
-    }
   }
 }

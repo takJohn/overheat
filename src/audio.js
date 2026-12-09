@@ -21,7 +21,8 @@ const SFX_FILES = {
   scattergun3: '/audio/sfx/scattergun_3.wav',
   plasma: '/audio/sfx/plasma.m4a',
   missile: '/audio/sfx/missile.m4a',
-  railgun: '/audio/sfx/railgun.wav',
+  railgun: '/audio/sfx/railgun.m4a',
+  railgunZap: '/audio/sfx/railgun_zap.m4a',
   explosionSm: '/audio/sfx/explosion_sm.m4a',
   explosionLg: '/audio/sfx/explosion_lg.m4a',
   explosion3: '/audio/sfx/explosion_3.m4a',
@@ -362,85 +363,17 @@ class SoundEngine {
 
   playRailgun() {
     if (!this._ready()) return;
-    const now = this.ctx.currentTime;
+    // Clean, punchy 2-stage Gauss Cannon: sharp sci-fi zap at 0ms + full-scale booming artillery cannon + pure sub-drop!
+    this._playSample('railgunZap', 0.92, 1.12, 0.02, 0, 0.0);
+    this._playSample('railgun', 1.35, 0.84, 0.02, 0.02, 0.105);
+    this._subDrop(115, 26, 0.48, 1.1);
+  }
 
-    // 1. SHARP INITIAL FIRE CRACK (0ms–70ms: razor-crisp electromagnetic trigger snap!)
-    this._playSample('railgun', 1.55, 1.08, 0.02, 0, 0.14);
-    if (this.noiseBuffer) {
-      const snap = this.ctx.createBufferSource();
-      snap.buffer = this.noiseBuffer;
-      const hp = this.ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.setValueAtTime(2200, now);
-      const sg = this.ctx.createGain();
-      sg.gain.setValueAtTime(1.15, now);
-      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-      snap.connect(hp);
-      hp.connect(sg);
-      sg.connect(this.master);
-      snap.start(now);
-      snap.stop(now + 0.075);
-    }
-
-    // 2. MASSIVE BASSY SHOCKWAVE TAIL (blooms 25ms right after the sharp crack!)
-    const tBoom = now + 0.025;
-    this._playSample('explosionLg', 1.65, 0.56, 0.02, 0.025, 0.0);
-    this._playSample('scattergun1', 1.45, 0.48, 0.02, 0.025, 0.08);
-    this._playSample('armorBreak', 1.3, 0.52, 0.02, 0.02, 0.04);
-
-    // Dual chest-rattling sub-bass cannon drop (135Hz -> 24Hz)
-    this._subDrop(135, 24, 0.68, 1.85);
-    this._subDrop(88, 22, 0.72, 1.5);
-
-    // Deep low-passed shockwave rumble tail
-    if (this.noiseBuffer) {
-      const nSrc = this.ctx.createBufferSource();
-      nSrc.buffer = this.noiseBuffer;
-      const lpNoise = this.ctx.createBiquadFilter();
-      lpNoise.type = 'lowpass';
-      lpNoise.frequency.setValueAtTime(420, tBoom);
-      lpNoise.frequency.exponentialRampToValueAtTime(75, tBoom + 0.55);
-      lpNoise.Q.value = 1.8;
-      const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(1.6, tBoom);
-      ng.gain.exponentialRampToValueAtTime(0.001, tBoom + 0.58);
-      nSrc.connect(lpNoise);
-      lpNoise.connect(ng);
-      ng.connect(this.master);
-      nSrc.start(tBoom);
-      nSrc.stop(tBoom + 0.6);
-    }
-
-    // Overdriven sub-bass electromagnetic growl tail (220Hz / 112Hz -> 48Hz / 24Hz)
-    const shaper = this.ctx.createWaveShaper();
-    const curve = new Float32Array(256);
-    for (let i = 0; i < 256; i++) {
-      const x = (i * 2) / 256 - 1;
-      curve[i] = Math.tanh(x * 4.5);
-    }
-    shaper.curve = curve;
-
-    const lp = this.ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(540, tBoom);
-    lp.frequency.exponentialRampToValueAtTime(95, tBoom + 0.64);
-    lp.Q.value = 3.2;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(1.25, tBoom);
-    g.gain.exponentialRampToValueAtTime(0.001, tBoom + 0.66);
-    shaper.connect(lp);
-    lp.connect(g);
-    g.connect(this.master);
-
-    for (const freq of [220, 112]) {
-      const osc = this.ctx.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, tBoom);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.22, tBoom + 0.62);
-      osc.connect(shaper);
-      osc.start(tBoom);
-      osc.stop(tBoom + 0.66);
-    }
+  playGrenadeLaunch() {
+    if (!this._ready()) return;
+    // Chunky Metal Slug mortar-tube "THOOMP!"
+    this._playSample('scattergun2', 0.72, 0.62, 0.06, 0, 0.08);
+    this._subDrop(165, 52, 0.16, 0.75);
   }
 
   playBoost() {
