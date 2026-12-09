@@ -1192,18 +1192,22 @@ export class GameWorld {
       ctx.restore();
     }
 
-    // 11. Floating Score / Callout Text (clamped inside viewport so edge popups like "HULL DAMAGE!" never clip!)
+    // 11. Floating Score / Callout Text (clamped inside viewport & below top HUD band so popups never clip!)
     ctx.font = 'bold 7px monospace';
     ctx.textAlign = 'center';
     for (const ft of this.floatingTexts) {
       const alpha = clamp(ft.life / ft.maxLife, 0, 1);
       const halfW = ctx.measureText(ft.text).width * 0.5;
       const drawX = Math.round(clamp(ft.x, halfW + 4, WIDTH - halfW - 4));
-      const drawY = Math.round(clamp(ft.y, 12, HEIGHT - 6));
+      const drawY = Math.round(clamp(ft.y, 44, HEIGHT - 8));
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = '#000000';
-      ctx.fillText(ft.text, drawX + 1, drawY + 1);
+      // Crisp 1px dark outline for high contrast over both bright beams and dark factory backgrounds
+      ctx.fillStyle = '#07090f';
+      ctx.fillText(ft.text, drawX - 1, drawY);
+      ctx.fillText(ft.text, drawX + 1, drawY);
+      ctx.fillText(ft.text, drawX, drawY - 1);
+      ctx.fillText(ft.text, drawX, drawY + 1);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, drawX, drawY);
       ctx.restore();
@@ -1491,8 +1495,11 @@ export class Player {
     }
     if (this.heat >= 100 && prev < 100) {
       this.overheatReadyNotified = true;
+      this.redZoneCueTimer = 0;
+      // Clear any fading RED ZONE callout so READY! never overlaps it
+      this.world.floatingTexts = this.world.floatingTexts.filter((ft) => !ft.text.includes('RED ZONE'));
       audio.playConfirm();
-      this.world.addFloatingText(this.x, this.y - 24, `${this.mech.specialName} READY!`, this.mech.accent, 1.45);
+      this.world.addFloatingText(this.x, this.y - 24, `${this.mech.specialName} READY!`, this.mech.accent, 1.35);
       this.world.spawnSparks(this.x, this.y, 14, this.mech.accent);
     }
   }
@@ -1500,7 +1507,12 @@ export class Player {
   triggerThermalVent() {
     this.heat = 100;
     this.overheatReadyNotified = false;
+    this.redZoneCueTimer = 0;
     this.hasFiredOverheatOnce = true;
+    // Clear any lingering READY! / RED ZONE text immediately so the special activation callout is crisp and solo
+    this.world.floatingTexts = this.world.floatingTexts.filter(
+      (ft) => !ft.text.includes('READY!') && !ft.text.includes('RED ZONE')
+    );
 
     if (this.mech.specialId === 'overdrive') {
       // VX-09 RAZORWING: HYPER OVERDRIVE — bullet-clearing pulse + 4.5s zero-lockout overdrive!
@@ -1647,8 +1659,8 @@ export class Player {
     this.world.triggerFlash(0.32, PALETTE.m2);
     this.world.spawnSparks(this.x, this.y, 16, PALETTE.m2, -45, -20);
     this.world.spawnSparks(this.x, this.y, 8, PALETTE.y3, -30, -35);
-    const hasTopCue = (this.isOverheatReady() && !this.hasFiredOverheatOnce) || this.redZoneCueTimer > 0;
-    this.world.addFloatingText(this.x, hasTopCue ? this.y + 24 : this.y - 22, 'HULL DAMAGE!', PALETTE.m2, 1.15);
+    // Always pop HULL DAMAGE! cleanly below the mech in bright high-contrast coral-pink so it never collides with GRAZE or top cues
+    this.world.addFloatingText(this.x, this.y + 24, 'HULL DAMAGE!', '#ff6699', 1.15);
 
     if (this.hp <= 0) {
       // Trigger dramatic 1.85s chain-explosion meltdown before Game Over screen!
