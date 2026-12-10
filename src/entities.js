@@ -145,12 +145,13 @@ export class GameWorld {
   }
 
   triggerHitstop(frames = 2) {
-    this.hitstop = Math.max(this.hitstop, frames / 60);
+    this.hitstop = Math.max(this.hitstop, (frames * 1.15) / 60);
   }
 
   addShake(mag, dx = 0, dy = 0) {
-    if (mag >= this.shakeMag) {
-      this.shakeMag = Math.min(14, mag);
+    const scaled = mag * 1.15;
+    if (scaled >= this.shakeMag) {
+      this.shakeMag = Math.min(15, scaled);
       this.shakeDirX = dx;
       this.shakeDirY = dy;
     }
