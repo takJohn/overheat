@@ -451,6 +451,95 @@ class SoundEngine {
     this._subDrop(160, 18, 0.95, 0.95);
   }
 
+  playSolarFlamethrower(duration = 1.3) {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+
+    // 1. Explosive "FWOOOSH!" fuel-ignition blast at 0ms
+    this._playSample('explosionLg', 0.95, 0.75, 0.0);
+    this._playSample('missile', 1.1, 0.62, 0.0);
+    this._subDrop(135, 32, 0.45, 0.85);
+
+    if (!this.noiseBuffer) return;
+
+    // 2. Sustained turbulent roaring flame body (deep lowpass roar + high-pressure bandpass jet hiss)
+    const roarSrc = this.ctx.createBufferSource();
+    roarSrc.buffer = this.noiseBuffer;
+    roarSrc.loop = true;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(520, now);
+    lp.Q.value = 1.8;
+
+    // 16Hz flame-flutter LFO modulating the roar cutoff for organic billowing fire!
+    const lfo = this.ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(16, now);
+    const lfoGain = this.ctx.createGain();
+    lfoGain.gain.setValueAtTime(190, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(lp.frequency);
+
+    const roarGain = this.ctx.createGain();
+    roarGain.gain.setValueAtTime(0.01, now);
+    roarGain.gain.linearRampToValueAtTime(0.88, now + 0.06);
+    roarGain.gain.setValueAtTime(0.82, now + Math.max(0.15, duration - 0.25));
+    roarGain.gain.exponentialRampToValueAtTime(0.001, now + duration + 0.08);
+
+    roarSrc.connect(lp);
+    lp.connect(roarGain);
+    roarGain.connect(this.master);
+
+    // 3. Scorching pressurized jet-flame hiss & crackle layer
+    const hissSrc = this.ctx.createBufferSource();
+    hissSrc.buffer = this.noiseBuffer;
+    hissSrc.loop = true;
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1550, now);
+    bp.Q.value = 0.85;
+
+    const hissGain = this.ctx.createGain();
+    hissGain.gain.setValueAtTime(0.01, now);
+    hissGain.gain.linearRampToValueAtTime(0.56, now + 0.08);
+    hissGain.gain.setValueAtTime(0.5, now + Math.max(0.15, duration - 0.28));
+    hissGain.gain.exponentialRampToValueAtTime(0.001, now + duration + 0.05);
+
+    hissSrc.connect(bp);
+    bp.connect(hissGain);
+    hissGain.connect(this.master);
+
+    // 4. Deep chest-thumping furnace sub-rumble throughout the entire 1.3s stream
+    const subOsc = this.ctx.createOscillator();
+    subOsc.type = 'sawtooth';
+    subOsc.frequency.setValueAtTime(52, now);
+    subOsc.frequency.linearRampToValueAtTime(38, now + duration);
+    const subLp = this.ctx.createBiquadFilter();
+    subLp.type = 'lowpass';
+    subLp.frequency.setValueAtTime(130, now);
+    const subGain = this.ctx.createGain();
+    subGain.gain.setValueAtTime(0.01, now);
+    subGain.gain.linearRampToValueAtTime(0.42, now + 0.07);
+    subGain.gain.setValueAtTime(0.38, now + Math.max(0.15, duration - 0.25));
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + duration + 0.06);
+
+    subOsc.connect(subLp);
+    subLp.connect(subGain);
+    subGain.connect(this.master);
+
+    const stopAt = now + duration + 0.12;
+    roarSrc.start(now);
+    roarSrc.stop(stopAt);
+    lfo.start(now);
+    lfo.stop(stopAt);
+    hissSrc.start(now);
+    hissSrc.stop(stopAt);
+    subOsc.start(now);
+    subOsc.stop(stopAt);
+  }
+
   playPlayerHit() {
     // Loud brutal metallic hull crunch + heavy sub-slam + cockpit warning chime
     this._playSample('armorBreak', 1.25, 0.78, 0.04);

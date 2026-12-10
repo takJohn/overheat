@@ -1680,8 +1680,7 @@ export class Player {
       this.squashX = 0.82;
       this.squashY = 1.2;
       this.vx -= 55;
-      audio.playThermalVent();
-      audio.playRailgun();
+      audio.playSolarFlamethrower(this.megaBeamDuration);
       this.world.triggerHitstop(4);
       this.world.addShake(11, -1, 0);
       this.world.triggerFlash(0.38, '#ffe0a3');
