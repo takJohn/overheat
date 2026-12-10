@@ -455,87 +455,103 @@ class SoundEngine {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
 
-    // 1. Explosive "FWOOOSH!" fuel-ignition blast at 0ms
-    this._playSample('explosionLg', 0.95, 0.75, 0.0);
-    this._playSample('missile', 1.1, 0.62, 0.0);
-    this._subDrop(135, 32, 0.45, 0.85);
+    // 1. Massive low-end "FWOOOSH!" fuel-ignition boom at 0ms
+    this._playSample('explosionLg', 1.15, 0.62, 0.0);
+    this._playSample('missile', 1.15, 0.56, 0.0);
+    this._subDrop(145, 26, 0.58, 1.15);
 
     if (!this.noiseBuffer) return;
 
-    // 2. Sustained turbulent roaring flame body (deep lowpass roar + high-pressure bandpass jet hiss)
+    // 2. Deep turbulent roaring flame body (shifted lower for heavy furnace weight!)
     const roarSrc = this.ctx.createBufferSource();
     roarSrc.buffer = this.noiseBuffer;
     roarSrc.loop = true;
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(520, now);
-    lp.Q.value = 1.8;
+    lp.frequency.setValueAtTime(380, now);
+    lp.Q.value = 2.0;
 
-    // 16Hz flame-flutter LFO modulating the roar cutoff for organic billowing fire!
+    // 15Hz flame-flutter LFO modulating the roar cutoff for organic billowing fire!
     const lfo = this.ctx.createOscillator();
     lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(16, now);
+    lfo.frequency.setValueAtTime(15, now);
     const lfoGain = this.ctx.createGain();
-    lfoGain.gain.setValueAtTime(190, now);
+    lfoGain.gain.setValueAtTime(155, now);
     lfo.connect(lfoGain);
     lfoGain.connect(lp.frequency);
 
     const roarGain = this.ctx.createGain();
     roarGain.gain.setValueAtTime(0.01, now);
-    roarGain.gain.linearRampToValueAtTime(0.88, now + 0.06);
-    roarGain.gain.setValueAtTime(0.82, now + Math.max(0.15, duration - 0.25));
-    roarGain.gain.exponentialRampToValueAtTime(0.001, now + duration + 0.08);
+    roarGain.gain.linearRampToValueAtTime(1.05, now + 0.05);
+    roarGain.gain.setValueAtTime(0.98, now + Math.max(0.15, duration - 0.25));
+    roarGain.gain.exponentialRampToValueAtTime(0.001, now + duration + 0.1);
 
     roarSrc.connect(lp);
     lp.connect(roarGain);
     roarGain.connect(this.master);
 
-    // 3. Scorching pressurized jet-flame hiss & crackle layer
+    // 3. Controlled pressurized jet-flame hiss & crackle layer (tucked behind the bass roar)
     const hissSrc = this.ctx.createBufferSource();
     hissSrc.buffer = this.noiseBuffer;
     hissSrc.loop = true;
 
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1550, now);
+    bp.frequency.setValueAtTime(1350, now);
     bp.Q.value = 0.85;
 
     const hissGain = this.ctx.createGain();
     hissGain.gain.setValueAtTime(0.01, now);
-    hissGain.gain.linearRampToValueAtTime(0.56, now + 0.08);
-    hissGain.gain.setValueAtTime(0.5, now + Math.max(0.15, duration - 0.28));
+    hissGain.gain.linearRampToValueAtTime(0.42, now + 0.08);
+    hissGain.gain.setValueAtTime(0.36, now + Math.max(0.15, duration - 0.28));
     hissGain.gain.exponentialRampToValueAtTime(0.001, now + duration + 0.05);
 
     hissSrc.connect(bp);
     bp.connect(hissGain);
     hissGain.connect(this.master);
 
-    // 4. Deep chest-thumping furnace sub-rumble throughout the entire 1.3s stream
+    // 4a. Deep pure-sine subwoofer rumble (44Hz -> 30Hz) throughout the entire 1.3s stream
+    const deepSub = this.ctx.createOscillator();
+    deepSub.type = 'sine';
+    deepSub.frequency.setValueAtTime(44, now);
+    deepSub.frequency.linearRampToValueAtTime(30, now + duration);
+    const deepSubGain = this.ctx.createGain();
+    deepSubGain.gain.setValueAtTime(0.01, now);
+    deepSubGain.gain.linearRampToValueAtTime(0.78, now + 0.05);
+    deepSubGain.gain.setValueAtTime(0.72, now + Math.max(0.15, duration - 0.25));
+    deepSubGain.gain.exponentialRampToValueAtTime(0.001, now + duration + 0.08);
+    deepSub.connect(deepSubGain);
+    deepSubGain.connect(this.master);
+
+    // 4b. Punchy low-mid furnace growl (88Hz -> 62Hz sawtooth) so the bass hits hard on laptop/phone speakers too!
     const subOsc = this.ctx.createOscillator();
     subOsc.type = 'sawtooth';
-    subOsc.frequency.setValueAtTime(52, now);
-    subOsc.frequency.linearRampToValueAtTime(38, now + duration);
+    subOsc.frequency.setValueAtTime(88, now);
+    subOsc.frequency.linearRampToValueAtTime(62, now + duration);
     const subLp = this.ctx.createBiquadFilter();
     subLp.type = 'lowpass';
-    subLp.frequency.setValueAtTime(130, now);
+    subLp.frequency.setValueAtTime(185, now);
+    subLp.Q.value = 1.4;
     const subGain = this.ctx.createGain();
     subGain.gain.setValueAtTime(0.01, now);
-    subGain.gain.linearRampToValueAtTime(0.42, now + 0.07);
-    subGain.gain.setValueAtTime(0.38, now + Math.max(0.15, duration - 0.25));
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + duration + 0.06);
+    subGain.gain.linearRampToValueAtTime(0.58, now + 0.06);
+    subGain.gain.setValueAtTime(0.52, now + Math.max(0.15, duration - 0.25));
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + duration + 0.07);
 
     subOsc.connect(subLp);
     subLp.connect(subGain);
     subGain.connect(this.master);
 
-    const stopAt = now + duration + 0.12;
+    const stopAt = now + duration + 0.14;
     roarSrc.start(now);
     roarSrc.stop(stopAt);
     lfo.start(now);
     lfo.stop(stopAt);
     hissSrc.start(now);
     hissSrc.stop(stopAt);
+    deepSub.start(now);
+    deepSub.stop(stopAt);
     subOsc.start(now);
     subOsc.stop(stopAt);
   }
