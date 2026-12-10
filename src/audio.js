@@ -60,6 +60,10 @@ class SoundEngine {
     this.lastGatlingTime = 0;
     this.lastGrazeTime = 0;
     this.lastHitTime = 0;
+    this.lastMissileLockTime = 0;
+    this.lastShieldDeflectTime = 0;
+    this.lastSiegeChargeTime = 0;
+    this.lastSiegeFireTime = 0;
   }
 
   _resolveUrl(url) {
@@ -575,6 +579,328 @@ class SoundEngine {
 
   playConfirm() {
     this._playSample('uiConfirm', 0.62, 1.0, 0.0);
+  }
+
+  // =========================================================
+  // STAGE 2 (SKY FOUNDRY) — 90s ARCADE / NEO-GEO SYNTH + LAYERED SFX
+  // =========================================================
+
+  playMissileLock() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastMissileLockTime < 0.09) return;
+    this.lastMissileLockTime = now;
+
+    // Crisp arcade 2-tone targeting radar lock-on chirp (distinct from siren & graze)
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2200, now);
+    bp.Q.value = 1.2;
+    bp.connect(this.master);
+
+    const tones = [
+      { offset: 0.0, fStart: 1320, fEnd: 1760, dur: 0.048, vol: 0.24 },
+      { offset: 0.062, fStart: 1760, fEnd: 2349, dur: 0.072, vol: 0.28 },
+    ];
+
+    for (const tone of tones) {
+      const t = now + tone.offset;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(tone.fStart, t);
+      osc.frequency.setValueAtTime(tone.fEnd, t + tone.dur * 0.42);
+
+      const sub = this.ctx.createOscillator();
+      sub.type = 'triangle';
+      sub.frequency.setValueAtTime(tone.fStart * 0.5, t);
+      sub.frequency.setValueAtTime(tone.fEnd * 0.5, t + tone.dur * 0.42);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(tone.vol, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.001, t + tone.dur);
+
+      const subG = this.ctx.createGain();
+      subG.gain.setValueAtTime(0.001, t);
+      subG.gain.linearRampToValueAtTime(tone.vol * 0.55, t + 0.004);
+      subG.gain.exponentialRampToValueAtTime(0.001, t + tone.dur);
+
+      osc.connect(g);
+      g.connect(bp);
+      sub.connect(subG);
+      subG.connect(this.master);
+
+      osc.start(t);
+      osc.stop(t + tone.dur + 0.015);
+      sub.start(t);
+      sub.stop(t + tone.dur + 0.015);
+    }
+
+    // Subtle crisp tactile click accent
+    this._playSample('uiSelect', 0.2, 1.55, 0.03, 0);
+  }
+
+  playShieldDeflect() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    // Rate-limited (~85ms) so rapid gatling / scattergun fire never clips or fatigues
+    if (now - this.lastShieldDeflectTime < 0.085) return;
+    this.lastShieldDeflectTime = now;
+
+    const v = 0.94 + Math.random() * 0.14;
+
+    // 1. Crystalline energy-shield fundamental ping
+    const osc1 = this.ctx.createOscillator();
+    osc1.type = 'triangle';
+    osc1.frequency.setValueAtTime(1480 * v, now);
+    osc1.frequency.exponentialRampToValueAtTime(1920 * v, now + 0.02);
+    osc1.frequency.exponentialRampToValueAtTime(1240 * v, now + 0.11);
+
+    const g1 = this.ctx.createGain();
+    g1.gain.setValueAtTime(0.001, now);
+    g1.gain.linearRampToValueAtTime(0.24, now + 0.004);
+    g1.gain.exponentialRampToValueAtTime(0.001, now + 0.115);
+
+    osc1.connect(g1);
+    g1.connect(this.master);
+    osc1.start(now);
+    osc1.stop(now + 0.125);
+
+    // 2. Inharmonic metallic/glass overtone shimmer (ratio ~2.32)
+    const osc2 = this.ctx.createOscillator();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(3430 * v, now);
+    osc2.frequency.exponentialRampToValueAtTime(2650 * v, now + 0.075);
+
+    const g2 = this.ctx.createGain();
+    g2.gain.setValueAtTime(0.001, now);
+    g2.gain.linearRampToValueAtTime(0.12, now + 0.003);
+    g2.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+
+    osc2.connect(g2);
+    g2.connect(this.master);
+    osc2.start(now);
+    osc2.stop(now + 0.09);
+
+    // 3. Tight resonant ricochet spark transient
+    if (this.noiseBuffer) {
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(3800 * v, now);
+      bp.Q.value = 5.0;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.22, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.036);
+      nSrc.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.master);
+      nSrc.start(now);
+      nSrc.stop(now + 0.045);
+    }
+
+    // 4. High-pitched shimmer sample accent
+    this._playSample('graze', 0.24, 1.75 * v, 0.05);
+  }
+
+  playSiegeCharge(duration = 1.0) {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastSiegeChargeTime < 0.15) return;
+    this.lastSiegeChargeTime = now;
+
+    const dur = Math.max(0.35, Math.min(2.0, duration));
+    const stopAt = now + dur + 0.05;
+
+    // 1. Rising sawtooth plasma-rail turbine hum through sweeping resonant lowpass
+    const saw = this.ctx.createOscillator();
+    saw.type = 'sawtooth';
+    saw.frequency.setValueAtTime(75, now);
+    saw.frequency.exponentialRampToValueAtTime(420, now + dur);
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(240, now);
+    lp.frequency.exponentialRampToValueAtTime(2600, now + dur);
+    lp.Q.value = 4.2;
+
+    const sawGain = this.ctx.createGain();
+    sawGain.gain.setValueAtTime(0.01, now);
+    sawGain.gain.linearRampToValueAtTime(0.32, now + dur * 0.82);
+    sawGain.gain.linearRampToValueAtTime(0.42, now + dur * 0.96);
+    sawGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.03);
+
+    saw.connect(lp);
+    lp.connect(sawGain);
+    sawGain.connect(this.master);
+
+    // 2. Accelerating high-voltage capacitor whine with rising tremolo pulse
+    const whine = this.ctx.createOscillator();
+    whine.type = 'triangle';
+    whine.frequency.setValueAtTime(220, now);
+    whine.frequency.exponentialRampToValueAtTime(1320, now + dur);
+
+    const trem = this.ctx.createOscillator();
+    trem.type = 'sine';
+    trem.frequency.setValueAtTime(10, now);
+    trem.frequency.exponentialRampToValueAtTime(28, now + dur);
+
+    const tremDepth = this.ctx.createGain();
+    tremDepth.gain.setValueAtTime(0.004, now);
+    tremDepth.gain.linearRampToValueAtTime(0.08, now + dur * 0.88);
+    tremDepth.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.02);
+
+    const whineGain = this.ctx.createGain();
+    whineGain.gain.setValueAtTime(0.01, now);
+    whineGain.gain.linearRampToValueAtTime(0.19, now + dur * 0.9);
+    whineGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.03);
+
+    trem.connect(tremDepth);
+    tremDepth.connect(whineGain.gain);
+    whine.connect(whineGain);
+    whineGain.connect(this.master);
+
+    // 3. Sub-bass pressure build
+    const sub = this.ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(48, now);
+    sub.frequency.exponentialRampToValueAtTime(108, now + dur);
+
+    const subGain = this.ctx.createGain();
+    subGain.gain.setValueAtTime(0.01, now);
+    subGain.gain.linearRampToValueAtTime(0.34, now + dur * 0.92);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.025);
+
+    sub.connect(subGain);
+    subGain.connect(this.master);
+
+    // 4. Pressurized plasma air-intake hiss
+    if (this.noiseBuffer) {
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = this.noiseBuffer;
+      nSrc.loop = true;
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(900, now);
+      bp.frequency.exponentialRampToValueAtTime(3200, now + dur);
+      bp.Q.value = 2.0;
+
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.005, now);
+      nGain.gain.linearRampToValueAtTime(0.16, now + dur * 0.92);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.025);
+
+      nSrc.connect(bp);
+      bp.connect(nGain);
+      nGain.connect(this.master);
+      nSrc.start(now);
+      nSrc.stop(stopAt);
+    }
+
+    saw.start(now);
+    saw.stop(stopAt);
+    whine.start(now);
+    whine.stop(stopAt);
+    trem.start(now);
+    trem.stop(stopAt);
+    sub.start(now);
+    sub.stop(stopAt);
+  }
+
+  playSiegeFire(duration = 0.88) {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastSiegeFireTime < 0.12) return;
+    this.lastSiegeFireTime = now;
+
+    const dur = Math.max(0.35, Math.min(2.0, duration));
+    const stopAt = now + dur + 0.12;
+
+    // 1. Massive bass-rich plasma-rail initial discharge blast (deeper & heavier than player railgun)
+    this._playSample('railgunZap', 0.92, 0.9, 0.02, 0, 0.0);
+    this._playSample('railgun', 1.2, 0.72, 0.02, 0.015, 0.09);
+    this._playSample('explosionLg', 0.82, 0.76, 0.02, 0.02);
+    this._subDrop(140, 24, 0.62, 1.05);
+
+    // 2. Sustained electric-plasma beam buzz (sawtooth through resonant bandpass)
+    const beamOsc = this.ctx.createOscillator();
+    beamOsc.type = 'sawtooth';
+    beamOsc.frequency.setValueAtTime(112, now);
+    beamOsc.frequency.linearRampToValueAtTime(76, now + dur);
+
+    const beamBp = this.ctx.createBiquadFilter();
+    beamBp.type = 'bandpass';
+    beamBp.frequency.setValueAtTime(540, now);
+    beamBp.frequency.linearRampToValueAtTime(300, now + dur);
+    beamBp.Q.value = 2.2;
+
+    const beamGain = this.ctx.createGain();
+    beamGain.gain.setValueAtTime(0.01, now);
+    beamGain.gain.linearRampToValueAtTime(0.42, now + 0.03);
+    beamGain.gain.setValueAtTime(0.38, now + Math.max(0.12, dur - 0.18));
+    beamGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.08);
+
+    beamOsc.connect(beamBp);
+    beamBp.connect(beamGain);
+    beamGain.connect(this.master);
+
+    // 3. Deep pure-sine sub foundation during the active beam window
+    const subOsc = this.ctx.createOscillator();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(54, now);
+    subOsc.frequency.linearRampToValueAtTime(34, now + dur);
+
+    const subGain = this.ctx.createGain();
+    subGain.gain.setValueAtTime(0.01, now);
+    subGain.gain.linearRampToValueAtTime(0.56, now + 0.03);
+    subGain.gain.setValueAtTime(0.5, now + Math.max(0.12, dur - 0.18));
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.08);
+
+    subOsc.connect(subGain);
+    subGain.connect(this.master);
+
+    // 4. High-energy plasma crackle & shimmer tail
+    if (this.noiseBuffer) {
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = this.noiseBuffer;
+      nSrc.loop = true;
+
+      const crackleBp = this.ctx.createBiquadFilter();
+      crackleBp.type = 'bandpass';
+      crackleBp.frequency.setValueAtTime(1850, now);
+      crackleBp.frequency.linearRampToValueAtTime(920, now + dur);
+      crackleBp.Q.value = 1.4;
+
+      const lfo = this.ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(24, now);
+      const lfoGain = this.ctx.createGain();
+      lfoGain.gain.setValueAtTime(260, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(crackleBp.frequency);
+
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.01, now);
+      nGain.gain.linearRampToValueAtTime(0.28, now + 0.03);
+      nGain.gain.setValueAtTime(0.24, now + Math.max(0.12, dur - 0.2));
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.06);
+
+      nSrc.connect(crackleBp);
+      crackleBp.connect(nGain);
+      nGain.connect(this.master);
+
+      nSrc.start(now);
+      nSrc.stop(stopAt);
+      lfo.start(now);
+      lfo.stop(stopAt);
+    }
+
+    beamOsc.start(now);
+    beamOsc.stop(stopAt);
+    subOsc.start(now);
+    subOsc.stop(stopAt);
   }
 }
 

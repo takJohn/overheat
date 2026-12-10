@@ -453,7 +453,9 @@ function frame(now) {
     return;
   }
 
-  const carW = (sprites.trainCar ? sprites.trainCar.width * 0.5 : 176) - 4;
+  const carW = stage && stage.stageNum === 2
+    ? ((sprites.skywayDeck ? sprites.skywayDeck.width * 0.5 : 192) - 2)
+    : ((sprites.trainCar ? sprites.trainCar.width * 0.5 : 176) - 4);
 
   // Render logical 480x270 game space at 2x HD (960x540) for razor-sharp sprites & round bullets
   ctx.save();

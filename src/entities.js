@@ -134,6 +134,7 @@ export class GameWorld {
     this.hitsTaken = 0;
     this.grazeCount = 0;
     this.partBreaks = 0;
+    this.bulletsErased = 0;
     this.stageTime = 0;
     this.clearTime = 0;
     this.victoryDelay = 0;

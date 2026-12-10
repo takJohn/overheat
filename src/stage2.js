@@ -4,6 +4,149 @@ import { FloatingSupplyCrate } from './stage1.js';
 import { audio } from './audio.js';
 
 // =========================================================
+// STAGE 2 HELPERS — DENSITY CAPS & SOFT ARCADE BEAM VFX
+// =========================================================
+
+function countActiveMissiles(world) {
+  let n = 0;
+  for (const e of world.enemies) {
+    if (!e.dead && e instanceof EnemyHomingMissile) n++;
+  }
+  return n;
+}
+
+function countActiveByClass(world, Cls) {
+  let n = 0;
+  for (const e of world.enemies) {
+    if (!e.dead && e instanceof Cls) n++;
+  }
+  return n;
+}
+
+function drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, locked, age, palette) {
+  const pulse = 0.55 + 0.45 * Math.sin(age * (locked ? 52 : 24));
+  const laneHalf = Math.max(4, Math.round(18 - frac * 10));
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Soft feathered horizontal danger-lane mist (no hard edges)
+  const laneGrad = ctx.createLinearGradient(0, muzzleY - laneHalf, 0, muzzleY + laneHalf);
+  laneGrad.addColorStop(0, palette.clear);
+  laneGrad.addColorStop(0.5, locked ? palette.laneLocked : palette.laneSoft);
+  laneGrad.addColorStop(1, palette.clear);
+  ctx.fillStyle = laneGrad;
+  ctx.fillRect(0, Math.round(muzzleY - laneHalf), muzzleX, laneHalf * 2);
+
+  // Sightline (dashed -> solid locked pulse)
+  ctx.strokeStyle = locked ? palette.lineLocked(0.58 + pulse * 0.4) : palette.lineSoft(0.28 + frac * 0.45);
+  ctx.lineWidth = locked ? 2.4 : 1.3;
+  ctx.setLineDash(locked ? [] : [6, 5]);
+  ctx.beginPath();
+  ctx.moveTo(muzzleX, muzzleY);
+  ctx.lineTo(0, muzzleY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Converging plasma filaments pulling into the muzzle
+  ctx.strokeStyle = palette.lineSoft(0.35 + frac * 0.45);
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < 4; i++) {
+    const a = age * 4.5 + i * (Math.PI * 0.5);
+    const rOuter = 24 * (1 - frac * 0.55) + 4;
+    const rInner = 4 + frac * 4;
+    ctx.beginPath();
+    ctx.moveTo(muzzleX + Math.cos(a) * rOuter, muzzleY + Math.sin(a) * rOuter);
+    ctx.lineTo(muzzleX + Math.cos(a) * rInner, muzzleY + Math.sin(a) * rInner);
+    ctx.stroke();
+  }
+
+  // Radial charging core orb
+  const cr = 7 + frac * 18;
+  const g = ctx.createRadialGradient(muzzleX, muzzleY, 1, muzzleX, muzzleY, cr);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(0.45, palette.orbMid);
+  g.addColorStop(1, palette.clear);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(muzzleX, muzzleY, cr, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, age, palette) {
+  const outerHalf = Math.max(8, beamH * 0.92);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Feathered vertical plasma gradient across the beam lane (zero harsh box edges)
+  const bg = ctx.createLinearGradient(0, muzzleY - outerHalf, 0, muzzleY + outerHalf);
+  bg.addColorStop(0, palette.clear);
+  bg.addColorStop(0.22, palette.beamOuter);
+  bg.addColorStop(0.42, palette.beamMid);
+  bg.addColorStop(0.5, '#ffffff');
+  bg.addColorStop(0.58, palette.beamMid);
+  bg.addColorStop(0.78, palette.beamOuter);
+  bg.addColorStop(1, palette.clear);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, Math.round(muzzleY - outerHalf), muzzleX, Math.round(outerHalf * 2));
+
+  // Rippling arcade plasma core wave + energy rings traveling leftward
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+  ctx.lineWidth = Math.max(2, beamH * 0.16);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  const amp = Math.max(1.2, beamH * 0.12);
+  for (let x = muzzleX; x >= 0; x -= 18) {
+    const wy = muzzleY + Math.sin(x * 0.065 + age * 46) * amp;
+    if (x === muzzleX) ctx.moveTo(x, wy);
+    else ctx.lineTo(x, wy);
+  }
+  ctx.stroke();
+
+  const ringPhase = (age * 460) % 56;
+  ctx.strokeStyle = palette.beamMid;
+  ctx.lineWidth = 1.6;
+  for (let rx = muzzleX - ringPhase; rx > 8; rx -= 56) {
+    ctx.beginPath();
+    ctx.ellipse(rx, muzzleY, 3.2, Math.max(4, beamH * 0.44), 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Blazing radial muzzle corona
+  const fg = ctx.createRadialGradient(muzzleX, muzzleY, 2, muzzleX, muzzleY, 30);
+  fg.addColorStop(0, '#ffffff');
+  fg.addColorStop(0.42, palette.orbMid);
+  fg.addColorStop(1, palette.clear);
+  ctx.fillStyle = fg;
+  ctx.beginPath();
+  ctx.arc(muzzleX, muzzleY, 30, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+const SIEGE_AMBER_PALETTE = {
+  clear: 'rgba(255, 80, 15, 0)',
+  laneSoft: 'rgba(255, 165, 55, 0.16)',
+  laneLocked: 'rgba(255, 130, 30, 0.28)',
+  lineSoft: (a) => `rgba(255, 200, 90, ${a.toFixed(3)})`,
+  lineLocked: (a) => `rgba(255, 165, 45, ${a.toFixed(3)})`,
+  orbMid: 'rgba(255, 155, 35, 0.9)',
+  beamOuter: 'rgba(255, 95, 20, 0.62)',
+  beamMid: 'rgba(255, 210, 95, 0.9)',
+};
+
+const BOW_CYAN_PALETTE = {
+  clear: 'rgba(0, 140, 255, 0)',
+  laneSoft: 'rgba(0, 220, 255, 0.15)',
+  laneLocked: 'rgba(0, 235, 255, 0.28)',
+  lineSoft: (a) => `rgba(110, 240, 255, ${a.toFixed(3)})`,
+  lineLocked: (a) => `rgba(0, 235, 255, ${a.toFixed(3)})`,
+  orbMid: 'rgba(0, 229, 255, 0.88)',
+  beamOuter: 'rgba(0, 175, 255, 0.6)',
+  beamMid: 'rgba(130, 248, 255, 0.9)',
+};
+
+// =========================================================
 // STAGE 2 ENEMIES — VIPER-CLASS ORBITAL STRIKE FORCE
 // =========================================================
 
@@ -49,8 +192,8 @@ class SpectreHunterDrone {
     this.vy = (this.y - prevY) / Math.max(0.001, dt);
 
     this.fireCd -= dt;
-    if (this.fireCd <= 0 && this.x > world.player.x + 28 && this.x < WIDTH - 14) {
-      this.fireCd = 1.25;
+    if (this.fireCd <= 0 && this.x > world.player.x + 36 && this.x < WIDTH - 26) {
+      this.fireCd = 1.35;
       const ang = Math.atan2(world.player.y - this.y, world.player.x - this.x);
       for (const off of [-0.09, 0.09]) {
         world.spawnEnemyBullet(
@@ -113,7 +256,9 @@ class ViperMissileCarrier {
     this.maxHp = 128;
     this.radius = 20;
     this.age = 0;
-    this.salvoCd = 1.05;
+    this.salvoCd = 1.25;
+    this.lockTimer = 0;
+    this.nextFromTop = true;
     this.salvoToggle = 0;
     this.hitFlash = 0;
     this.recoil = 0;
@@ -149,15 +294,28 @@ class ViperMissileCarrier {
     }
     this.y = clamp(this.baseY + Math.sin(this.age * 2.1) * 18, 42, TRAIN_DECK_Y - 52);
 
-    this.salvoCd -= dt;
-    if (this.salvoCd <= 0 && this.x < WIDTH - 14 && this.x > 60) {
-      this.salvoCd = 1.95;
-      this.recoil = 3.2;
-      const fromTop = this.salvoToggle++ % 2 === 0;
-      const my = this.y + (fromTop ? -14 : 14);
-      world.enemies.push(new EnemyHomingMissile(this.x - 6, my, Math.PI + (fromTop ? -0.52 : 0.52)));
-      world.spawnSmoke(this.x - 8, my, -24, fromTop ? -18 : 18, 3.5, true);
-      audio.playMissileLaunch();
+    if (this.lockTimer > 0) {
+      this.lockTimer -= dt;
+      if (this.lockTimer <= 0 && this.x < WIDTH - 18 && this.x > 54) {
+        this.salvoCd = 2.15;
+        this.recoil = 3.2;
+        const fromTop = this.nextFromTop;
+        const my = this.y + (fromTop ? -14 : 14);
+        world.enemies.push(new EnemyHomingMissile(this.x - 6, my, Math.PI + (fromTop ? -0.52 : 0.52)));
+        world.spawnSmoke(this.x - 8, my, -24, fromTop ? -18 : 18, 3.5, true);
+        audio.playMissileLaunch();
+      }
+    } else {
+      this.salvoCd -= dt;
+      if (this.salvoCd <= 0 && this.x < WIDTH - 26 && this.x > 72) {
+        if (countActiveMissiles(world) < 3) {
+          this.nextFromTop = this.salvoToggle++ % 2 === 0;
+          this.lockTimer = 0.34;
+          audio.playMissileLock?.();
+        } else {
+          this.salvoCd = 0.75;
+        }
+      }
     }
 
     if (this.hp < this.maxHp * 0.45 && Math.random() < 0.25) {
@@ -189,6 +347,28 @@ class ViperMissileCarrier {
     }
 
     ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+    if (this.lockTimer > 0) {
+      const frac = 1 - clamp(this.lockTimer / 0.34, 0, 1);
+      const lx = rx - 8;
+      const ly = ry + (this.nextFromTop ? -14 : 14);
+      const r = 11 - frac * 6;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(255, 80, 130, ${(0.55 + frac * 0.45).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(lx, ly, r, 0, Math.PI * 2);
+      ctx.stroke();
+      const lg = ctx.createRadialGradient(lx, ly, 1, lx, ly, 8);
+      lg.addColorStop(0, '#ffffff');
+      lg.addColorStop(0.5, 'rgba(255, 65, 115, 0.85)');
+      lg.addColorStop(1, 'rgba(255, 40, 95, 0)');
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
     if (this.hitFlash > 0) {
       const wm = world.sprites.whiteMasks?.enemyViper || spr;
       ctx.save();
@@ -244,12 +424,12 @@ class AegisLaserDrone {
     const hasPartner = this.partner && !this.partner.dead;
     if (this.isLeader && hasPartner) {
       this.beamTimer -= dt;
-      if (this.beamState === 'idle' && this.beamTimer <= 0 && this.x < WIDTH - 36 && this.x > 60) {
+      if (this.beamState === 'idle' && this.beamTimer <= 0 && this.x < WIDTH - 40 && this.x > 64) {
         this.beamState = 'charge';
-        this.beamTimer = 0.78;
+        this.beamTimer = 0.82;
       } else if (this.beamState === 'charge' && this.beamTimer <= 0) {
         this.beamState = 'fire';
-        this.beamTimer = 0.95;
+        this.beamTimer = 0.92;
         audio.playPlasma(true);
       } else if (this.beamState === 'fire') {
         // Check vertical tether beam collision with player!
@@ -263,14 +443,14 @@ class AegisLaserDrone {
         }
         if (this.beamTimer <= 0) {
           this.beamState = 'idle';
-          this.beamTimer = 1.4;
+          this.beamTimer = 1.45;
         }
       }
     } else {
       // Solo fallback: fire aimed cyan funnel bolts
       this.beamState = 'idle';
       this.fireCd -= dt;
-      if (this.fireCd <= 0 && this.x > world.player.x + 20 && this.x < WIDTH - 14) {
+      if (this.fireCd <= 0 && this.x > world.player.x + 32 && this.x < WIDTH - 24) {
         this.fireCd = 1.45;
         const ang = Math.atan2(world.player.y - this.y, world.player.x - this.x);
         world.spawnEnemyBullet(this.x - 10, this.y, Math.cos(ang) * 124, Math.sin(ang) * 124, 'cyan', 3.4);
@@ -288,16 +468,28 @@ class AegisLaserDrone {
       const y2 = Math.round(this.partner.y);
       if (this.beamState === 'charge') {
         const pulse = 0.5 + 0.5 * Math.sin(this.age * 36);
+        const frac = 1 - clamp(this.beamTimer / 0.82, 0, 1);
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.strokeStyle = `rgba(255, 60, 145, ${(0.35 + pulse * 0.45).toFixed(3)})`;
-        ctx.lineWidth = 1.2;
-        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = this.beamTimer < 0.28 ? 2.0 : 1.2;
+        ctx.setLineDash(this.beamTimer < 0.28 ? [] : [4, 4]);
         ctx.beginPath();
         ctx.moveTo(bx, y1);
         ctx.lineTo(bx, y2);
         ctx.stroke();
         ctx.setLineDash([]);
+        for (const ey of [y1, y2]) {
+          const r = 5 + frac * 7;
+          const eg = ctx.createRadialGradient(bx, ey, 1, bx, ey, r);
+          eg.addColorStop(0, '#ffffff');
+          eg.addColorStop(0.5, 'rgba(255, 55, 145, 0.85)');
+          eg.addColorStop(1, 'rgba(255, 40, 130, 0)');
+          ctx.fillStyle = eg;
+          ctx.beginPath();
+          ctx.arc(bx, ey, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       } else if (this.beamState === 'fire') {
         const flicker = 0.85 + 0.15 * Math.sin(this.age * 60);
@@ -315,6 +507,16 @@ class AegisLaserDrone {
         ctx.moveTo(bx, y1);
         ctx.lineTo(bx, y2);
         ctx.stroke();
+        for (const ey of [y1, y2]) {
+          const eg = ctx.createRadialGradient(bx, ey, 1, bx, ey, 11);
+          eg.addColorStop(0, '#ffffff');
+          eg.addColorStop(0.5, 'rgba(255, 55, 145, 0.85)');
+          eg.addColorStop(1, 'rgba(255, 40, 130, 0)');
+          ctx.fillStyle = eg;
+          ctx.beginPath();
+          ctx.arc(bx, ey, 11, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       }
     }
@@ -347,8 +549,9 @@ class SkywayMissileTurret {
     this.radius = 18;
     this.age = 0;
     this.shieldUp = true;
-    this.shieldTimer = 1.5;
-    this.fireCd = 0.9;
+    this.shieldTimer = 1.35;
+    this.preDropLocked = false;
+    this.fireCd = 0.85;
     this.hitFlash = 0;
     this.recoil = 0;
     this.dead = false;
@@ -362,6 +565,7 @@ class SkywayMissileTurret {
     if (this.shieldUp && !heavy) {
       // Front cyan energy shield deflects light primary fire (pierced by Heavy/Railgun/Overheat/Mortar!)
       world.spawnSparks(hx !== null ? hx : this.x - 16, hy !== null ? hy : this.y, 4, PALETTE.c2, -75, -25);
+      audio.playShieldDeflect?.();
       return;
     }
     this.hp -= dmg;
@@ -380,22 +584,36 @@ class SkywayMissileTurret {
 
     this.x -= 52 * dt;
 
-    // Cycle front energy shield up/down so players can time bursts or pierce it with heavy weapons
+    // Cycle front energy shield up/down with clear 0.45s pre-drop flicker + missile lock telegraph
     this.shieldTimer -= dt;
+    if (this.shieldUp && !this.preDropLocked && this.shieldTimer <= 0.45) {
+      this.preDropLocked = true;
+      if (this.x > 48 && this.x < WIDTH - 20 && countActiveMissiles(world) < 3) {
+        audio.playMissileLock?.();
+      }
+    }
     if (this.shieldTimer <= 0) {
       this.shieldUp = !this.shieldUp;
-      this.shieldTimer = this.shieldUp ? 1.55 : 1.85;
-      if (!this.shieldUp && this.x > 40 && this.x < WIDTH - 14) {
-        // Launch a shootable crimson homing missile when dropping shield!
-        world.enemies.push(new EnemyHomingMissile(this.x - 8, this.y - 16, Math.PI + 0.55));
-        world.spawnSmoke(this.x - 10, this.y - 16, -24, -20, 3.5, true);
-        this.recoil = 3.5;
-        audio.playMissileLaunch();
+      this.preDropLocked = false;
+      this.shieldTimer = this.shieldUp ? 1.65 : 2.15;
+      if (!this.shieldUp && this.x > 44 && this.x < WIDTH - 22) {
+        if (countActiveMissiles(world) < 3) {
+          // Launch a shootable crimson homing missile when dropping shield!
+          world.enemies.push(new EnemyHomingMissile(this.x - 8, this.y - 16, Math.PI + 0.55));
+          world.spawnSmoke(this.x - 10, this.y - 16, -24, -20, 3.5, true);
+          this.recoil = 3.5;
+          audio.playMissileLaunch();
+        } else {
+          // Fallback aimed cyan bolt if missile cap is already reached
+          const ang = Math.atan2(world.player.y - (this.y - 12), world.player.x - (this.x - 10));
+          world.spawnEnemyBullet(this.x - 12, this.y - 12, Math.cos(ang) * 128, Math.sin(ang) * 128, 'cyan', 3.4);
+          this.recoil = 2.8;
+        }
       }
     }
 
     this.fireCd -= dt;
-    if (this.fireCd <= 0 && !this.shieldUp && this.x > 30 && this.x < WIDTH - 16) {
+    if (this.fireCd <= 0 && !this.shieldUp && this.x > 44 && this.x < WIDTH - 22) {
       this.fireCd = 1.25;
       this.recoil = 3.0;
       const ang = Math.atan2(world.player.y - (this.y - 12), world.player.x - (this.x - 10));
@@ -420,24 +638,61 @@ class SkywayMissileTurret {
 
     ctx.drawImage(spr, dx, dy, sw, sh);
 
-    // Curved glowing cyan plasma energy shield arc when raised
+    // Curved glowing cyan plasma energy shield arc + pre-drop flicker / pre-raise shimmer telegraph
+    const sx = dx + 10;
+    const sy = dy + sh * 0.52;
     if (this.shieldUp) {
+      const preDrop = this.shieldTimer <= 0.45;
+      const flicker = preDrop ? (Math.sin(this.age * 58) > -0.15 ? 1.0 : 0.2) : 1.0;
+      const shAlpha = (0.48 + 0.2 * Math.sin(this.age * 16)) * flicker;
+      const arcR = preDrop ? 19 - (1 - this.shieldTimer / 0.45) * 2.5 : 20;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
-      const shAlpha = 0.45 + 0.2 * Math.sin(this.age * 16);
-      const sx = dx + 10;
-      const sy = dy + sh * 0.52;
-      ctx.strokeStyle = `rgba(0, 229, 255, ${(shAlpha * 0.55).toFixed(3)})`;
-      ctx.lineWidth = 6;
+      ctx.strokeStyle = preDrop
+        ? `rgba(140, 245, 255, ${(shAlpha * 0.72).toFixed(3)})`
+        : `rgba(0, 229, 255, ${(shAlpha * 0.55).toFixed(3)})`;
+      ctx.lineWidth = preDrop ? 5 : 6;
+      if (preDrop) ctx.setLineDash([4, 3]);
       ctx.beginPath();
-      ctx.arc(sx, sy, 20, Math.PI * 0.68, Math.PI * 1.32);
+      ctx.arc(sx, sy, arcR, Math.PI * 0.68, Math.PI * 1.32);
       ctx.stroke();
-      ctx.strokeStyle = `rgba(180, 252, 255, ${(shAlpha * 0.95).toFixed(3)})`;
+      ctx.setLineDash([]);
+      ctx.strokeStyle = preDrop
+        ? `rgba(255, 255, 255, ${(shAlpha * 0.95).toFixed(3)})`
+        : `rgba(180, 252, 255, ${(shAlpha * 0.95).toFixed(3)})`;
       ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, arcR, Math.PI * 0.72, Math.PI * 1.28);
+      ctx.stroke();
+
+      // Crimson lock-on pulse on top missile bay right before shield drops
+      if (preDrop) {
+        const frac = 1 - clamp(this.shieldTimer / 0.45, 0, 1);
+        const mx = rx - 6;
+        const my = dy + 4;
+        const mg = ctx.createRadialGradient(mx, my, 1, mx, my, 6 + frac * 6);
+        mg.addColorStop(0, '#ffffff');
+        mg.addColorStop(0.5, 'rgba(255, 65, 115, 0.88)');
+        mg.addColorStop(1, 'rgba(255, 40, 95, 0)');
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.arc(mx, my, 6 + frac * 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (this.shieldTimer <= 0.35) {
+      // Subtle reforming cyan shimmer right before shield snaps back up
+      const frac = 1 - clamp(this.shieldTimer / 0.35, 0, 1);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(0, 229, 255, ${(0.22 + frac * 0.38).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([3, 4]);
       ctx.beginPath();
       ctx.arc(sx, sy, 20, Math.PI * 0.72, Math.PI * 1.28);
       ctx.stroke();
+      ctx.setLineDash([]);
       ctx.restore();
     }
 
@@ -557,6 +812,11 @@ class EnemyHomingMissile {
       const mw = spr.width * 0.5;
       const mh = spr.height * 0.5;
       ctx.drawImage(spr, Math.round(-mw / 2), Math.round(-mh / 2), mw, mh);
+      if (this.hitFlash > 0) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(spr, Math.round(-mw / 2), Math.round(-mh / 2), mw, mh);
+      }
     }
     ctx.restore();
   }
@@ -584,6 +844,7 @@ class TitanStriderMidBoss {
     this.stateTimer = 1.4;
     this.salvoCd = 0.35;
     this.salvoCount = 0;
+    this.salvoLocked = false;
     this.fireCd = 0.45;
     this.recoil = 0;
     this.cycleCount = 0;
@@ -643,8 +904,9 @@ class TitanStriderMidBoss {
       if (this.stateTimer <= 0) {
         this.state = 'salvo';
         this.stateTimer = 2.6;
-        this.salvoCd = 0.28;
+        this.salvoCd = 0.42;
         this.salvoCount = 0;
+        this.salvoLocked = false;
       }
     } else if (this.state === 'salvo') {
       // Stride rhythmically on the Skyway Deck while launching dorsal shootable homing missiles!
@@ -654,13 +916,19 @@ class TitanStriderMidBoss {
       const enraged = this.hp < this.maxHp * 0.5;
       const maxSalvo = enraged ? 4 : 3;
       this.salvoCd -= dt;
+      if (!this.salvoLocked && this.salvoCount === 0 && this.salvoCd <= 0.3) {
+        this.salvoLocked = true;
+        audio.playMissileLock?.();
+      }
       if (this.salvoCd <= 0 && this.salvoCount < maxSalvo) {
-        this.salvoCd = enraged ? 0.4 : 0.5;
-        const mx = this.x + (this.salvoCount % 2 === 0 ? 4 : 18);
-        const my = this.y - 32;
-        world.enemies.push(new EnemyHomingMissile(mx, my, Math.PI + 0.65));
-        world.spawnSmoke(mx, my, -24, -26, 4.5, true);
-        audio.playMissileLaunch();
+        this.salvoCd = enraged ? 0.44 : 0.52;
+        if (countActiveMissiles(world) < 4) {
+          const mx = this.x + (this.salvoCount % 2 === 0 ? 4 : 18);
+          const my = this.y - 32;
+          world.enemies.push(new EnemyHomingMissile(mx, my, Math.PI + 0.65));
+          world.spawnSmoke(mx, my, -24, -26, 4.5, true);
+          audio.playMissileLaunch();
+        }
         this.salvoCount++;
       }
 
@@ -668,13 +936,13 @@ class TitanStriderMidBoss {
         this.cycleCount++;
         if (this.cycleCount % 2 === 1) {
           this.state = 'beam_charge';
-          this.stateTimer = 0.98;
-          audio.playWarning();
-          world.addFloatingText(this.x - 16, this.y - 42, 'SIEGE BEAM CHARGE!', '#ffaa33', 1.0);
+          this.stateTimer = 1.05;
+          audio.playSiegeCharge?.(1.05);
+          world.addFloatingText(this.x - 16, this.y - 42, 'SIEGE BEAM CHARGE!', '#ffaa33', 1.05);
         } else {
           this.state = 'flak';
           this.stateTimer = 2.4;
-          this.fireCd = 0.35;
+          this.fireCd = 0.48;
         }
       }
     } else if (this.state === 'beam_charge') {
@@ -682,18 +950,18 @@ class TitanStriderMidBoss {
       this.x += (384 - this.x) * Math.min(1, dt * 4.0);
       if (Math.random() < 0.55) {
         const ang = Math.random() * Math.PI * 2;
-        world.spawnSparks(this.x - 52 + Math.cos(ang) * 18, this.y - 6 + Math.sin(ang) * 18, 1, PALETTE.f2, -Math.cos(ang) * 65, -Math.sin(ang) * 65);
+        world.spawnSparks(this.x - 52 + Math.cos(ang) * 18, this.y + 4 + Math.sin(ang) * 18, 1, PALETTE.f2, -Math.cos(ang) * 65, -Math.sin(ang) * 65);
       }
       if (this.stateTimer <= 0) {
         this.state = 'beam_fire';
         this.stateTimer = 0.9;
         this.recoil = 7.0;
-        audio.playRailgun();
+        audio.playSiegeFire?.(0.9);
         world.addShake(9.0, -1, 0);
         world.triggerFlash(0.24, '#ffd080');
       }
     } else if (this.state === 'beam_fire') {
-      const beamY = this.y - 6;
+      const beamY = this.y + 4;
       const p = world.player;
       if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
         if (p.x < this.x - 42 && Math.abs(p.y - beamY) <= 17) {
@@ -702,8 +970,8 @@ class TitanStriderMidBoss {
       }
       if (this.stateTimer <= 0) {
         this.state = 'flak';
-        this.stateTimer = 2.2;
-        this.fireCd = 0.4;
+        this.stateTimer = 2.3;
+        this.fireCd = 0.5;
       }
     } else if (this.state === 'flak') {
       const targetX = 352 + Math.sin(this.age * 1.9) * 32;
@@ -711,7 +979,7 @@ class TitanStriderMidBoss {
 
       this.fireCd -= dt;
       if (this.fireCd <= 0) {
-        this.fireCd = 0.72;
+        this.fireCd = 0.78;
         this.recoil = 3.5;
         const aim = Math.atan2(world.player.y - (this.y - 12), world.player.x - (this.x - 36));
         for (const off of [-0.26, -0.09, 0.09, 0.26]) {
@@ -729,8 +997,9 @@ class TitanStriderMidBoss {
       if (this.stateTimer <= 0) {
         this.state = 'salvo';
         this.stateTimer = 2.6;
-        this.salvoCd = 0.3;
+        this.salvoCd = 0.42;
         this.salvoCount = 0;
+        this.salvoLocked = false;
       }
     }
   }
@@ -744,7 +1013,7 @@ class TitanStriderMidBoss {
     const rx = Math.round(this.x + this.recoil);
     const ry = Math.round(TRAIN_DECK_Y - sh * 0.5 + 2 + strideBob);
     const muzzleX = rx - Math.round(sw * 0.46);
-    const muzzleY = Math.round(this.y - 6);
+    const muzzleY = Math.round(this.y + 4);
 
     // Soft oval grounded shadow on the Skyway Deck
     ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
@@ -754,55 +1023,81 @@ class TitanStriderMidBoss {
 
     // Central Plasma-Rail Siege Cannon Telegraph OR Active Blazing Beam!
     if (this.state === 'beam_charge') {
-      const frac = 1 - clamp(this.stateTimer / 0.98, 0, 1);
+      const frac = 1 - clamp(this.stateTimer / 1.05, 0, 1);
       const locked = this.stateTimer <= 0.42;
-      const pulse = 0.55 + 0.45 * Math.sin(this.age * (locked ? 52 : 24));
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = locked
-        ? `rgba(255, 165, 45, ${(0.55 + pulse * 0.45).toFixed(3)})`
-        : `rgba(255, 200, 90, ${(0.25 + frac * 0.45).toFixed(3)})`;
-      ctx.lineWidth = locked ? 2.6 : 1.3;
-      ctx.setLineDash(locked ? [] : [6, 5]);
-      ctx.beginPath();
-      ctx.moveTo(muzzleX, muzzleY);
-      ctx.lineTo(0, muzzleY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      const cr = 6 + frac * 17;
-      const g = ctx.createRadialGradient(muzzleX, muzzleY, 1, muzzleX, muzzleY, cr);
-      g.addColorStop(0, '#ffffff');
-      g.addColorStop(0.45, 'rgba(255, 155, 35, 0.9)');
-      g.addColorStop(1, 'rgba(255, 70, 15, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(muzzleX, muzzleY, cr, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, locked, this.age, SIEGE_AMBER_PALETTE);
     } else if (this.state === 'beam_fire') {
       const ratio = clamp(this.stateTimer / 0.9, 0, 1);
-      const beamH = Math.max(5, Math.round(26 * Math.min(1, ratio * 3.5) * (0.92 + 0.1 * Math.sin(this.age * 55))));
+      const beamH = Math.max(6, Math.round(26 * Math.min(1, ratio * 3.5) * (0.92 + 0.1 * Math.sin(this.age * 55))));
+      drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, this.age, SIEGE_AMBER_PALETTE);
+    }
+
+    ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+
+    // Dorsal missile bay lock-on telegraph during salvo
+    const enraged = this.hp < this.maxHp * 0.5;
+    const maxSalvo = enraged ? 4 : 3;
+    if (this.state === 'salvo' && this.salvoCount < maxSalvo && this.salvoCd <= 0.3) {
+      const frac = 1 - clamp(this.salvoCd / 0.3, 0, 1);
+      const mx = Math.round(rx + (this.salvoCount % 2 === 0 ? 4 : 18));
+      const my = Math.round(this.y - 32);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = 'rgba(255, 105, 25, 0.65)';
-      ctx.fillRect(0, Math.round(muzzleY - beamH * 0.65), muzzleX, Math.round(beamH * 1.3));
-      ctx.fillStyle = 'rgba(255, 215, 95, 0.9)';
-      ctx.fillRect(0, Math.round(muzzleY - beamH * 0.36), muzzleX, Math.round(beamH * 0.72));
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, Math.round(muzzleY - beamH * 0.16), muzzleX, Math.max(2, Math.round(beamH * 0.32)));
-      const fg = ctx.createRadialGradient(muzzleX, muzzleY, 2, muzzleX, muzzleY, 28);
-      fg.addColorStop(0, '#ffffff');
-      fg.addColorStop(0.45, 'rgba(255, 145, 35, 0.88)');
-      fg.addColorStop(1, 'rgba(255, 60, 15, 0)');
-      ctx.fillStyle = fg;
+      ctx.strokeStyle = `rgba(255, 85, 130, ${(0.45 + frac * 0.55).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(muzzleX, muzzleY, 28, 0, Math.PI * 2);
+      ctx.arc(mx, my, 12 - frac * 6, 0, Math.PI * 2);
+      ctx.stroke();
+      const mg = ctx.createRadialGradient(mx, my, 1, mx, my, 9);
+      mg.addColorStop(0, '#ffffff');
+      mg.addColorStop(0.5, 'rgba(255, 75, 120, 0.88)');
+      mg.addColorStop(1, 'rgba(255, 40, 95, 0)');
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.arc(mx, my, 9, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
-    ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+    // Forward cannon muzzle glow right before 4-way anti-air spread fires
+    if (this.state === 'flak' && this.fireCd <= 0.26) {
+      const frac = 1 - clamp(this.fireCd / 0.26, 0, 1);
+      const fx = Math.round(rx - 42);
+      const fy = Math.round(this.y - 8);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const fg = ctx.createRadialGradient(fx, fy, 1, fx, fy, 5 + frac * 9);
+      fg.addColorStop(0, '#ffffff');
+      fg.addColorStop(0.5, 'rgba(0, 229, 255, 0.88)');
+      fg.addColorStop(1, 'rgba(0, 180, 255, 0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 5 + frac * 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    if (this.lockTimer > 0) {
+      const frac = 1 - clamp(this.lockTimer / 0.34, 0, 1);
+      const lx = rx - 8;
+      const ly = ry + (this.nextFromTop ? -14 : 14);
+      const r = 11 - frac * 6;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(255, 80, 130, ${(0.55 + frac * 0.45).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(lx, ly, r, 0, Math.PI * 2);
+      ctx.stroke();
+      const lg = ctx.createRadialGradient(lx, ly, 1, lx, ly, 8);
+      lg.addColorStop(0, '#ffffff');
+      lg.addColorStop(0.5, 'rgba(255, 65, 115, 0.85)');
+      lg.addColorStop(1, 'rgba(255, 40, 95, 0)');
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
     if (this.hitFlash > 0) {
       const wm = world.sprites.whiteMasks?.bossTitanStrider || spr;
       ctx.save();
@@ -842,11 +1137,14 @@ class AetherDreadnought {
     this.coreFlash = 0;
 
     this.age = 0;
-    this.upperCd = 1.1;
-    this.lowerCd = 1.5;
+    this.upperCd = 1.2;
+    this.lowerCd = 1.65;
+    this.lowerSalvoCount = 0;
+    this.lowerLockPlayed = false;
     this.coreCd = 0.25;
     this.beamState = 'idle'; // 'idle' | 'charge' | 'fire'
-    this.beamTimer = 3.8;
+    this.beamTimer = 3.6;
+    this.lockedBeamY = null;
     this.spiralAngle = 0;
     this.armorFeedbackCd = 0;
     this.dyingTimer = 0;
@@ -876,48 +1174,97 @@ class AetherDreadnought {
 
   hitTest(x, y, r) {
     if (this.dyingTimer > 0) return false;
-    return Math.abs(x - this.x) <= 84 + r && Math.abs(y - this.y) <= 50 + r;
+    if (this.phase === 1) {
+      if (this.upperAlive) {
+        const u = this.getUpperPos();
+        if (Math.abs(x - u.x) <= 30 + r && Math.abs(y - u.y) <= 22 + r) return true;
+      }
+      if (this.lowerAlive) {
+        const l = this.getLowerPos();
+        if (Math.abs(x - l.x) <= 30 + r && Math.abs(y - l.y) <= 22 + r) return true;
+      }
+      // Narrow armored central fuselage so horizontal shots lined up with upper/lower turbines pass the bow cleanly
+      return Math.abs(x - this.x) <= 84 + r && Math.abs(y - this.y) <= 14 + r;
+    }
+    const c = this.getCorePos();
+    if (Math.abs(x - c.x) <= 34 + r && Math.abs(y - c.y) <= 28 + r) return true;
+    return Math.abs(x - this.x) <= 84 + r && Math.abs(y - this.y) <= 46 + r;
   }
 
   takeDamage(dmg, world, heavy = false, hx = null, hy = null) {
     if (this.dead || this.dyingTimer > 0) return;
 
+    const damageUpper = (amount) => {
+      if (!this.upperAlive) return;
+      const u = this.getUpperPos();
+      this.upperHp -= amount;
+      this.upperFlash = 0.08;
+      if (this.upperHp <= 0) {
+        this.upperAlive = false;
+        world.partBreaks++;
+        audio.playArmorBreak();
+        world.triggerHitstop(3);
+        world.spawnExplosion(u.x, u.y, 20, true);
+        world.registerKill(u.x, u.y - 10, 3500, 'UPPER TURBINE DESTROYED!');
+      }
+    };
+
+    const damageLower = (amount) => {
+      if (!this.lowerAlive) return;
+      const l = this.getLowerPos();
+      this.lowerHp -= amount;
+      this.lowerFlash = 0.08;
+      if (this.lowerHp <= 0) {
+        this.lowerAlive = false;
+        world.partBreaks++;
+        audio.playArmorBreak();
+        world.triggerHitstop(3);
+        world.spawnExplosion(l.x, l.y, 20, true);
+        world.registerKill(l.x, l.y - 10, 3500, 'LOWER TURBINE DESTROYED!');
+      }
+    };
+
     if (this.phase === 1) {
       let hitPart = false;
       if (this.upperAlive) {
         const u = this.getUpperPos();
-        if (hx === null || (Math.abs(hx - u.x) <= 28 && Math.abs(hy - u.y) <= 22)) {
-          this.upperHp -= dmg;
-          this.upperFlash = 0.08;
+        const inBox = hx === null || (Math.abs(hx - u.x) <= 32 && Math.abs(hy - u.y) <= 24);
+        const heavyBand = heavy && hy !== null && Math.abs(hy - u.y) <= 26;
+        if (inBox || heavyBand) {
+          damageUpper(dmg);
           hitPart = true;
-          if (this.upperHp <= 0) {
-            this.upperAlive = false;
-            world.partBreaks++;
-            audio.playArmorBreak();
-            world.triggerHitstop(3);
-            world.spawnExplosion(u.x, u.y, 20, true);
-            world.registerKill(u.x, u.y - 10, 3500, 'UPPER TURBINE DESTROYED!');
-          }
         }
       }
       if (!hitPart && this.lowerAlive) {
         const l = this.getLowerPos();
-        if (hx === null || (Math.abs(hx - l.x) <= 28 && Math.abs(hy - l.y) <= 22)) {
-          this.lowerHp -= dmg;
-          this.lowerFlash = 0.08;
+        const inBox = hx === null || (Math.abs(hx - l.x) <= 32 && Math.abs(hy - l.y) <= 24);
+        const heavyBand = heavy && hy !== null && Math.abs(hy - l.y) <= 26;
+        if (inBox || heavyBand) {
+          damageLower(dmg);
           hitPart = true;
-          if (this.lowerHp <= 0) {
-            this.lowerAlive = false;
-            world.partBreaks++;
-            audio.playArmorBreak();
-            world.triggerHitstop(3);
-            world.spawnExplosion(l.x, l.y, 20, true);
-            world.registerKill(l.x, l.y - 10, 3500, 'LOWER TURBINE DESTROYED!');
-          }
         }
       }
 
+      // Heavy AoE / piercing attacks (Thermal Nova, Siege Mortar, Railgun, Mega-Beam) still damage nearest active turbine
+      if (!hitPart && heavy) {
+        const u = this.getUpperPos();
+        const l = this.getLowerPos();
+        const pickUpper =
+          this.upperAlive &&
+          (!this.lowerAlive || hy === null || Math.abs(hy - u.y) <= Math.abs(hy - l.y));
+        if (pickUpper) damageUpper(dmg * 0.85);
+        else if (this.lowerAlive) damageLower(dmg * 0.85);
+        hitPart = true;
+      }
+
       if (!hitPart && hx !== null && hy !== null) {
+        // Glancing armor hit (20%) so fuselage shots never feel completely dead
+        const u = this.getUpperPos();
+        const l = this.getLowerPos();
+        const pickUpper = this.upperAlive && (!this.lowerAlive || Math.abs(hy - u.y) <= Math.abs(hy - l.y));
+        if (pickUpper) damageUpper(dmg * 0.2);
+        else if (this.lowerAlive) damageLower(dmg * 0.2);
+
         world.spawnSparks(hx, hy, 2, PALETTE.g4, -65, -18);
         if (this.armorFeedbackCd <= 0) {
           this.armorFeedbackCd = 0.7;
@@ -933,10 +1280,11 @@ class AetherDreadnought {
         world.cancelEnemyBullets(65);
         this.beamState = 'idle';
         this.beamTimer = 2.8;
+        this.lockedBeamY = null;
       }
     } else {
       const c = this.getCorePos();
-      const hitCore = hx === null || (Math.abs(hx - c.x) <= 32 && Math.abs(hy - c.y) <= 28);
+      const hitCore = hx === null || heavy || (Math.abs(hx - c.x) <= 34 && Math.abs(hy - c.y) <= 28);
       if (hitCore) {
         this.coreHp -= dmg;
         this.coreFlash = 0.08;
@@ -944,10 +1292,13 @@ class AetherDreadnought {
           this.coreHp = 0;
           this.dyingTimer = 2.0;
           this.beamState = 'idle';
+          this.lockedBeamY = null;
           audio.playArmorBreak();
           world.cancelEnemyBullets(100);
         }
       } else if (hx !== null && hy !== null) {
+        // Glancing armor hit (20%) on rear hull
+        this.coreHp = Math.max(1, this.coreHp - dmg * 0.2);
         world.spawnSparks(hx, hy, 2, PALETTE.g4, -65, -18);
         if (this.armorFeedbackCd <= 0) {
           this.armorFeedbackCd = 0.7;
@@ -1002,11 +1353,17 @@ class AetherDreadnought {
       return;
     }
 
-    // Majestic aerial hovering sway
+    // Majestic aerial hovering sway (lock altitude during Bow Mega-Beam lock/fire so dodging is fair!)
+    const beamLocked = this.beamState === 'fire' || (this.beamState === 'charge' && this.beamTimer <= 0.42);
+    if (beamLocked && this.lockedBeamY === null) {
+      this.lockedBeamY = this.y;
+    } else if (!beamLocked) {
+      this.lockedBeamY = null;
+    }
     const targetX = 376 + Math.sin(this.age * 0.9) * 14;
-    const targetY = 136 + Math.sin(this.age * 1.15) * 26;
+    const targetY = this.lockedBeamY !== null ? this.lockedBeamY : 136 + Math.sin(this.age * 1.15) * 26;
     this.x += (targetX - this.x) * Math.min(1, dt * 2.2);
-    this.y += (targetY - this.y) * Math.min(1, dt * 2.4);
+    this.y += (targetY - this.y) * Math.min(1, dt * (this.lockedBeamY !== null ? 8.0 : 2.4));
 
     if (!this.upperAlive && Math.random() < 0.4) {
       const u = this.getUpperPos();
@@ -1018,31 +1375,43 @@ class AetherDreadnought {
     }
 
     if (this.phase === 1) {
-      if (this.upperAlive) {
-        this.upperCd -= dt;
-        if (this.upperCd <= 0) {
-          this.upperCd = 1.05;
-          const u = this.getUpperPos();
-          const aim = Math.atan2(world.player.y - u.y, world.player.x - u.x);
-          for (let i = -2; i <= 2; i++) {
-            const a = aim + i * 0.14;
-            world.spawnEnemyBullet(u.x - 16, u.y, Math.cos(a) * 124, Math.sin(a) * 124, 'cyan', 3.4);
+      // Wait until Dreadnought has slid well onscreen before opening fire
+      if (this.x < WIDTH - 60) {
+        if (this.upperAlive) {
+          this.upperCd -= dt;
+          if (this.upperCd <= 0) {
+            this.upperCd = 1.22;
+            const u = this.getUpperPos();
+            const aim = Math.atan2(world.player.y - u.y, world.player.x - u.x);
+            for (let i = -2; i <= 2; i++) {
+              const a = aim + i * 0.14;
+              world.spawnEnemyBullet(u.x - 16, u.y, Math.cos(a) * 124, Math.sin(a) * 124, 'cyan', 3.4);
+            }
           }
         }
-      }
-      if (this.lowerAlive) {
-        this.lowerCd -= dt;
-        if (this.lowerCd <= 0) {
-          this.lowerCd = 1.65;
-          const l = this.getLowerPos();
-          const aim = Math.atan2(world.player.y - l.y, world.player.x - l.x);
-          for (let i = -1; i <= 1; i++) {
-            const a = aim + i * 0.2;
-            world.spawnEnemyBullet(l.x - 16, l.y, Math.cos(a) * 136, Math.sin(a) * 136, 'magenta', 3.6);
+        if (this.lowerAlive) {
+          this.lowerCd -= dt;
+          const willFireMissile = this.lowerSalvoCount % 2 === 1;
+          if (willFireMissile && !this.lowerLockPlayed && this.lowerCd <= 0.34 && countActiveMissiles(world) < 3) {
+            this.lowerLockPlayed = true;
+            audio.playMissileLock?.();
           }
-          // Launch a shootable homing missile from the lower pod every other salvo!
-          if (Math.random() < 0.55) {
-            world.enemies.push(new EnemyHomingMissile(l.x - 12, l.y + 8, Math.PI + 0.45));
+          if (this.lowerCd <= 0) {
+            this.lowerCd = 1.75;
+            this.lowerLockPlayed = false;
+            const l = this.getLowerPos();
+            const aim = Math.atan2(world.player.y - l.y, world.player.x - l.x);
+            for (let i = -1; i <= 1; i++) {
+              const a = aim + i * 0.2;
+              world.spawnEnemyBullet(l.x - 16, l.y, Math.cos(a) * 136, Math.sin(a) * 136, 'magenta', 3.6);
+            }
+            // Deterministic homing missile from the lower pod every other salvo, arcing cleanly down-left!
+            if (willFireMissile && countActiveMissiles(world) < 3) {
+              world.enemies.push(new EnemyHomingMissile(l.x - 12, l.y + 8, Math.PI - 0.45));
+              world.spawnSmoke(l.x - 12, l.y + 8, -22, 18, 3.5, true);
+              audio.playMissileLaunch();
+            }
+            this.lowerSalvoCount++;
           }
         }
       }
@@ -1069,13 +1438,16 @@ class AetherDreadnought {
       this.beamTimer -= dt;
       if (this.beamState === 'idle' && this.beamTimer <= 0) {
         this.beamState = 'charge';
-        this.beamTimer = 0.95;
-        audio.playWarning();
+        this.beamTimer = 1.02;
+        audio.playSiegeCharge?.(1.02);
+        const c = this.getCorePos();
+        world.addFloatingText(c.x - 10, c.y - 34, 'BOW PLASMA BEAM!', '#5ef2ff', 1.0);
       } else if (this.beamState === 'charge' && this.beamTimer <= 0) {
         this.beamState = 'fire';
         this.beamTimer = 0.85;
-        audio.playRailgun();
+        audio.playSiegeFire?.(0.85);
         world.addShake(8.5, -1, 0);
+        world.triggerFlash(0.2, '#99f3ff');
       } else if (this.beamState === 'fire') {
         const c = this.getCorePos();
         const p = world.player;
@@ -1087,6 +1459,7 @@ class AetherDreadnought {
         if (this.beamTimer <= 0) {
           this.beamState = 'idle';
           this.beamTimer = 3.6;
+          this.lockedBeamY = null;
         }
       }
     }
@@ -1100,43 +1473,19 @@ class AetherDreadnought {
     const rx = Math.round(this.x);
     const ry = Math.round(this.y);
 
-    // Phase 2 Bow Plasma Mega-Beam telegraph / fire
+    // Phase 2 Bow Plasma Mega-Beam telegraph / fire (soft feathered arcade VFX)
     if (this.phase === 2 && this.dyingTimer <= 0) {
       const c = this.getCorePos();
       const bx = Math.round(c.x - 16);
       const by = Math.round(c.y);
       if (this.beamState === 'charge') {
-        const frac = 1 - clamp(this.beamTimer / 0.95, 0, 1);
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.strokeStyle = `rgba(0, 235, 255, ${(0.35 + frac * 0.55).toFixed(3)})`;
-        ctx.lineWidth = this.beamTimer < 0.4 ? 2.6 : 1.4;
-        ctx.setLineDash(this.beamTimer < 0.4 ? [] : [6, 5]);
-        ctx.beginPath();
-        ctx.moveTo(bx, by);
-        ctx.lineTo(0, by);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        const cr = 8 + frac * 18;
-        const g = ctx.createRadialGradient(bx, by, 1, bx, by, cr);
-        g.addColorStop(0, '#ffffff');
-        g.addColorStop(0.45, 'rgba(0, 229, 255, 0.88)');
-        g.addColorStop(1, 'rgba(0, 140, 255, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(bx, by, cr, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        const frac = 1 - clamp(this.beamTimer / 1.02, 0, 1);
+        const locked = this.beamTimer <= 0.42;
+        drawSoftBeamCharge(ctx, bx, by, frac, locked, this.age, BOW_CYAN_PALETTE);
       } else if (this.beamState === 'fire') {
         const ratio = clamp(this.beamTimer / 0.85, 0, 1);
-        const bh = Math.max(6, Math.round(28 * Math.min(1, ratio * 3.5)));
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = 'rgba(0, 200, 255, 0.62)';
-        ctx.fillRect(0, Math.round(by - bh * 0.65), bx, Math.round(bh * 1.3));
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, Math.round(by - bh * 0.2), bx, Math.max(3, Math.round(bh * 0.4)));
-        ctx.restore();
+        const bh = Math.max(7, Math.round(28 * Math.min(1, ratio * 3.5) * (0.92 + 0.1 * Math.sin(this.age * 52))));
+        drawSoftPlasmaBeam(ctx, bx, by, bh, this.age, BOW_CYAN_PALETTE);
       }
     }
 
@@ -1159,6 +1508,41 @@ class AetherDreadnought {
     }
 
     ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+
+    // Phase 1 pre-fire turbine & lower missile-bay telegraphs
+    if (this.phase === 1 && this.dyingTimer <= 0 && this.x < WIDTH - 60) {
+      if (this.upperAlive && this.upperCd <= 0.26) {
+        const u = this.getUpperPos();
+        const frac = 1 - clamp(this.upperCd / 0.26, 0, 1);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const ug = ctx.createRadialGradient(u.x - 16, u.y, 1, u.x - 16, u.y, 5 + frac * 9);
+        ug.addColorStop(0, '#ffffff');
+        ug.addColorStop(0.5, 'rgba(0, 229, 255, 0.88)');
+        ug.addColorStop(1, 'rgba(0, 180, 255, 0)');
+        ctx.fillStyle = ug;
+        ctx.beginPath();
+        ctx.arc(u.x - 16, u.y, 5 + frac * 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      if (this.lowerAlive && this.lowerCd <= 0.34) {
+        const l = this.getLowerPos();
+        const frac = 1 - clamp(this.lowerCd / 0.34, 0, 1);
+        const isMissile = this.lowerSalvoCount % 2 === 1;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const lg = ctx.createRadialGradient(l.x - 14, l.y + 4, 1, l.x - 14, l.y + 4, 5 + frac * 9);
+        lg.addColorStop(0, '#ffffff');
+        lg.addColorStop(0.5, isMissile ? 'rgba(255, 70, 120, 0.9)' : 'rgba(255, 70, 190, 0.85)');
+        lg.addColorStop(1, 'rgba(255, 40, 120, 0)');
+        ctx.fillStyle = lg;
+        ctx.beginPath();
+        ctx.arc(l.x - 14, l.y + 4, 5 + frac * 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
 
     if (this.upperFlash > 0 || this.lowerFlash > 0 || this.coreFlash > 0) {
       const wm = world.sprites.whiteMasks?.bossDreadnought || spr;
@@ -1239,8 +1623,8 @@ export class Stage2Director {
     this.scrollTrain = 0;
 
     this.phase = 0;
-    this.waveTimer = 0.9;
-    this.platformTimer = 4.5;
+    this.waveTimer = 1.4;
+    this.platformTimer = 5.2;
     this.supplyTimer = 13.0;
     this.stormFlash = 0;
     this.stormCd = 4.0;
@@ -1294,27 +1678,33 @@ export class Stage2Director {
         this.sectionName = 'CLOUDLINE BREACH';
         world.showBanner('STAGE 2: SKY FOUNDRY', 'SECTOR 1 // CLOUDLINE BREACH', 2.8);
       }
-      this.waveTimer -= dt;
-      if (this.waveTimer <= 0) {
-        this.waveTimer = 2.55;
-        const roll = Math.random();
-        if (t > 14 && roll < 0.28) {
-          world.enemies.push(new ViperMissileCarrier(62 + Math.random() * 68));
-        } else if (t > 8 && roll < 0.58) {
-          const yTop = 50 + Math.random() * 40;
-          this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(TRAIN_DECK_Y - 34, yTop + 98));
-        } else {
-          const yBase = 56 + Math.random() * 105;
-          const dir = yBase < TRAIN_DECK_Y * 0.5 ? 1 : -1;
-          for (let i = 0; i < 3; i++) {
-            world.enemies.push(new SpectreHunterDrone(WIDTH + 20 + i * 32, clamp(yBase + (i - 1) * 20, 38, TRAIN_DECK_Y - 30), dir));
+      if (t < 38.0) {
+        this.waveTimer -= dt;
+        if (this.waveTimer <= 0) {
+          this.waveTimer = 2.65;
+          const roll = Math.random();
+          const vipers = countActiveByClass(world, ViperMissileCarrier);
+          const lasers = countActiveByClass(world, AegisLaserDrone);
+          if (t > 15 && roll < 0.28 && vipers < 1) {
+            world.enemies.push(new ViperMissileCarrier(62 + Math.random() * 68));
+          } else if (t > 8 && roll < 0.56 && lasers < 2) {
+            const yTop = 50 + Math.random() * 40;
+            this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(TRAIN_DECK_Y - 34, yTop + 98));
+          } else {
+            const yBase = 56 + Math.random() * 105;
+            const dir = yBase < TRAIN_DECK_Y * 0.5 ? 1 : -1;
+            for (let i = 0; i < 3; i++) {
+              world.enemies.push(new SpectreHunterDrone(WIDTH + 20 + i * 32, clamp(yBase + (i - 1) * 20, 38, TRAIN_DECK_Y - 30), dir));
+            }
           }
         }
-      }
-      this.platformTimer -= dt;
-      if (this.platformTimer <= 0) {
-        this.platformTimer = 6.2 + Math.random() * 2.4;
-        world.enemies.push(new SkywayMissileTurret(WIDTH + 28));
+        this.platformTimer -= dt;
+        if (this.platformTimer <= 0) {
+          this.platformTimer = 6.8 + Math.random() * 2.2;
+          if (countActiveByClass(world, SkywayMissileTurret) < 1) {
+            world.enemies.push(new SkywayMissileTurret(WIDTH + 28));
+          }
+        }
       }
       return;
     }
@@ -1326,14 +1716,16 @@ export class Stage2Director {
         this.sectionName = 'ORBITAL APPROACH';
         world.showBanner('SECTOR 2 // ORBITAL APPROACH', 'BREAK AEGIS GATES & VIPER CARRIERS!', 2.5);
       }
-      if (t < 73.5) {
+      if (t < 73.0) {
         this.waveTimer -= dt;
         if (this.waveTimer <= 0) {
-          this.waveTimer = 2.6;
+          this.waveTimer = 2.55;
           const roll = Math.random();
-          if (roll < 0.34) {
+          const vipers = countActiveByClass(world, ViperMissileCarrier);
+          const lasers = countActiveByClass(world, AegisLaserDrone);
+          if (roll < 0.34 && vipers < 2) {
             world.enemies.push(new ViperMissileCarrier(56 + Math.random() * 72));
-          } else if (roll < 0.66) {
+          } else if (roll < 0.66 && lasers < 2) {
             const yTop = 46 + Math.random() * 40;
             this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(TRAIN_DECK_Y - 34, yTop + 104));
           } else {
@@ -1345,8 +1737,10 @@ export class Stage2Director {
         }
         this.platformTimer -= dt;
         if (this.platformTimer <= 0) {
-          this.platformTimer = 5.8 + Math.random() * 2.2;
-          world.enemies.push(new SkywayMissileTurret(WIDTH + 28));
+          this.platformTimer = 6.2 + Math.random() * 2.0;
+          if (countActiveByClass(world, SkywayMissileTurret) < 2) {
+            world.enemies.push(new SkywayMissileTurret(WIDTH + 28));
+          }
         }
       }
       return;
@@ -1366,7 +1760,7 @@ export class Stage2Director {
         const mb = new TitanStriderMidBoss();
         world.enemies.push(mb);
         world.activeBoss = mb;
-      } else if (world.activeBoss && world.activeBoss.dead) {
+      } else if (!world.activeBoss || world.activeBoss.dead) {
         this.valkyrieDefeated = true;
         world.activeBoss = null;
         world.stageTime = Math.max(world.stageTime, 108);
@@ -1380,23 +1774,30 @@ export class Stage2Director {
       if (this.phase !== 4) {
         this.phase = 4;
         this.sectionName = 'STORM CORRIDOR';
-        this.waveTimer = 0.5;
+        this.waveTimer = 2.2;
         world.showBanner('SECTOR 4 // STORM CORRIDOR', 'HIGH-ALTITUDE INTERCEPT!', 2.6);
       }
-      this.waveTimer -= dt;
-      if (this.waveTimer <= 0) {
-        this.waveTimer = 2.25;
-        const roll = Math.random();
-        if (roll < 0.32) {
-          world.enemies.push(new ViperMissileCarrier(62 + Math.random() * 68));
-          world.enemies.push(new SkywayMissileTurret(WIDTH + 34));
-        } else if (roll < 0.65) {
-          const yTop = 46 + Math.random() * 38;
-          this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(TRAIN_DECK_Y - 34, yTop + 104));
-          world.enemies.push(new SpectreHunterDrone(WIDTH + 54, yTop + 52, 1));
-        } else {
-          for (let i = 0; i < 4; i++) {
-            world.enemies.push(new SpectreHunterDrone(WIDTH + 20 + i * 26, 48 + i * 36, i % 2 === 0 ? 1 : -1));
+      if (t < 133.0) {
+        this.waveTimer -= dt;
+        if (this.waveTimer <= 0) {
+          this.waveTimer = 2.35;
+          const roll = Math.random();
+          const vipers = countActiveByClass(world, ViperMissileCarrier);
+          const turrets = countActiveByClass(world, SkywayMissileTurret);
+          const lasers = countActiveByClass(world, AegisLaserDrone);
+          if (roll < 0.34 && vipers < 2) {
+            world.enemies.push(new ViperMissileCarrier(62 + Math.random() * 68));
+            if (turrets < 2) {
+              world.enemies.push(new SkywayMissileTurret(WIDTH + 34));
+            }
+          } else if (roll < 0.66 && lasers < 2) {
+            const yTop = 46 + Math.random() * 38;
+            this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(TRAIN_DECK_Y - 34, yTop + 104));
+            world.enemies.push(new SpectreHunterDrone(WIDTH + 54, yTop + 52, 1));
+          } else {
+            for (let i = 0; i < 4; i++) {
+              world.enemies.push(new SpectreHunterDrone(WIDTH + 20 + i * 26, 48 + i * 36, i % 2 === 0 ? 1 : -1));
+            }
           }
         }
       }
