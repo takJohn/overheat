@@ -4,17 +4,17 @@ import { FloatingSupplyCrate } from './stage1.js';
 import { audio } from './audio.js';
 
 // =========================================================
-// STAGE 2 ENEMIES — HIGH-TECH GUNDAM / MACROSS SKY FORCE
+// STAGE 2 ENEMIES — VIPER-CLASS ORBITAL STRIKE FORCE
 // =========================================================
 
-class SkyStrikerJet {
+class SpectreHunterDrone {
   constructor(x, y, swoopDir = 1) {
     this.x = x;
     this.y = y;
     this.baseY = y;
     this.swoopDir = swoopDir;
-    this.hp = 36;
-    this.maxHp = 36;
+    this.hp = 38;
+    this.maxHp = 38;
     this.radius = 12;
     this.age = 0;
     this.fireCd = 0.55 + Math.random() * 0.45;
@@ -24,7 +24,7 @@ class SkyStrikerJet {
   }
 
   hitTest(x, y, r) {
-    return Math.abs(x - this.x) <= 16 + r && Math.abs(y - this.y) <= 10 + r;
+    return Math.abs(x - this.x) <= 15 + r && Math.abs(y - this.y) <= 12 + r;
   }
 
   takeDamage(dmg, world) {
@@ -43,10 +43,9 @@ class SkyStrikerJet {
     if (this.hitFlash > 0) this.hitFlash -= dt;
 
     const prevY = this.y;
-    // Fast agile variable-fighter sweep with brief mid-screen attack curve
-    const spd = this.x > 330 ? 155 : this.x > 190 ? 96 : 165;
+    const spd = this.x > 330 ? 150 : this.x > 190 ? 94 : 162;
     this.x -= spd * dt;
-    this.y = clamp(this.baseY + Math.sin(this.age * 3.2) * 34 * this.swoopDir, 34, TRAIN_DECK_Y - 28);
+    this.y = clamp(this.baseY + Math.sin(this.age * 3.2) * 32 * this.swoopDir, 34, TRAIN_DECK_Y - 28);
     this.vy = (this.y - prevY) / Math.max(0.001, dt);
 
     this.fireCd -= dt;
@@ -56,7 +55,7 @@ class SkyStrikerJet {
       for (const off of [-0.09, 0.09]) {
         world.spawnEnemyBullet(
           this.x - 14,
-          this.y + 1,
+          this.y + 4,
           Math.cos(ang + off) * 138,
           Math.sin(ang + off) * 138,
           'magenta',
@@ -69,7 +68,7 @@ class SkyStrikerJet {
   }
 
   render(ctx, world) {
-    const spr = world.sprites.enemySkystriker;
+    const spr = world.sprites.enemySpectre;
     if (!spr) return;
     const sw = spr.width * 0.5;
     const sh = spr.height * 0.5;
@@ -79,14 +78,14 @@ class SkyStrikerJet {
     ctx.translate(Math.round(this.x), Math.round(this.y));
     ctx.rotate(pitch);
 
-    const tSpr = world.sprites.fxThrusterCyan;
+    const tSpr = world.sprites.fxThrusterOrange;
     if (tSpr) {
-      const sc = 0.52 + 0.14 * Math.sin(this.age * 48);
+      const sc = 0.48 + 0.12 * Math.sin(this.age * 48);
       const tw = Math.round(tSpr.width * 0.5 * sc);
       const th = Math.round(tSpr.height * 0.5 * sc);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.translate(Math.round(sw * 0.42), 1);
+      ctx.translate(Math.round(sw * 0.42), 0);
       ctx.scale(-1, Math.floor(this.age * 28) % 2 === 0 ? 1 : -1);
       ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
       ctx.restore();
@@ -94,13 +93,109 @@ class SkyStrikerJet {
 
     ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
     if (this.hitFlash > 0) {
-      const wm = world.sprites.whiteMasks?.enemySkystriker || spr;
+      const wm = world.sprites.whiteMasks?.enemySpectre || spr;
       ctx.save();
       ctx.globalAlpha = 0.85;
       ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
       ctx.restore();
     }
     ctx.restore();
+  }
+}
+
+// Regular Elite Enemy: Viper Missile-Carrier Drone (launches shootable crimson homing missiles!)
+class ViperMissileCarrier {
+  constructor(y = 84) {
+    this.x = WIDTH + 40;
+    this.y = y;
+    this.baseY = y;
+    this.hp = 128;
+    this.maxHp = 128;
+    this.radius = 20;
+    this.age = 0;
+    this.salvoCd = 1.05;
+    this.salvoToggle = 0;
+    this.hitFlash = 0;
+    this.recoil = 0;
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 24 + r && Math.abs(y - this.y) <= 17 + r;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.08;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 18, true);
+      world.registerKill(this.x, this.y, 550, 'VIPER DOWN');
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
+
+    // Cruise into firing lane, hold briefly while launching homing missiles, then drift left
+    if (this.x > 335) {
+      this.x -= 82 * dt;
+    } else if (this.age < 7.2) {
+      this.x += Math.sin(this.age * 1.4) * 18 * dt;
+    } else {
+      this.x -= 76 * dt;
+    }
+    this.y = clamp(this.baseY + Math.sin(this.age * 2.1) * 18, 42, TRAIN_DECK_Y - 52);
+
+    this.salvoCd -= dt;
+    if (this.salvoCd <= 0 && this.x < WIDTH - 14 && this.x > 60) {
+      this.salvoCd = 1.95;
+      this.recoil = 3.2;
+      const fromTop = this.salvoToggle++ % 2 === 0;
+      const my = this.y + (fromTop ? -14 : 14);
+      world.enemies.push(new EnemyHomingMissile(this.x - 6, my, Math.PI + (fromTop ? -0.52 : 0.52)));
+      world.spawnSmoke(this.x - 8, my, -24, fromTop ? -18 : 18, 3.5, true);
+      audio.playMissileLaunch();
+    }
+
+    if (this.hp < this.maxHp * 0.45 && Math.random() < 0.25) {
+      world.spawnSmoke(this.x + 8, this.y - 4, -40, -18, 4.5);
+    }
+
+    if (this.x < -52) this.dead = true;
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.enemyViper;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const rx = Math.round(this.x + this.recoil);
+    const ry = Math.round(this.y);
+
+    const tSpr = world.sprites.fxThrusterOrange;
+    if (tSpr) {
+      const sc = 0.56 + 0.12 * Math.sin(this.age * 42);
+      const tw = Math.round(tSpr.width * 0.5 * sc);
+      const th = Math.round(tSpr.height * 0.5 * sc);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(rx + Math.round(sw * 0.42), ry + 1);
+      ctx.scale(-1, Math.floor(this.age * 26) % 2 === 0 ? 1 : -1);
+      ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
+      ctx.restore();
+    }
+
+    ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.enemyViper || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+      ctx.restore();
+    }
   }
 }
 
@@ -242,15 +337,17 @@ class AegisLaserDrone {
   }
 }
 
-class SkyPlatformTurret {
-  constructor(x, y = TRAIN_DECK_Y - 20) {
+// Bolted Skyway Deck Defense Turret equipped with cycling Cyan Energy Shield & Homing Missiles!
+class SkywayMissileTurret {
+  constructor(x) {
     this.x = x;
-    this.y = y;
-    this.baseY = y;
-    this.hp = 92;
-    this.maxHp = 92;
-    this.radius = 22;
+    this.y = TRAIN_DECK_Y - 18;
+    this.hp = 96;
+    this.maxHp = 96;
+    this.radius = 18;
     this.age = 0;
+    this.shieldUp = true;
+    this.shieldTimer = 1.5;
     this.fireCd = 0.9;
     this.hitFlash = 0;
     this.recoil = 0;
@@ -258,16 +355,21 @@ class SkyPlatformTurret {
   }
 
   hitTest(x, y, r) {
-    return Math.abs(x - this.x) <= 28 + r && Math.abs(y - this.y) <= 16 + r;
+    return Math.abs(x - this.x) <= 20 + r && Math.abs(y - this.y) <= 18 + r;
   }
 
-  takeDamage(dmg, world) {
+  takeDamage(dmg, world, heavy = false, hx = null, hy = null) {
+    if (this.shieldUp && !heavy) {
+      // Front cyan energy shield deflects light primary fire (pierced by Heavy/Railgun/Overheat/Mortar!)
+      world.spawnSparks(hx !== null ? hx : this.x - 16, hy !== null ? hy : this.y, 4, PALETTE.c2, -75, -25);
+      return;
+    }
     this.hp -= dmg;
     this.hitFlash = 0.08;
     if (this.hp <= 0 && !this.dead) {
       this.dead = true;
-      world.spawnExplosion(this.x, this.y, 18, true);
-      world.registerKill(this.x, this.y, 450, 'SKY PLATFORM');
+      world.spawnExplosion(this.x, this.y, 18, true, true);
+      world.registerKill(this.x, this.y, 480, 'SHIELD TURRET');
     }
   }
 
@@ -276,44 +378,71 @@ class SkyPlatformTurret {
     if (this.hitFlash > 0) this.hitFlash -= dt;
     if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 18);
 
-    this.x -= 48 * dt;
-    this.y = this.baseY + Math.sin(this.age * 2.2) * 4;
+    this.x -= 52 * dt;
 
-    this.fireCd -= dt;
-    if (this.fireCd <= 0 && this.x > 30 && this.x < WIDTH - 16) {
-      this.fireCd = 1.65;
-      this.recoil = 4.5;
-      const ang = Math.atan2(world.player.y - (this.y - 10), world.player.x - (this.x - 12));
-      for (const off of [-0.18, 0, 0.18]) {
-        world.spawnEnemyBullet(
-          this.x - 16,
-          this.y - 12,
-          Math.cos(ang + off) * 126,
-          Math.sin(ang + off) * 126,
-          'cyan',
-          3.4
-        );
+    // Cycle front energy shield up/down so players can time bursts or pierce it with heavy weapons
+    this.shieldTimer -= dt;
+    if (this.shieldTimer <= 0) {
+      this.shieldUp = !this.shieldUp;
+      this.shieldTimer = this.shieldUp ? 1.55 : 1.85;
+      if (!this.shieldUp && this.x > 40 && this.x < WIDTH - 14) {
+        // Launch a shootable crimson homing missile when dropping shield!
+        world.enemies.push(new EnemyHomingMissile(this.x - 8, this.y - 16, Math.PI + 0.55));
+        world.spawnSmoke(this.x - 10, this.y - 16, -24, -20, 3.5, true);
+        this.recoil = 3.5;
+        audio.playMissileLaunch();
       }
     }
 
-    if (this.hp < this.maxHp * 0.45 && Math.random() < 0.28) {
-      world.spawnSmoke(this.x + 6, this.y - 4, -40, -18, 4.5);
+    this.fireCd -= dt;
+    if (this.fireCd <= 0 && !this.shieldUp && this.x > 30 && this.x < WIDTH - 16) {
+      this.fireCd = 1.25;
+      this.recoil = 3.0;
+      const ang = Math.atan2(world.player.y - (this.y - 12), world.player.x - (this.x - 10));
+      world.spawnEnemyBullet(this.x - 12, this.y - 12, Math.cos(ang) * 128, Math.sin(ang) * 128, 'cyan', 3.4);
     }
 
-    if (this.x < -54) this.dead = true;
+    if (this.hp < this.maxHp * 0.45 && Math.random() < 0.28) {
+      world.spawnSmoke(this.x + 4, this.y - 8, -40, -18, 4.5);
+    }
+
+    if (this.x < -44) this.dead = true;
   }
 
   render(ctx, world) {
-    const spr = world.sprites.skyPlatform;
+    const spr = world.sprites.skywayTurret;
     if (!spr) return;
     const sw = spr.width * 0.5;
     const sh = spr.height * 0.5;
-    const dx = Math.round(this.x - sw / 2 + this.recoil * 0.5);
-    const dy = Math.round(this.y - sh / 2);
+    const rx = Math.round(this.x + this.recoil * 0.4);
+    const dy = Math.round(TRAIN_DECK_Y - sh + 2);
+    const dx = Math.round(rx - sw / 2);
 
     ctx.drawImage(spr, dx, dy, sw, sh);
+
+    // Curved glowing cyan plasma energy shield arc when raised
+    if (this.shieldUp) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      const shAlpha = 0.45 + 0.2 * Math.sin(this.age * 16);
+      const sx = dx + 10;
+      const sy = dy + sh * 0.52;
+      ctx.strokeStyle = `rgba(0, 229, 255, ${(shAlpha * 0.55).toFixed(3)})`;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 20, Math.PI * 0.68, Math.PI * 1.32);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(180, 252, 255, ${(shAlpha * 0.95).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 20, Math.PI * 0.72, Math.PI * 1.28);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     if (this.hitFlash > 0) {
-      const wm = world.sprites.whiteMasks?.skyPlatform || spr;
+      const wm = world.sprites.whiteMasks?.skywayTurret || spr;
       ctx.save();
       ctx.globalAlpha = 0.85;
       ctx.drawImage(wm, dx, dy, sw, sh);
@@ -434,29 +563,30 @@ class EnemyHomingMissile {
 }
 
 // =========================================================
-// STAGE 2 MID-BOSS: VIPER-09 MISSILE CARRIER
-// Heavy aerial stealth frigate firing volleys of shootable
-// crimson homing missiles & sweeping cyan flak spreads!
+// STAGE 2 MID-BOSS: TITAN STRIDER (Colossal 4-Legged Siege Walker!)
+// Strides along the Orbital Skyway Deck firing dorsal homing
+// missile salvos & a telegraphed Plasma-Rail Siege Cannon!
 // =========================================================
 
-class ViperCarrierMidBoss {
+class TitanStriderMidBoss {
   constructor() {
-    this.name = 'MID-BOSS: VIPER-09 CARRIER';
-    this.x = WIDTH + 68;
-    this.y = 128;
-    this.hp = 1480;
-    this.maxHp = 1480;
-    this.radius = 28;
+    this.name = 'MID-BOSS: TITAN STRIDER';
+    this.x = WIDTH + 78;
+    this.y = TRAIN_DECK_Y - 38;
+    this.hp = 1750;
+    this.maxHp = 1750;
+    this.radius = 40;
     this.age = 0;
     this.hitFlash = 0;
     this.dead = false;
 
-    this.state = 'enter'; // 'enter' | 'salvo' | 'flak'
-    this.stateTimer = 1.2;
+    this.state = 'enter'; // 'enter' | 'salvo' | 'beam_charge' | 'beam_fire' | 'flak'
+    this.stateTimer = 1.4;
     this.salvoCd = 0.35;
     this.salvoCount = 0;
-    this.fireCd = 0.5;
+    this.fireCd = 0.45;
     this.recoil = 0;
+    this.cycleCount = 0;
   }
 
   getHpRatio() {
@@ -468,7 +598,7 @@ class ViperCarrierMidBoss {
   }
 
   hitTest(x, y, r) {
-    return Math.abs(x - this.x) <= 34 + r && Math.abs(y - this.y) <= 24 + r;
+    return Math.abs(x - this.x) <= 46 + r && Math.abs(y - this.y) <= 36 + r;
   }
 
   takeDamage(dmg, world) {
@@ -479,94 +609,126 @@ class ViperCarrierMidBoss {
       this.dead = true;
       audio.playArmorBreak();
       world.triggerHitstop(3);
-      world.triggerFlash(0.36, '#ff9070');
-      world.spawnExplosion(this.x, this.y, 26, true);
+      world.triggerFlash(0.38, '#ffb070');
+      world.spawnExplosion(this.x, this.y, 28, true, true);
+      world.spawnExplosion(this.x - 24, this.y - 16, 16, false, true);
       world.cancelEnemyBullets(75);
-      // Clear any remaining enemy homing missiles on carrier destruction
       for (const e of world.enemies) {
         if (e instanceof EnemyHomingMissile && !e.dead) {
           e.dead = true;
           world.spawnExplosion(e.x, e.y, 8, false);
         }
       }
-      world.registerKill(this.x, this.y - 14, 6500, 'VIPER-09 DOWN!');
+      world.registerKill(this.x, this.y - 18, 7500, 'TITAN STRIDER DOWN!');
     }
   }
 
   update(dt, world) {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
-    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 18);
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
 
-    if (this.hp < this.maxHp * 0.45 && Math.random() < 0.35) {
-      world.spawnSmoke(this.x + 12, this.y - 6, -40, -18, 5);
+    // Heavy hydraulic foot sparks on the Orbital Skyway Deck
+    if (Math.random() < 0.35) {
+      world.spawnSparks(this.x - 24 + Math.random() * 48, TRAIN_DECK_Y - 1, 1, PALETTE.y2, -85, -22);
+    }
+    if (this.hp < this.maxHp * 0.45 && Math.random() < 0.38) {
+      world.spawnSmoke(this.x + 8, this.y - 22, -40, -20, 5.5);
     }
 
     this.stateTimer -= dt;
 
     if (this.state === 'enter') {
-      this.x += (380 - this.x) * Math.min(1, dt * 3.8);
-      this.y += (128 - this.y) * Math.min(1, dt * 3.2);
+      this.x += (372 - this.x) * Math.min(1, dt * 3.0);
       if (this.stateTimer <= 0) {
         this.state = 'salvo';
         this.stateTimer = 2.6;
-        this.salvoCd = 0.25;
+        this.salvoCd = 0.28;
         this.salvoCount = 0;
       }
     } else if (this.state === 'salvo') {
-      // Hover & bank vertically while launching staggered shootable homing missiles from top/bottom pods!
-      const targetX = 376 + Math.sin(this.age * 1.6) * 24;
-      const targetY = 128 + Math.sin(this.age * 1.35) * 62;
-      this.x += (targetX - this.x) * Math.min(1, dt * 3.0);
-      this.y += (targetY - this.y) * Math.min(1, dt * 2.8);
+      // Stride rhythmically on the Skyway Deck while launching dorsal shootable homing missiles!
+      const targetX = 368 + Math.sin(this.age * 1.4) * 28;
+      this.x += (targetX - this.x) * Math.min(1, dt * 2.5);
 
       const enraged = this.hp < this.maxHp * 0.5;
       const maxSalvo = enraged ? 4 : 3;
       this.salvoCd -= dt;
       if (this.salvoCd <= 0 && this.salvoCount < maxSalvo) {
-        this.salvoCd = enraged ? 0.38 : 0.48;
-        const fromTop = this.salvoCount % 2 === 0;
-        const my = this.y + (fromTop ? -22 : 22);
-        const launchAng = Math.PI + (fromTop ? -0.58 : 0.58);
-        world.enemies.push(new EnemyHomingMissile(this.x - 10, my, launchAng));
-        world.spawnSmoke(this.x - 12, my, -30, fromTop ? -20 : 20, 4, true);
-        this.recoil = 3.5;
+        this.salvoCd = enraged ? 0.4 : 0.5;
+        const mx = this.x + (this.salvoCount % 2 === 0 ? 4 : 18);
+        const my = this.y - 32;
+        world.enemies.push(new EnemyHomingMissile(mx, my, Math.PI + 0.65));
+        world.spawnSmoke(mx, my, -24, -26, 4.5, true);
         audio.playMissileLaunch();
         this.salvoCount++;
       }
 
       if (this.stateTimer <= 0) {
+        this.cycleCount++;
+        if (this.cycleCount % 2 === 1) {
+          this.state = 'beam_charge';
+          this.stateTimer = 0.98;
+          audio.playWarning();
+          world.addFloatingText(this.x - 16, this.y - 42, 'SIEGE BEAM CHARGE!', '#ffaa33', 1.0);
+        } else {
+          this.state = 'flak';
+          this.stateTimer = 2.4;
+          this.fireCd = 0.35;
+        }
+      }
+    } else if (this.state === 'beam_charge') {
+      // Brace firmly on the deck and charge the massive central amber plasma-rail siege cannon!
+      this.x += (384 - this.x) * Math.min(1, dt * 4.0);
+      if (Math.random() < 0.55) {
+        const ang = Math.random() * Math.PI * 2;
+        world.spawnSparks(this.x - 52 + Math.cos(ang) * 18, this.y - 6 + Math.sin(ang) * 18, 1, PALETTE.f2, -Math.cos(ang) * 65, -Math.sin(ang) * 65);
+      }
+      if (this.stateTimer <= 0) {
+        this.state = 'beam_fire';
+        this.stateTimer = 0.9;
+        this.recoil = 7.0;
+        audio.playRailgun();
+        world.addShake(9.0, -1, 0);
+        world.triggerFlash(0.24, '#ffd080');
+      }
+    } else if (this.state === 'beam_fire') {
+      const beamY = this.y - 6;
+      const p = world.player;
+      if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
+        if (p.x < this.x - 42 && Math.abs(p.y - beamY) <= 17) {
+          p.takeHit(p.x, beamY, 'bullet');
+        }
+      }
+      if (this.stateTimer <= 0) {
         this.state = 'flak';
-        this.stateTimer = 2.4;
-        this.fireCd = 0.35;
+        this.stateTimer = 2.2;
+        this.fireCd = 0.4;
       }
     } else if (this.state === 'flak') {
-      // Strafe toward player's altitude and fire aimed cyan flak spreads!
-      const targetX = 352 + Math.sin(this.age * 2.1) * 22;
-      const targetY = clamp(world.player.y + Math.sin(this.age * 2.8) * 36, 52, HEIGHT - 52);
-      this.x += (targetX - this.x) * Math.min(1, dt * 3.2);
-      this.y += (targetY - this.y) * Math.min(1, dt * 2.6);
+      const targetX = 352 + Math.sin(this.age * 1.9) * 32;
+      this.x += (targetX - this.x) * Math.min(1, dt * 2.8);
 
       this.fireCd -= dt;
       if (this.fireCd <= 0) {
-        this.fireCd = 0.68;
-        this.recoil = 4.0;
-        const ang = Math.atan2(world.player.y - this.y, world.player.x - (this.x - 32));
-        for (const off of [-0.24, -0.08, 0.08, 0.24]) {
+        this.fireCd = 0.72;
+        this.recoil = 3.5;
+        const aim = Math.atan2(world.player.y - (this.y - 12), world.player.x - (this.x - 36));
+        for (const off of [-0.26, -0.09, 0.09, 0.26]) {
           world.spawnEnemyBullet(
-            this.x - 34,
-            this.y + 2,
-            Math.cos(ang + off) * 134,
-            Math.sin(ang + off) * 134,
+            this.x - 42,
+            this.y - 8,
+            Math.cos(aim + off) * 132,
+            Math.sin(aim + off) * 132,
             'cyan',
-            3.5
+            3.6
           );
         }
       }
 
       if (this.stateTimer <= 0) {
         this.state = 'salvo';
-        this.stateTimer = 2.7;
+        this.stateTimer = 2.6;
         this.salvoCd = 0.3;
         this.salvoCount = 0;
       }
@@ -574,34 +736,75 @@ class ViperCarrierMidBoss {
   }
 
   render(ctx, world) {
-    const spr = world.sprites.bossViper;
+    const spr = world.sprites.bossTitanStrider;
     if (!spr) return;
     const sw = spr.width * 0.5;
     const sh = spr.height * 0.5;
+    const strideBob = this.state === 'beam_charge' || this.state === 'beam_fire' ? 0 : Math.abs(Math.sin(this.age * 7.5)) * -3.5;
     const rx = Math.round(this.x + this.recoil);
-    const ry = Math.round(this.y + Math.sin(this.age * 6) * 2);
+    const ry = Math.round(TRAIN_DECK_Y - sh * 0.5 + 2 + strideBob);
+    const muzzleX = rx - Math.round(sw * 0.46);
+    const muzzleY = Math.round(this.y - 6);
 
-    // Twin rear thruster flames
-    const tSpr = world.sprites.fxThrusterOrange;
-    if (tSpr) {
-      const sc = 0.72 + 0.14 * Math.sin(this.age * 40);
-      const tw = Math.round(tSpr.width * 0.5 * sc);
-      const th = Math.round(tSpr.height * 0.5 * sc);
+    // Soft oval grounded shadow on the Skyway Deck
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+    ctx.beginPath();
+    ctx.ellipse(rx, TRAIN_DECK_Y, 44, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Central Plasma-Rail Siege Cannon Telegraph OR Active Blazing Beam!
+    if (this.state === 'beam_charge') {
+      const frac = 1 - clamp(this.stateTimer / 0.98, 0, 1);
+      const locked = this.stateTimer <= 0.42;
+      const pulse = 0.55 + 0.45 * Math.sin(this.age * (locked ? 52 : 24));
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      for (const oy of [-8, 10]) {
-        ctx.save();
-        ctx.translate(rx + Math.round(sw * 0.42), ry + oy);
-        ctx.scale(-1, Math.floor(this.age * 26) % 2 === 0 ? 1 : -1);
-        ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
-        ctx.restore();
-      }
+      ctx.strokeStyle = locked
+        ? `rgba(255, 165, 45, ${(0.55 + pulse * 0.45).toFixed(3)})`
+        : `rgba(255, 200, 90, ${(0.25 + frac * 0.45).toFixed(3)})`;
+      ctx.lineWidth = locked ? 2.6 : 1.3;
+      ctx.setLineDash(locked ? [] : [6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(muzzleX, muzzleY);
+      ctx.lineTo(0, muzzleY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const cr = 6 + frac * 17;
+      const g = ctx.createRadialGradient(muzzleX, muzzleY, 1, muzzleX, muzzleY, cr);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.45, 'rgba(255, 155, 35, 0.9)');
+      g.addColorStop(1, 'rgba(255, 70, 15, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(muzzleX, muzzleY, cr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (this.state === 'beam_fire') {
+      const ratio = clamp(this.stateTimer / 0.9, 0, 1);
+      const beamH = Math.max(5, Math.round(26 * Math.min(1, ratio * 3.5) * (0.92 + 0.1 * Math.sin(this.age * 55))));
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = 'rgba(255, 105, 25, 0.65)';
+      ctx.fillRect(0, Math.round(muzzleY - beamH * 0.65), muzzleX, Math.round(beamH * 1.3));
+      ctx.fillStyle = 'rgba(255, 215, 95, 0.9)';
+      ctx.fillRect(0, Math.round(muzzleY - beamH * 0.36), muzzleX, Math.round(beamH * 0.72));
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, Math.round(muzzleY - beamH * 0.16), muzzleX, Math.max(2, Math.round(beamH * 0.32)));
+      const fg = ctx.createRadialGradient(muzzleX, muzzleY, 2, muzzleX, muzzleY, 28);
+      fg.addColorStop(0, '#ffffff');
+      fg.addColorStop(0.45, 'rgba(255, 145, 35, 0.88)');
+      fg.addColorStop(1, 'rgba(255, 60, 15, 0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(muzzleX, muzzleY, 28, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
 
     ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
     if (this.hitFlash > 0) {
-      const wm = world.sprites.whiteMasks?.bossViper || spr;
+      const wm = world.sprites.whiteMasks?.bossTitanStrider || spr;
       ctx.save();
       ctx.globalAlpha = 0.82;
       ctx.drawImage(wm, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
@@ -1093,22 +1296,25 @@ export class Stage2Director {
       }
       this.waveTimer -= dt;
       if (this.waveTimer <= 0) {
-        this.waveTimer = 2.5;
-        if (t > 10 && Math.random() < 0.38) {
-          const yTop = 54 + Math.random() * 48;
-          this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(HEIGHT - 42, yTop + 105));
+        this.waveTimer = 2.55;
+        const roll = Math.random();
+        if (t > 14 && roll < 0.28) {
+          world.enemies.push(new ViperMissileCarrier(62 + Math.random() * 68));
+        } else if (t > 8 && roll < 0.58) {
+          const yTop = 50 + Math.random() * 40;
+          this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(TRAIN_DECK_Y - 34, yTop + 98));
         } else {
-          const yBase = 58 + Math.random() * 125;
-          const dir = yBase < HEIGHT * 0.5 ? 1 : -1;
+          const yBase = 56 + Math.random() * 105;
+          const dir = yBase < TRAIN_DECK_Y * 0.5 ? 1 : -1;
           for (let i = 0; i < 3; i++) {
-            world.enemies.push(new SkyStrikerJet(WIDTH + 20 + i * 32, clamp(yBase + (i - 1) * 20, 38, HEIGHT - 38), dir));
+            world.enemies.push(new SpectreHunterDrone(WIDTH + 20 + i * 32, clamp(yBase + (i - 1) * 20, 38, TRAIN_DECK_Y - 30), dir));
           }
         }
       }
       this.platformTimer -= dt;
       if (this.platformTimer <= 0) {
-        this.platformTimer = 6.5 + Math.random() * 2.5;
-        world.enemies.push(new SkyPlatformTurret(WIDTH + 34, TRAIN_DECK_Y - 22));
+        this.platformTimer = 6.2 + Math.random() * 2.4;
+        world.enemies.push(new SkywayMissileTurret(WIDTH + 28));
       }
       return;
     }
@@ -1118,44 +1324,46 @@ export class Stage2Director {
       if (this.phase !== 2) {
         this.phase = 2;
         this.sectionName = 'ORBITAL APPROACH';
-        world.showBanner('SECTOR 2 // ORBITAL APPROACH', 'BREAK AEGIS LASER GATES!', 2.5);
+        world.showBanner('SECTOR 2 // ORBITAL APPROACH', 'BREAK AEGIS GATES & VIPER CARRIERS!', 2.5);
       }
       if (t < 73.5) {
         this.waveTimer -= dt;
         if (this.waveTimer <= 0) {
           this.waveTimer = 2.6;
           const roll = Math.random();
-          if (roll < 0.45) {
-            const yTop = 48 + Math.random() * 46;
-            this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(HEIGHT - 38, yTop + 112));
+          if (roll < 0.34) {
+            world.enemies.push(new ViperMissileCarrier(56 + Math.random() * 72));
+          } else if (roll < 0.66) {
+            const yTop = 46 + Math.random() * 40;
+            this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(TRAIN_DECK_Y - 34, yTop + 104));
           } else {
-            const yBase = 54 + Math.random() * 130;
+            const yBase = 52 + Math.random() * 105;
             for (let i = 0; i < 4; i++) {
-              world.enemies.push(new SkyStrikerJet(WIDTH + 20 + i * 28, clamp(yBase + (i - 1.5) * 18, 36, HEIGHT - 36), i % 2 === 0 ? 1 : -1));
+              world.enemies.push(new SpectreHunterDrone(WIDTH + 20 + i * 28, clamp(yBase + (i - 1.5) * 18, 36, TRAIN_DECK_Y - 30), i % 2 === 0 ? 1 : -1));
             }
           }
         }
         this.platformTimer -= dt;
         if (this.platformTimer <= 0) {
-          this.platformTimer = 6.0 + Math.random() * 2.0;
-          world.enemies.push(new SkyPlatformTurret(WIDTH + 34, TRAIN_DECK_Y - 22));
+          this.platformTimer = 5.8 + Math.random() * 2.2;
+          world.enemies.push(new SkywayMissileTurret(WIDTH + 28));
         }
       }
       return;
     }
 
-    // PHASE 3: MID-BOSS — VIPER-09 MISSILE CARRIER
+    // PHASE 3: MID-BOSS — TITAN STRIDER (Colossal 4-Legged Siege Walker on the Skyway Deck!)
     if (!this.valkyrieDefeated) {
       if (this.phase !== 3) {
         this.phase = 3;
-        this.sectionName = 'MISSILE INTERCEPT';
+        this.sectionName = 'SIEGE INTERCEPT';
         audio.playWarning();
         audio.setMusicMode('midboss');
-        world.showBanner('WARNING // MISSILE CARRIER', 'VIPER-09 — SHOOT DOWN HOMING MISSILES!', 2.8);
+        world.showBanner('WARNING // HEAVY SIEGE WALKER', 'TITAN STRIDER — JUMP OVER SIEGE BEAM!', 2.8);
       }
       if (!this.valkyrieSpawned) {
         this.valkyrieSpawned = true;
-        const mb = new ViperCarrierMidBoss();
+        const mb = new TitanStriderMidBoss();
         world.enemies.push(mb);
         world.activeBoss = mb;
       } else if (world.activeBoss && world.activeBoss.dead) {
@@ -1177,14 +1385,18 @@ export class Stage2Director {
       }
       this.waveTimer -= dt;
       if (this.waveTimer <= 0) {
-        this.waveTimer = 2.15;
-        if (Math.random() < 0.45) {
-          const yTop = 48 + Math.random() * 44;
-          this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(HEIGHT - 36, yTop + 115));
-          world.enemies.push(new SkyStrikerJet(WIDTH + 54, yTop + 56, 1));
+        this.waveTimer = 2.25;
+        const roll = Math.random();
+        if (roll < 0.32) {
+          world.enemies.push(new ViperMissileCarrier(62 + Math.random() * 68));
+          world.enemies.push(new SkywayMissileTurret(WIDTH + 34));
+        } else if (roll < 0.65) {
+          const yTop = 46 + Math.random() * 38;
+          this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(TRAIN_DECK_Y - 34, yTop + 104));
+          world.enemies.push(new SpectreHunterDrone(WIDTH + 54, yTop + 52, 1));
         } else {
           for (let i = 0; i < 4; i++) {
-            world.enemies.push(new SkyStrikerJet(WIDTH + 20 + i * 26, 52 + i * 44, i % 2 === 0 ? 1 : -1));
+            world.enemies.push(new SpectreHunterDrone(WIDTH + 20 + i * 26, 48 + i * 36, i % 2 === 0 ? 1 : -1));
           }
         }
       }

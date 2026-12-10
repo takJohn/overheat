@@ -266,11 +266,12 @@ export async function loadSprites(onProgress = null) {
     '/assets/player_grenade.jpg',
     '/assets/fx_crosshair.jpg',
     '/assets/bg_sky_foundry.jpg',
-    '/assets/boss_viper.jpg',
+    '/assets/boss_titan_strider.jpg',
     '/assets/boss_dreadnought.jpg',
-    '/assets/enemy_skystriker.jpg',
+    '/assets/enemy_spectre.jpg',
+    '/assets/enemy_viper.jpg',
     '/assets/enemy_laser_drone.jpg',
-    '/assets/sky_platform.jpg',
+    '/assets/skyway_turret.jpg',
     '/assets/skyway_deck.jpg',
   ];
 
@@ -328,11 +329,12 @@ export async function loadSprites(onProgress = null) {
     playerGrenadeImg,
     fxCrosshairImg,
     bgSkyFoundryImg,
-    bossViperImg,
+    bossTitanStriderImg,
     bossDreadnoughtImg,
-    enemySkystrikerImg,
+    enemySpectreImg,
+    enemyViperImg,
     enemyLaserDroneImg,
-    skyPlatformImg,
+    skywayTurretImg,
     skywayDeckImg,
   ] = await Promise.all(assetUrls.map(loadTracked));
 
@@ -419,11 +421,12 @@ export async function loadSprites(onProgress = null) {
   sprites.fxCrosshair = processChromaSprite(fxCrosshairImg, 56, 56, true, true);
 
   // Stage 2: SKY FOUNDRY High-Tech Enemies & Bosses (2x HD)
-  sprites.bossViper = processChromaSprite(bossViperImg, 168, 128, true, true);
+  sprites.bossTitanStrider = processChromaSprite(bossTitanStriderImg, 216, 164, true, true);
   sprites.bossDreadnought = processChromaSprite(bossDreadnoughtImg, 360, 224, true, true);
-  sprites.enemySkystriker = processChromaSprite(enemySkystrikerImg, 96, 72, true, true);
+  sprites.enemySpectre = processChromaSprite(enemySpectreImg, 88, 72, true, true);
+  sprites.enemyViper = processChromaSprite(enemyViperImg, 114, 86, true, true);
   sprites.enemyLaserDrone = processChromaSprite(enemyLaserDroneImg, 64, 52, true, true);
-  sprites.skyPlatform = processChromaSprite(skyPlatformImg, 136, 98, true, true);
+  sprites.skywayTurret = processChromaSprite(skywayTurretImg, 88, 88, true, true);
   sprites.skywayDeck = processChromaSprite(skywayDeckImg, 384, 114, true, true);
 
   // Helper to slice a high-detail sprite into an independent articulated sub-part
@@ -582,11 +585,12 @@ export async function loadSprites(onProgress = null) {
     kilnBoss: makeWhiteMask(sprites.kilnBoss),
     leviathanGatlingArm: makeWhiteMask(sprites.leviathanGatlingArm),
     leviathanMissilePod: makeWhiteMask(sprites.leviathanMissilePod),
-    bossViper: makeWhiteMask(sprites.bossViper),
+    bossTitanStrider: makeWhiteMask(sprites.bossTitanStrider),
     bossDreadnought: makeWhiteMask(sprites.bossDreadnought),
-    enemySkystriker: makeWhiteMask(sprites.enemySkystriker),
+    enemySpectre: makeWhiteMask(sprites.enemySpectre),
+    enemyViper: makeWhiteMask(sprites.enemyViper),
     enemyLaserDrone: makeWhiteMask(sprites.enemyLaserDrone),
-    skyPlatform: makeWhiteMask(sprites.skyPlatform),
+    skywayTurret: makeWhiteMask(sprites.skywayTurret),
   };
 
   // Articulated Shield Walker layers (legs + upper torso/shield)
