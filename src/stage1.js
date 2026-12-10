@@ -181,7 +181,7 @@ class CargoCrate {
 }
 
 // Airborne Floating Supply Crate (drops Health Recovery or Weapon Power-Up when shot open!)
-class FloatingSupplyCrate {
+export class FloatingSupplyCrate {
   constructor(x, y, dropType = 'power') {
     this.x = x;
     this.y = y;

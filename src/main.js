@@ -2,6 +2,7 @@ import { loadSprites } from './sprites.js';
 import { audio } from './audio.js';
 import { GameWorld, WIDTH, HEIGHT, MECH_ROSTER } from './entities.js';
 import { Stage1Director } from './stage1.js';
+import { Stage2Director } from './stage2.js';
 import { UiController } from './ui.js';
 
 const stageFrame = document.getElementById('stage-frame');
@@ -120,10 +121,25 @@ let resultsLockTimer = 0;
 
 const loadoutState = {
   mechIndex: 0,
+  stageNum: 1,
 };
 
 let stage = new Stage1Director();
 let world = null;
+
+function syncStageSelectUi() {
+  const b1 = document.getElementById('btn-stage-1');
+  const b2 = document.getElementById('btn-stage-2');
+  const deployBtn = document.getElementById('btn-deploy');
+  if (b1) b1.classList.toggle('active', loadoutState.stageNum === 1);
+  if (b2) b2.classList.toggle('active', loadoutState.stageNum === 2);
+  if (deployBtn) {
+    deployBtn.textContent =
+      loadoutState.stageNum === 2
+        ? '▶ LAUNCH TO SKY FOUNDRY [ENTER / Z]'
+        : '▶ DROP TO SCRAPYARD EXPRESS [ENTER / Z]';
+  }
+}
 
 function getSelectedMech() {
   return MECH_ROSTER[loadoutState.mechIndex] || MECH_ROSTER[0];
@@ -133,21 +149,43 @@ function enterLoadout() {
   if (!sprites) return;
   gameState = 'LOADOUT';
   ui.lastLoadoutSig = '';
+  syncStageSelectUi();
   ui.setScreen('LOADOUT');
   audio.setPaused(false);
   audio.setMusicMode('loadout');
   audio.playConfirm();
 }
 
-function startRun() {
+function startRun(stageNum = loadoutState.stageNum, carryOver = null) {
   if (!sprites) return;
-  stage = new Stage1Director();
-  world = new GameWorld(sprites, getSelectedMech());
+  loadoutState.stageNum = stageNum;
+  stage = stageNum === 2 ? new Stage2Director() : new Stage1Director();
+  world = new GameWorld(sprites, getSelectedMech(), stageNum);
+  if (carryOver) {
+    world.score = carryOver.score;
+    world.maxChain = carryOver.maxChain;
+    world.grazeCount = carryOver.grazeCount;
+    world.partBreaks = carryOver.partBreaks;
+    world.player.weaponLevel = carryOver.weaponLevel;
+    world.player.hp = Math.min(world.player.maxHp, carryOver.hp + 1);
+  }
   gameState = 'PLAYING';
   ui.setScreen('PLAYING');
   audio.setPaused(false);
   audio.setMusicMode('stage');
   audio.playConfirm();
+}
+
+function advanceToStage2() {
+  if (!world) return startRun(2);
+  startRun(2, {
+    score: world.score,
+    maxChain: world.maxChain,
+    grazeCount: world.grazeCount,
+    partBreaks: world.partBreaks,
+    weaponLevel: world.player.weaponLevel,
+    hp: world.player.hp,
+  });
 }
 
 function pauseRun() {
@@ -327,9 +365,28 @@ document.getElementById('btn-touch-pause')?.addEventListener('click', () => {
   pauseRun();
 });
 
+document.getElementById('btn-stage-1')?.addEventListener('click', () => {
+  audio.init();
+  loadoutState.stageNum = 1;
+  syncStageSelectUi();
+  audio.playSelect();
+});
+
+document.getElementById('btn-stage-2')?.addEventListener('click', () => {
+  audio.init();
+  loadoutState.stageNum = 2;
+  syncStageSelectUi();
+  audio.playSelect();
+});
+
+document.getElementById('btn-results-next')?.addEventListener('click', () => {
+  audio.init();
+  if (gameState === 'RESULTS') advanceToStage2();
+});
+
 document.getElementById('btn-results-restart')?.addEventListener('click', () => {
   audio.init();
-  if (gameState === 'RESULTS' || gameState === 'GAMEOVER') startRun();
+  if (gameState === 'RESULTS' || gameState === 'GAMEOVER') startRun(loadoutState.stageNum);
 });
 
 document.getElementById('btn-results-mech')?.addEventListener('click', () => {
@@ -365,8 +422,19 @@ function updateLoadout() {
     audio.playSelect();
   }
 
+  if (wasPressed('Digit1')) {
+    loadoutState.stageNum = 1;
+    syncStageSelectUi();
+    audio.playSelect();
+  }
+  if (wasPressed('Digit2')) {
+    loadoutState.stageNum = 2;
+    syncStageSelectUi();
+    audio.playSelect();
+  }
+
   if (wasPressed('Enter', 'Space', 'KeyZ', 'KeyJ')) {
-    startRun();
+    startRun(loadoutState.stageNum);
   }
 }
 
@@ -496,8 +564,14 @@ function frame(now) {
     world.renderEntities(ctx);
     if (resultsLockTimer > 0) {
       resultsLockTimer -= dt;
-    } else if (wasPressed('KeyR', 'Enter')) {
-      startRun();
+    } else if (wasPressed('Enter')) {
+      if (gameState === 'RESULTS' && world && world.stageNum === 1) {
+        advanceToStage2();
+      } else {
+        startRun(loadoutState.stageNum);
+      }
+    } else if (wasPressed('KeyR')) {
+      startRun(loadoutState.stageNum);
     } else if (wasPressed('KeyL')) {
       enterLoadout();
     }

@@ -265,6 +265,12 @@ export async function loadSprites(onProgress = null) {
     '/assets/fx_solar_beam.jpg',
     '/assets/player_grenade.jpg',
     '/assets/fx_crosshair.jpg',
+    '/assets/bg_sky_foundry.jpg',
+    '/assets/boss_valkyrie.jpg',
+    '/assets/boss_dreadnought.jpg',
+    '/assets/enemy_skystriker.jpg',
+    '/assets/enemy_laser_drone.jpg',
+    '/assets/sky_platform.jpg',
   ];
 
   let loadedCount = 0;
@@ -320,6 +326,12 @@ export async function loadSprites(onProgress = null) {
     fxSolarBeamImg,
     playerGrenadeImg,
     fxCrosshairImg,
+    bgSkyFoundryImg,
+    bossValkyrieImg,
+    bossDreadnoughtImg,
+    enemySkystrikerImg,
+    enemyLaserDroneImg,
+    skyPlatformImg,
   ] = await Promise.all(assetUrls.map(loadTracked));
 
   // Painted Metal Slug canyon backdrop at 2x HD (960x464) color-graded into
@@ -332,6 +344,16 @@ export async function loadSprites(onProgress = null) {
   bctx.drawImage(bgImg, 0, 0, bgImg.width, Math.round(bgImg.height * 0.84), 0, 0, 960, 464);
   bctx.filter = 'none';
   sprites.bgCanyon = bgCanvas;
+
+  // Stage 2: SKY FOUNDRY full-height stormy sunset/indigo cloudscape backdrop (960x540)
+  const skyCanvas = makeCanvas(960, 540);
+  const sctx = skyCanvas.getContext('2d');
+  sctx.imageSmoothingEnabled = true;
+  sctx.imageSmoothingQuality = 'high';
+  sctx.filter = 'brightness(0.84) contrast(1.08)';
+  sctx.drawImage(bgSkyFoundryImg, 0, 0, bgSkyFoundryImg.width, bgSkyFoundryImg.height, 0, 0, 960, 540);
+  sctx.filter = 'none';
+  sprites.bgSkyFoundry = skyCanvas;
 
   // Chroma-keyed Metal Slug sprites at exact 1:1 native pixel density for 960x540 (2x HD) gameplay
   sprites.playerMech = processChromaSprite(mechImg, 96, 88, true);
@@ -393,6 +415,13 @@ export async function loadSprites(onProgress = null) {
   sprites.fxSolarBeam = processChromaSprite(fxSolarBeamImg, 920, 128, false, true);
   sprites.playerGrenade = processChromaSprite(playerGrenadeImg, 40, 24, true, true);
   sprites.fxCrosshair = processChromaSprite(fxCrosshairImg, 56, 56, true, true);
+
+  // Stage 2: SKY FOUNDRY High-Tech Gundam-Inspired Enemies & Bosses (2x HD)
+  sprites.bossValkyrie = processChromaSprite(bossValkyrieImg, 132, 124, true, true);
+  sprites.bossDreadnought = processChromaSprite(bossDreadnoughtImg, 360, 224, true, true);
+  sprites.enemySkystriker = processChromaSprite(enemySkystrikerImg, 96, 72, true, true);
+  sprites.enemyLaserDrone = processChromaSprite(enemyLaserDroneImg, 64, 52, true, true);
+  sprites.skyPlatform = processChromaSprite(skyPlatformImg, 160, 108, true, true);
 
   // Helper to slice a high-detail sprite into an independent articulated sub-part
   const slicePart = (src, x0Frac, y0Frac, x1Frac, y1Frac) => {
@@ -540,6 +569,11 @@ export async function loadSprites(onProgress = null) {
     kilnBoss: makeWhiteMask(sprites.kilnBoss),
     leviathanGatlingArm: makeWhiteMask(sprites.leviathanGatlingArm),
     leviathanMissilePod: makeWhiteMask(sprites.leviathanMissilePod),
+    bossValkyrie: makeWhiteMask(sprites.bossValkyrie),
+    bossDreadnought: makeWhiteMask(sprites.bossDreadnought),
+    enemySkystriker: makeWhiteMask(sprites.enemySkystriker),
+    enemyLaserDrone: makeWhiteMask(sprites.enemyLaserDrone),
+    skyPlatform: makeWhiteMask(sprites.skyPlatform),
   };
 
   // Articulated Shield Walker layers (legs + upper torso/shield)

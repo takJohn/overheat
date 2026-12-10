@@ -486,17 +486,24 @@ export class UiController {
       this.elSectorSub.textContent =
         world.activeBoss.name.includes('KILN')
           ? 'WEAKPOINT: REAR YELLOW FUEL TANK'
-          : world.activeBoss.phase === 1
-            ? 'PHASE 1 · SHEAR OFF WEAPON MOUNTS'
-            : 'PHASE 2 · DESTROY EXPOSED REACTOR CORE';
+          : world.activeBoss.name.includes('VALKYRIE')
+            ? 'ACE DUEL · DODGE CHARGED MEGA-BEAM!'
+            : world.activeBoss.name.includes('DREADNOUGHT')
+              ? world.activeBoss.phase === 1
+                ? 'PHASE 1 · DESTROY WING TURBINES'
+                : 'PHASE 2 · DESTROY TWIN BOW CORES'
+              : world.activeBoss.phase === 1
+                ? 'PHASE 1 · SHEAR OFF WEAPON MOUNTS'
+                : 'PHASE 2 · DESTROY EXPOSED REACTOR CORE';
     } else {
       this.elCenterBox.classList.remove('boss-mode');
       this.elProgressFill.classList.remove('boss-hp');
       this.elSectorName.textContent = stage.sectionName;
       this.elStageTime.textContent = formatTime(world.stageTime);
-      const pct = clamp((world.stageTime / 165) * 100, 0, 100);
+      const totalDur = stage.stageNum === 2 ? 140 : 165;
+      const pct = clamp((world.stageTime / totalDur) * 100, 0, 100);
       this.elProgressFill.style.width = `${pct.toFixed(1)}%`;
-      this.elSectorSub.textContent = 'STAGE 1 · SCRAPYARD EXPRESS';
+      this.elSectorSub.textContent = stage.stageTitle || 'STAGE 1 · SCRAPYARD EXPRESS';
     }
 
     // Score, Armor & Chain
@@ -537,10 +544,24 @@ export class UiController {
   }
 
   showResults(world, isGameOver) {
+    const isStage1Clear = !isGameOver && (world.stageNum || 1) === 1;
     this.elResultsCard.classList.toggle('gameover', isGameOver);
     this.elResultsHeader.textContent = isGameOver
       ? 'MECH DESTROYED // SORTIE FAILED'
-      : 'STAGE 1 CLEAR // SCRAPYARD EXPRESS';
+      : world.stageNum === 2
+        ? 'STAGE 2 CLEAR // SKY FOUNDRY CONQUERED!'
+        : 'STAGE 1 CLEAR // SCRAPYARD EXPRESS';
+
+    const elNextBtn = document.getElementById('btn-results-next');
+    const elRestartBtn = document.getElementById('btn-results-restart');
+    const elFooter = document.getElementById('results-footer');
+    if (elNextBtn) elNextBtn.classList.toggle('hidden', !isStage1Clear);
+    if (elRestartBtn) elRestartBtn.classList.toggle('primary', !isStage1Clear);
+    if (elFooter) {
+      elFooter.innerHTML = isStage1Clear
+        ? 'PRESS [ENTER] FOR STAGE 2: SKY FOUNDRY · [R] RETRY STAGE 1<span>PRESS [L] TO CHANGE MECH</span>'
+        : 'PRESS [R] OR [ENTER] FOR INSTANT RESTART<span>PRESS [L] TO CHANGE MECH</span>';
+    }
 
     const stats = [
       ['TOTAL SCORE', world.score.toLocaleString('en-US')],

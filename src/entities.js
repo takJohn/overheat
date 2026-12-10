@@ -88,9 +88,12 @@ export function distSq(ax, ay, bx, by) {
 }
 
 export class GameWorld {
-  constructor(sprites, loadout) {
+  constructor(sprites, loadout, stageNum = 1) {
     this.sprites = sprites;
     this.loadout = { ...loadout };
+    this.stageNum = stageNum;
+    this.isSkyStage = stageNum >= 2;
+    this.floorY = this.isSkyStage ? HEIGHT - 20 : TRAIN_DECK_Y - 19;
 
     this.player = new Player(this, loadout);
     this.playerBullets = [];
@@ -245,7 +248,7 @@ export class GameWorld {
       this.addShake(3.4, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4);
     }
 
-    const isDeckBlast = onDeck || y >= TRAIN_DECK_Y - 26;
+    const isDeckBlast = !this.isSkyStage && (onDeck || y >= TRAIN_DECK_Y - 26);
 
     // Permanence (Vlambeer): stamp persistent scorch crater only when exploding right on the train roof!
     if (isDeckBlast) {
@@ -607,9 +610,10 @@ export class GameWorld {
         }
       };
 
-      // Siege grenades detonate dramatically when slamming into the speeding train roof!
-      if (b.kind === 'grenade' && b.y >= TRAIN_DECK_Y - 4) {
-        detonateGrenade(b.x, TRAIN_DECK_Y - 4);
+      // Siege grenades detonate dramatically when slamming into the speeding train roof (or lower cloud deck in Stage 2)!
+      const grenadeFloor = this.isSkyStage ? HEIGHT - 12 : TRAIN_DECK_Y - 4;
+      if (b.kind === 'grenade' && b.y >= grenadeFloor) {
+        detonateGrenade(b.x, grenadeFloor);
         this.playerBullets.splice(i, 1);
         continue;
       }
@@ -1564,7 +1568,7 @@ export class Player {
     this.loadout = this.mech;
 
     this.x = 76;
-    this.y = TRAIN_DECK_Y - 14;
+    this.y = world.isSkyStage ? 132 : TRAIN_DECK_Y - 14;
     this.vx = 0;
     this.vy = 0;
 
@@ -1572,7 +1576,7 @@ export class Player {
     this.maxHp = this.mech.maxHp;
     this.weaponLevel = 1; // Upgrades up to LV3 via floating Weapon Power-Up crates!
     this.invulnTimer = 1.8;
-    this.hasFlownUp = false;
+    this.hasFlownUp = Boolean(world.isSkyStage);
     this.hitFlashTimer = 0;
     this.isDying = false;
     this.dyingTimer = 0;
@@ -1955,8 +1959,9 @@ export class Player {
       const dy = rawDy * scale;
       this.vx = clamp(dx / Math.max(0.008, dt), -baseSpeed * 1.3, baseSpeed * 1.3);
       this.vy = clamp(dy / Math.max(0.008, dt), -baseSpeed * 1.3, baseSpeed * 1.3);
+      const maxY = this.world.floorY || TRAIN_DECK_Y - 19;
       this.x = clamp(this.x + dx, 22, WIDTH - 24);
-      this.y = clamp(this.y + dy, 34, TRAIN_DECK_Y - 19);
+      this.y = clamp(this.y + dy, 34, maxY);
     } else {
       const targetVx = ix * baseSpeed;
       const targetVy = iy * baseSpeed;
@@ -1967,8 +1972,9 @@ export class Player {
       const rateY = iy === 0 ? 17 : iy * this.vy < 0 ? accel * 1.55 : accel;
       this.vx += (targetVx - this.vx) * (1 - Math.exp(-rateX * dt));
       this.vy += (targetVy - this.vy) * (1 - Math.exp(-rateY * dt));
+      const maxY = this.world.floorY || TRAIN_DECK_Y - 19;
       this.x = clamp(this.x + this.vx * dt, 22, WIDTH - 24);
-      this.y = clamp(this.y + this.vy * dt, 34, TRAIN_DECK_Y - 19);
+      this.y = clamp(this.y + this.vy * dt, 34, maxY);
     }
     if (this.y < TRAIN_DECK_Y - 34) {
       this.hasFlownUp = true;
@@ -2337,12 +2343,12 @@ export class Player {
       return;
     }
 
-    const onDeck = this.y >= TRAIN_DECK_Y - 22;
+    const onDeck = !this.world.isSkyStage && this.y >= TRAIN_DECK_Y - 22;
     const strideBob = onDeck ? -Math.abs(Math.sin(this.legCycle)) * 2.5 : Math.sin(performance.now() * 0.008) * 1.5;
 
-    // 0. Soft grounded oval contact shadow on the train roof
+    // 0. Soft grounded oval contact shadow on the train roof (Stage 1 only)
     const deckDist = Math.max(0, TRAIN_DECK_Y - (this.y + 19));
-    if (deckDist < 55) {
+    if (!this.world.isSkyStage && deckDist < 55) {
       const sAlpha = clamp(0.42 * (1 - deckDist / 55), 0, 0.42);
       const sW = Math.max(6, 19 * (1 - deckDist / 90));
       ctx.fillStyle = `rgba(0, 0, 0, ${sAlpha.toFixed(3)})`;

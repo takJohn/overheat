@@ -589,6 +589,45 @@
       color: var(--amber);
     }
 
+    .stage-select-bar {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .stage-pill {
+      padding: 5px 10px;
+      border-radius: 3px;
+      border: 1px solid rgba(138, 153, 184, 0.45);
+      background: rgba(14, 18, 30, 0.85);
+      color: #8a99b8;
+      font-family: inherit;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+
+    .stage-pill:hover {
+      color: #eef3ff;
+      border-color: rgba(247, 198, 37, 0.65);
+    }
+
+    .stage-pill.active {
+      background: rgba(247, 198, 37, 0.18);
+      border-color: #f7c625;
+      color: #fff2a6;
+      box-shadow: 0 0 12px rgba(247, 198, 37, 0.3);
+    }
+
+    .stage-pill.s2.active {
+      background: rgba(0, 229, 255, 0.18);
+      border-color: #00e5ff;
+      color: #c8f9ff;
+      box-shadow: 0 0 12px rgba(0, 229, 255, 0.35);
+    }
+
     .loadout-timer {
       padding: 6px 14px;
       border-radius: 4px;
@@ -1406,7 +1445,7 @@
         <div class="hazard-strip"></div>
         <div class="screen-body">
           <canvas id="title-logo-canvas" width="960" height="260" aria-label="OVERHEAT"></canvas>
-          <div class="title-plate">STAGE 01 // SCRAPYARD EXPRESS</div>
+          <div class="title-plate">STAGES 01–02 // SCRAPYARD EXPRESS → SKY FOUNDRY</div>
 
           <div class="title-grid">
             <div class="glass-panel info-card">
@@ -1443,6 +1482,10 @@
         <div class="screen-body">
           <div class="loadout-header">
             <div class="loadout-title">SELECT YOUR MECH UNIT</div>
+            <div class="stage-select-bar">
+              <button id="btn-stage-1" class="stage-pill active" type="button">[1] STAGE 1 · SCRAPYARD</button>
+              <button id="btn-stage-2" class="stage-pill s2" type="button">[2] STAGE 2 · SKY FOUNDRY</button>
+            </div>
             <div id="loadout-timer" class="loadout-timer">HANGAR READY</div>
           </div>
 
@@ -1539,11 +1582,12 @@
                 <div id="results-new-record" class="new-record-badge hidden">★ NEW HIGH SCORE!</div>
               </div>
             </div>
-            <div class="results-footer">
+            <div id="results-footer" class="results-footer">
               PRESS [R] OR [ENTER] FOR INSTANT RESTART
               <span>PRESS [L] TO CHANGE MECH</span>
             </div>
             <div class="results-actions">
+              <button id="btn-results-next" class="pause-btn primary hidden" style="width:auto;padding:8px 18px;">▶ STAGE 2: SKY FOUNDRY [ENTER]</button>
               <button id="btn-results-restart" class="pause-btn primary" style="width:auto;padding:8px 18px;">↻ RESTART</button>
               <button id="btn-results-mech" class="pause-btn" style="width:auto;padding:8px 18px;">⚙ CHANGE MECH</button>
             </div>
