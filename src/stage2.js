@@ -1,5 +1,5 @@
 import { PALETTE } from './sprites.js';
-import { WIDTH, HEIGHT, clamp } from './entities.js';
+import { WIDTH, HEIGHT, TRAIN_DECK_Y, clamp } from './entities.js';
 import { FloatingSupplyCrate } from './stage1.js';
 import { audio } from './audio.js';
 
@@ -46,7 +46,7 @@ class SkyStrikerJet {
     // Fast agile variable-fighter sweep with brief mid-screen attack curve
     const spd = this.x > 330 ? 155 : this.x > 190 ? 96 : 165;
     this.x -= spd * dt;
-    this.y = clamp(this.baseY + Math.sin(this.age * 3.2) * 34 * this.swoopDir, 34, HEIGHT - 34);
+    this.y = clamp(this.baseY + Math.sin(this.age * 3.2) * 34 * this.swoopDir, 34, TRAIN_DECK_Y - 28);
     this.vy = (this.y - prevY) / Math.max(0.001, dt);
 
     this.fireCd -= dt;
@@ -243,7 +243,7 @@ class AegisLaserDrone {
 }
 
 class SkyPlatformTurret {
-  constructor(x, y = 222) {
+  constructor(x, y = TRAIN_DECK_Y - 20) {
     this.x = x;
     this.y = y;
     this.baseY = y;
@@ -1058,6 +1058,8 @@ export class Stage2Director {
   update(dt, world) {
     this.scrollFar = (this.scrollFar + 24 * dt) % (WIDTH * 2);
     this.scrollMid = (this.scrollMid + 115 * dt) % 220;
+    const deckW = (world && world.sprites && world.sprites.skywayDeck ? world.sprites.skywayDeck.width * 0.5 : 190) - 2;
+    this.scrollTrain = (this.scrollTrain + 245 * dt) % deckW;
 
     if (this.stormFlash > 0) this.stormFlash = Math.max(0, this.stormFlash - dt * 2.5);
     if (this.phase === 4) {
@@ -1106,7 +1108,7 @@ export class Stage2Director {
       this.platformTimer -= dt;
       if (this.platformTimer <= 0) {
         this.platformTimer = 6.5 + Math.random() * 2.5;
-        world.enemies.push(new SkyPlatformTurret(WIDTH + 34, 212 + Math.random() * 18));
+        world.enemies.push(new SkyPlatformTurret(WIDTH + 34, TRAIN_DECK_Y - 22));
       }
       return;
     }
@@ -1136,7 +1138,7 @@ export class Stage2Director {
         this.platformTimer -= dt;
         if (this.platformTimer <= 0) {
           this.platformTimer = 6.0 + Math.random() * 2.0;
-          world.enemies.push(new SkyPlatformTurret(WIDTH + 34, 206 + Math.random() * 22));
+          world.enemies.push(new SkyPlatformTurret(WIDTH + 34, TRAIN_DECK_Y - 22));
         }
       }
       return;
@@ -1252,13 +1254,25 @@ export class Stage2Director {
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
       const wx = WIDTH - ((wt * (260 + (i % 4) * 55) + i * 89) % (WIDTH + 70)) + 35;
-      const wy = 24 + ((i * 23) % (HEIGHT - 44));
+      const wy = 24 + ((i * 23) % (TRAIN_DECK_Y - 40));
       const len = 18 + (i % 3) * 12;
       ctx.moveTo(wx, wy);
       ctx.lineTo(wx + len, wy);
     }
     ctx.stroke();
     ctx.restore();
+
+    // 4. Speeding Elevated Orbital Skyway Steel Bridge Deck along TRAIN_DECK_Y (clouds show right through the open trusses!)
+    if (world.sprites && world.sprites.skywayDeck) {
+      const deck = world.sprites.skywayDeck;
+      const dw = deck.width * 0.5;
+      const dh = deck.height * 0.5;
+      const step = Math.max(32, dw - 2);
+      const deckOff = Math.floor(this.scrollTrain) % step;
+      for (let x = -deckOff - step; x < WIDTH + step; x += step) {
+        ctx.drawImage(deck, x, TRAIN_DECK_Y - 2, dw, dh);
+      }
+    }
   }
 
   renderLightingOverlay() {

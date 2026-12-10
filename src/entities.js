@@ -92,8 +92,9 @@ export class GameWorld {
     this.sprites = sprites;
     this.loadout = { ...loadout };
     this.stageNum = stageNum;
-    this.isSkyStage = stageNum >= 2;
-    this.floorY = this.isSkyStage ? HEIGHT - 20 : TRAIN_DECK_Y - 19;
+    // Both Stage 1 (Armored Train) and Stage 2 (Elevated Orbital Skyway Deck) ground the bipedal mech on TRAIN_DECK_Y!
+    this.isSkyStage = false;
+    this.floorY = TRAIN_DECK_Y - 19;
 
     this.player = new Player(this, loadout);
     this.playerBullets = [];

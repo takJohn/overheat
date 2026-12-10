@@ -271,6 +271,7 @@ export async function loadSprites(onProgress = null) {
     '/assets/enemy_skystriker.jpg',
     '/assets/enemy_laser_drone.jpg',
     '/assets/sky_platform.jpg',
+    '/assets/skyway_deck.jpg',
   ];
 
   let loadedCount = 0;
@@ -332,6 +333,7 @@ export async function loadSprites(onProgress = null) {
     enemySkystrikerImg,
     enemyLaserDroneImg,
     skyPlatformImg,
+    skywayDeckImg,
   ] = await Promise.all(assetUrls.map(loadTracked));
 
   // Painted Metal Slug canyon backdrop at 2x HD (960x464) color-graded into
@@ -421,7 +423,8 @@ export async function loadSprites(onProgress = null) {
   sprites.bossDreadnought = processChromaSprite(bossDreadnoughtImg, 360, 224, true, true);
   sprites.enemySkystriker = processChromaSprite(enemySkystrikerImg, 96, 72, true, true);
   sprites.enemyLaserDrone = processChromaSprite(enemyLaserDroneImg, 64, 52, true, true);
-  sprites.skyPlatform = processChromaSprite(skyPlatformImg, 160, 108, true, true);
+  sprites.skyPlatform = processChromaSprite(skyPlatformImg, 136, 98, true, true);
+  sprites.skywayDeck = processChromaSprite(skywayDeckImg, 384, 114, true, true);
 
   // Helper to slice a high-detail sprite into an independent articulated sub-part
   const slicePart = (src, x0Frac, y0Frac, x1Frac, y1Frac) => {
