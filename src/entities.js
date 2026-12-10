@@ -1739,7 +1739,11 @@ export class Player {
       hitSet: new Set(),
     });
 
-    this.world.spawnExplosion(this.x, this.y, 18, true);
+    // Burst of clean bright cooling steam + sparks around the Thermal Nova shockwave (no ugly black explosion smoke on the player!)
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.random() * 0.4;
+      this.world.spawnSmoke(this.x + Math.cos(a) * 10, this.y + Math.sin(a) * 10, Math.cos(a) * 45 - 20, Math.sin(a) * 45 - 15, 5.5, true);
+    }
     this.world.spawnSparks(this.x, this.y, 28, PALETTE.f2);
   }
 
@@ -2097,7 +2101,7 @@ export class Player {
       this.lockoutTimer -= dt;
       this.heat = Math.max(0, (this.lockoutTimer / this.lockoutDuration) * 100);
       if (Math.random() < 0.7) {
-        this.world.spawnSmoke(this.x - 4, this.y - 6, -45, -35, 4);
+        this.world.spawnSmoke(this.x - 4, this.y - 6, -45, -35, 5.2, true);
       }
       if (this.lockoutTimer <= 0) {
         this.lockoutTimer = 0;
