@@ -156,15 +156,14 @@ class CargoCrate {
     const dx = Math.round(this.x - sw / 2);
     const dy = Math.round(TRAIN_DECK_Y - sh + 1);
 
-    // Subtle bright rim glow so train cargo crates pop off the dark skyline
+    ctx.drawImage(spr, dx, dy, sw, sh);
+
+    // Subtle soft sprite-shaped rim highlight so cargo crates pop off the dark skyline (no rigid box outline!)
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = 'rgba(247, 198, 37, 0.35)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(dx - 0.5, dy - 0.5, sw + 1, sh + 1);
-    ctx.restore();
-
+    ctx.globalAlpha = 0.14;
     ctx.drawImage(spr, dx, dy, sw, sh);
+    ctx.restore();
 
     // Smoke & sparks when heavily damaged
     if (this.hp < this.maxHp * 0.55 && Math.random() < 0.2) {
@@ -390,7 +389,7 @@ class RailTurret {
     const dy = Math.round(TRAIN_DECK_Y - sh + 1);
     ctx.drawImage(spr, dx, dy, sw, sh);
 
-    // Crisp pixel charge glint & muzzle burst (no smooth circles!)
+    // Soft glowing plasma charge glint & muzzle bloom on Rail Turret
     const charging = this.fireCd < 0.25;
     if (charging || this.recoil > 2.2) {
       ctx.save();
@@ -398,13 +397,26 @@ class RailTurret {
       if (charging) {
         const lx = Math.round(dx + sw * 0.42);
         const ly = Math.round(dy + sh * 0.34);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(lx - 5, ly - 1, 10, 2);
-        ctx.fillRect(lx - 1, ly - 5, 2, 10);
+        const g = ctx.createRadialGradient(lx, ly, 0.5, lx, ly, 7);
+        g.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+        g.addColorStop(0.45, 'rgba(0, 235, 255, 0.55)');
+        g.addColorStop(1, 'rgba(0, 229, 255, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(lx, ly, 7, 0, Math.PI * 2);
+        ctx.fill();
       }
       if (this.recoil > 2.2) {
-        ctx.fillStyle = PALETTE.c2;
-        ctx.fillRect(dx - 3, Math.round(dy + sh * 0.48 - 3), 6, 6);
+        const fx = dx;
+        const fy = Math.round(dy + sh * 0.48);
+        const g = ctx.createRadialGradient(fx, fy, 1, fx, fy, 8);
+        g.addColorStop(0, 'rgba(255, 255, 255, 0.9)');
+        g.addColorStop(0.5, 'rgba(0, 229, 255, 0.55)');
+        g.addColorStop(1, 'rgba(0, 229, 255, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(fx, fy, 8, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
     }
@@ -682,9 +694,11 @@ class ShieldWalker {
     const rx = Math.round(this.x);
     const ry = Math.round(TRAIN_DECK_Y - sh / 2 + 1 + bob);
 
-    // Grounded shadow
+    // Soft grounded oval contact shadow on train roof
     ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
-    ctx.fillRect(rx - 15, TRAIN_DECK_Y - 1, 30, 3);
+    ctx.beginPath();
+    ctx.ellipse(rx, TRAIN_DECK_Y, 15, 2.2, 0, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.save();
     ctx.translate(rx, ry);
@@ -714,15 +728,23 @@ class ShieldWalker {
       ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
     }
 
-    // Pulsing neon cyan energy shield barrier when raised
+    // Curved glowing cyan plasma energy shield arc when raised (no rigid vertical rectangle!)
     if (this.shieldUp) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const shAlpha = 0.35 + 0.2 * Math.sin(this.age * 16);
-      ctx.fillStyle = `rgba(0, 245, 255, ${shAlpha})`;
-      ctx.fillRect(-sw / 2 - 4, -16, 5, 32);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-sw / 2 - 2, -13, 1.5, 26);
+      ctx.lineCap = 'round';
+      const shAlpha = 0.45 + 0.2 * Math.sin(this.age * 16);
+      const sx = -sw / 2 + 2;
+      ctx.strokeStyle = `rgba(0, 229, 255, ${(shAlpha * 0.55).toFixed(3)})`;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(sx + 10, 0, 18, Math.PI * 0.68, Math.PI * 1.32);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(180, 252, 255, ${(shAlpha * 0.95).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(sx + 10, 0, 18, Math.PI * 0.72, Math.PI * 1.28);
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -1041,9 +1063,11 @@ class Kiln04MidBoss {
     const rx = Math.round(this.x + vibX);
     const ry = Math.round(this.y + bob);
 
-    // Grounded shadow on train roof
+    // Soft grounded oval contact shadow on train roof
     ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-    ctx.fillRect(rx - 26, TRAIN_DECK_Y - 2, 52, 4);
+    ctx.beginPath();
+    ctx.ellipse(rx, TRAIN_DECK_Y, 26, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.save();
     ctx.translate(rx, ry);

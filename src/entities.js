@@ -863,16 +863,21 @@ export class GameWorld {
   }
 
   renderEntities(ctx) {
-    // 0. Persistent Scorch Craters & Ember Streaks on the Speeding Train Roof (Vlambeer Permanence!)
+    // 0. Soft Elliptical Scorch Craters & Glowing Ember Cores on the Speeding Train Roof
     for (const sc of this.scorchMarks) {
-      const sx = Math.round(sc.x - sc.w / 2);
-      ctx.fillStyle = 'rgba(10, 10, 14, 0.82)';
-      ctx.fillRect(sx, TRAIN_DECK_Y - 2, Math.round(sc.w), 4);
+      const cx = Math.round(sc.x);
+      const rx = Math.max(6, sc.w * 0.5);
+      ctx.fillStyle = 'rgba(10, 10, 14, 0.68)';
+      ctx.beginPath();
+      ctx.ellipse(cx, TRAIN_DECK_Y, rx, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
       if (sc.glow > 0.05) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = `rgba(255, 110, 20, ${sc.glow * 0.75})`;
-        ctx.fillRect(sx + 3, TRAIN_DECK_Y - 1, Math.max(2, Math.round(sc.w - 6)), 2);
+        ctx.fillStyle = `rgba(255, 110, 20, ${(sc.glow * 0.65).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(cx, TRAIN_DECK_Y, Math.max(3, rx * 0.72), 1.3, 0, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       }
     }
@@ -1159,8 +1164,10 @@ export class GameWorld {
         ctx.save();
         ctx.globalAlpha = alpha * 0.72;
         ctx.fillStyle = pt.color;
-        const s = Math.max(2, Math.round(pt.size * (0.7 + 0.5 * (1 - alpha))));
-        ctx.fillRect(Math.round(pt.x - s / 2), Math.round(pt.y - s / 2), s, s);
+        const r = Math.max(1, pt.size * 0.45 * (0.7 + 0.5 * (1 - alpha)));
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       }
     }
@@ -1323,7 +1330,9 @@ export class GameWorld {
         const sx = px + Math.cos(ang) * 14;
         const sy = py + Math.sin(ang) * 10;
         ctx.fillStyle = sparkleCol;
-        ctx.fillRect(Math.round(sx - 1), Math.round(sy - 1), 2, 2);
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.3, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
 
@@ -1432,16 +1441,25 @@ export class GameWorld {
             ? this.sprites.bulletFlame
             : this.sprites.bulletMagenta;
 
-      // CAVE-style 0.11s crisp pixel cross-glint on bullet spawn!
+      // Soft tapered diamond glint on bullet spawn (no rigid square cross!)
       if (b.age < 0.11) {
         const st = 1 - b.age / 0.11;
+        const gSize = b.radius * 2.1 * st + 2;
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = st * 0.9;
+        ctx.globalAlpha = st * 0.85;
         ctx.fillStyle = '#ffffff';
-        const gSize = Math.round(b.radius * 2.2 * st + 2);
-        ctx.fillRect(Math.round(bx - gSize), Math.round(by - 1), gSize * 2, 2);
-        ctx.fillRect(Math.round(bx - 1), Math.round(by - gSize), 2, gSize * 2);
+        ctx.beginPath();
+        ctx.moveTo(bx, by - gSize);
+        ctx.lineTo(bx + 1.4, by - 1.4);
+        ctx.lineTo(bx + gSize, by);
+        ctx.lineTo(bx + 1.4, by + 1.4);
+        ctx.lineTo(bx, by + gSize);
+        ctx.lineTo(bx - 1.4, by + 1.4);
+        ctx.lineTo(bx - gSize, by);
+        ctx.lineTo(bx - 1.4, by - 1.4);
+        ctx.closePath();
+        ctx.fill();
         ctx.restore();
       }
 
@@ -2319,13 +2337,15 @@ export class Player {
     const onDeck = this.y >= TRAIN_DECK_Y - 22;
     const strideBob = onDeck ? -Math.abs(Math.sin(this.legCycle)) * 2.5 : Math.sin(performance.now() * 0.008) * 1.5;
 
-    // 0. Grounded contact shadow on the train roof
+    // 0. Soft grounded oval contact shadow on the train roof
     const deckDist = Math.max(0, TRAIN_DECK_Y - (this.y + 19));
     if (deckDist < 55) {
-      const sAlpha = clamp(0.45 * (1 - deckDist / 55), 0, 0.45);
-      const sW = Math.round(20 * (1 - deckDist / 90));
-      ctx.fillStyle = `rgba(0, 0, 0, ${sAlpha})`;
-      ctx.fillRect(px - sW, TRAIN_DECK_Y - 1, sW * 2, 3);
+      const sAlpha = clamp(0.42 * (1 - deckDist / 55), 0, 0.42);
+      const sW = Math.max(6, 19 * (1 - deckDist / 90));
+      ctx.fillStyle = `rgba(0, 0, 0, ${sAlpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(px, TRAIN_DECK_Y, sW, 2.3, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // 0b. Subtle atmospheric backlit silhouette rim so the mech always pops off the dark twilight canyon at rest!
