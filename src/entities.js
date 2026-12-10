@@ -1269,9 +1269,11 @@ export class GameWorld {
     }
     ctx.restore();
 
-    // 9. Hand-Drawn Pixel-Art Overheat Shockwave Ring (replaces smooth vector ctx.arc circle!)
-    const waveSpr = this.sprites.fxOverheatWave;
+    // 9. Hand-Drawn Pixel-Art Overheat Shockwave Ring (cyan-blue for Razorwing, fiery gold-orange for Vanguard!)
     for (const sw of this.shockwaves) {
+      const waveSpr = sw.isCyan
+        ? this.sprites.fxOverheatWaveCyan || this.sprites.fxOverheatWave
+        : this.sprites.fxOverheatWave;
       const alpha = clamp(sw.life / sw.maxLife, 0, 1);
       if (waveSpr) {
         const diam = sw.r * 2.15;
@@ -1663,6 +1665,7 @@ export class Player {
         life: 0.36,
         maxLife: 0.36,
         isThermal: true,
+        isCyan: true,
         hitSet: new Set(),
       });
       this.world.spawnSparks(this.x, this.y, 26, PALETTE.c2);

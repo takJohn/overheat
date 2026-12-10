@@ -431,6 +431,8 @@ export async function loadSprites(onProgress = null) {
   sprites.fxHitRing = makeTintedCrosshair(sprites.fxCrosshair, 56, 'hue-rotate(-38deg) saturate(1.8) brightness(1.05)');
   sprites.fxCrateRing = makeTintedCrosshair(sprites.fxCrosshair, 56, 'hue-rotate(6deg) saturate(1.35) brightness(1.12)');
   sprites.fxEnemyHitCrosshair = makeTintedCrosshair(sprites.fxCrosshair, 44, null);
+  // Electric blue-cyan Overheat wave for VX-09 Razorwing to match its cyan plasma!
+  sprites.fxOverheatWaveCyan = makeTintedCrosshair(sprites.fxOverheatWave, 260, 'hue-rotate(178deg) saturate(1.45) brightness(1.12)');
 
   // Pre-baked soft white vapor sprite (zero per-frame createRadialGradient allocations for rocket & steam trails!)
   const ws = makeCanvas(32, 32);
