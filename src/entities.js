@@ -235,7 +235,7 @@ export class GameWorld {
     });
   }
 
-  spawnExplosion(x, y, count = 14, heavy = false) {
+  spawnExplosion(x, y, count = 14, heavy = false, onDeck = false) {
     audio.playExplosion(heavy);
     if (heavy) {
       this.addShake(8.0, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2);
@@ -245,8 +245,10 @@ export class GameWorld {
       this.addShake(3.4, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4);
     }
 
-    // Permanence (Vlambeer): stamp persistent scorch crater on the speeding train roof!
-    if (y >= TRAIN_DECK_Y - 64) {
+    const isDeckBlast = onDeck || y >= TRAIN_DECK_Y - 26;
+
+    // Permanence (Vlambeer): stamp persistent scorch crater only when exploding right on the train roof!
+    if (isDeckBlast) {
       this.scorchMarks.push({
         x,
         w: heavy ? 30 + Math.random() * 14 : 18 + Math.random() * 10,
@@ -295,8 +297,8 @@ export class GameWorld {
       });
     }
 
-    // Upright Metal Slug Blast Pillar on heavy deck explosions (and occasional light deck kills)
-    if (y >= TRAIN_DECK_Y - 62 && (heavy || Math.random() < 0.35)) {
+    // Upright Metal Slug Blast Pillar ONLY on actual train-deck explosions (never mid-air flying enemies!)
+    if (isDeckBlast && (heavy || Math.random() < 0.35)) {
       this.explosionSprites.push({
         x: x + (Math.random() - 0.5) * 8,
         y: TRAIN_DECK_Y - (heavy ? 26 : 20),

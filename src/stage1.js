@@ -912,8 +912,8 @@ class Kiln04MidBoss {
         audio.playArmorBreak();
         world.triggerHitstop(2);
         world.triggerFlash(0.35, PALETTE.f2);
-        world.spawnExplosion(t.x, t.y, 16, false);
-        world.spawnExplosion(this.x, this.y, 24, true);
+        world.spawnExplosion(t.x, t.y, 16, false, true);
+        world.spawnExplosion(this.x, this.y, 24, true, true);
         world.partBreaks++;
         world.cancelEnemyBullets(50);
         world.registerKill(this.x, this.y - 16, 5000, 'FUEL TANK INSTA-KILL!');
@@ -925,7 +925,7 @@ class Kiln04MidBoss {
       if (this.hp <= 0) {
         this.dead = true;
         world.triggerHitstop(2);
-        world.spawnExplosion(this.x, this.y, 24, true);
+        world.spawnExplosion(this.x, this.y, 24, true, true);
         world.cancelEnemyBullets(50);
         world.registerKill(this.x, this.y - 12, 2500, 'KILN-04 DOWN!');
       }
@@ -1394,7 +1394,7 @@ class IroncladLeviathan {
       if (this.dyingTimer <= 0) {
         this.dead = true;
         world.cancelEnemyBullets(100);
-        world.spawnExplosion(this.x, this.y, 26, true);
+        world.spawnExplosion(this.x, this.y, 26, true, true);
         world.registerKill(this.x, this.y, 10000, 'LEVIATHAN DOWN!');
         world.clearTime = world.stageTime;
         // Let the final boss detonation, blast pillar, and smoke clouds finish cleanly before showing final score!
