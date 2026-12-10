@@ -1093,19 +1093,25 @@ export class GameWorld {
     }
     ctx.restore();
 
-    // 6b. 2-Frame Bright Armor Impact Splashes right where shots connect!
+    // 6b. Hand-Drawn Pixel-Art Enemy Impact Crosshair right where your shots connect!
+    const enemyHitSpr = this.sprites.fxEnemyHitCrosshair;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     for (const hs of this.hitSplashes) {
       const t = clamp(hs.life / hs.maxLife, 0, 1);
-      const s = Math.round(hs.size * (0.7 + 0.5 * (1 - t)));
       const hx = Math.round(hs.x);
       const hy = Math.round(hs.y);
-      ctx.fillStyle = hs.color;
-      ctx.fillRect(hx - s, hy - 1.5, s * 2, 3);
-      ctx.fillRect(hx - 1.5, hy - s, 3, s * 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(hx - Math.round(s * 0.5), hy - Math.round(s * 0.5), s, s);
+      if (enemyHitSpr) {
+        const sz = Math.round((hs.size * 2.1 + 4) * (0.75 + 0.35 * (1 - t)));
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, t * 1.4);
+        ctx.drawImage(enemyHitSpr, Math.round(hx - sz / 2), Math.round(hy - sz / 2), sz, sz);
+        ctx.restore();
+      } else {
+        const s = Math.round(hs.size * (0.7 + 0.5 * (1 - t)));
+        ctx.fillStyle = hs.color;
+        ctx.fillRect(hx - s, hy - 1.5, s * 2, 3);
+        ctx.fillRect(hx - 1.5, hy - s, 3, s * 2);
+      }
     }
     ctx.restore();
 
@@ -1379,19 +1385,16 @@ export class GameWorld {
     const p = this.player;
     const beamActive = p && p.megaBeamTimer > 0;
 
-    // 1. Hand-drawn Pixel-Art Green Graze Ring + combined GRAZE xN counter, and Hand-Drawn Hit Impact Rings!
+    // 1. Hand-drawn Pixel-Art Green Graze Crosshair + combined GRAZE xN counter, and Hand-Drawn Hit Impact Crosshairs!
     const grazeSpr = this.sprites.fxGrazeRing;
     for (const g of this.grazeMarks) {
       const t = 1 - g.life / g.maxLife;
       const alpha = Math.max(0, 1 - t);
-      const sz = Math.round(14 + t * 22);
+      const sz = Math.round(16 + t * 14);
       if (grazeSpr) {
         ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = alpha * 0.92;
-        ctx.translate(Math.round(g.x), Math.round(g.y));
-        ctx.rotate(g.rot + t * 1.4);
-        ctx.drawImage(grazeSpr, Math.round(-sz / 2), Math.round(-sz / 2), sz, sz);
+        ctx.globalAlpha = Math.min(1, alpha * 1.15);
+        ctx.drawImage(grazeSpr, Math.round(g.x - sz / 2), Math.round(g.y - sz / 2), sz, sz);
         ctx.restore();
       }
     }
@@ -1421,15 +1424,12 @@ export class GameWorld {
       const alpha = Math.max(0, 1 - t);
       const hx = Math.round(h.x);
       const hy = Math.round(h.y);
-      const sz = Math.round(18 + t * 28);
+      const sz = Math.round(20 + t * 18);
       const ringSpr = h.isCrate ? this.sprites.fxCrateRing : this.sprites.fxHitRing;
       if (ringSpr) {
         ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = alpha;
-        ctx.translate(hx, hy);
-        ctx.rotate((h.rot || 0) - t * 1.8);
-        ctx.drawImage(ringSpr, Math.round(-sz / 2), Math.round(-sz / 2), sz, sz);
+        ctx.globalAlpha = Math.min(1, alpha * 1.2);
+        ctx.drawImage(ringSpr, Math.round(hx - sz / 2), Math.round(hy - sz / 2), sz, sz);
         ctx.restore();
       }
     }

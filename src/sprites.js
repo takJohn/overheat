@@ -264,6 +264,7 @@ export async function loadSprites(onProgress = null) {
     '/assets/logo_overheat.jpg',
     '/assets/fx_solar_beam.jpg',
     '/assets/player_grenade.jpg',
+    '/assets/fx_crosshair.jpg',
   ];
 
   let loadedCount = 0;
@@ -318,6 +319,7 @@ export async function loadSprites(onProgress = null) {
     titleLogoImg,
     fxSolarBeamImg,
     playerGrenadeImg,
+    fxCrosshairImg,
   ] = await Promise.all(assetUrls.map(loadTracked));
 
   // Painted Metal Slug canyon backdrop at 2x HD (960x464) color-graded into
@@ -390,6 +392,7 @@ export async function loadSprites(onProgress = null) {
   sprites.titleLogo = processChromaSprite(titleLogoImg, 960, 260, true, true);
   sprites.fxSolarBeam = processChromaSprite(fxSolarBeamImg, 920, 128, false, true);
   sprites.playerGrenade = processChromaSprite(playerGrenadeImg, 40, 24, true, true);
+  sprites.fxCrosshair = processChromaSprite(fxCrosshairImg, 56, 56, true, true);
 
   // Helper to slice a high-detail sprite into an independent articulated sub-part
   const slicePart = (src, x0Frac, y0Frac, x1Frac, y1Frac) => {
@@ -413,20 +416,21 @@ export async function loadSprites(onProgress = null) {
     return c;
   };
 
-  // Hand-drawn tinted pixel-art VFX rings for Graze (emerald green) and Hit Impact (crimson & amber)
-  const makeTintedRing = (src, size, filter) => {
+  // Hand-drawn tinted pixel-art tactical crosshair reticles for Graze, Hits, Crate Impacts & Enemy Impacts
+  const makeTintedCrosshair = (src, size, filter) => {
     if (!src) return null;
     const c = makeCanvas(size, size);
     const cctx = c.getContext('2d');
     cctx.imageSmoothingEnabled = false;
-    cctx.filter = filter;
+    if (filter) cctx.filter = filter;
     cctx.drawImage(src, 0, 0, size, size);
     cctx.filter = 'none';
     return c;
   };
-  sprites.fxGrazeRing = makeTintedRing(sprites.fxOverheatWave, 64, 'hue-rotate(96deg) saturate(1.55) brightness(1.12)');
-  sprites.fxHitRing = makeTintedRing(sprites.fxOverheatWave, 64, 'hue-rotate(-36deg) saturate(1.65) brightness(1.02)');
-  sprites.fxCrateRing = makeTintedRing(sprites.fxOverheatWave, 64, 'hue-rotate(6deg) saturate(1.35) brightness(1.12)');
+  sprites.fxGrazeRing = makeTintedCrosshair(sprites.fxCrosshair, 56, 'hue-rotate(94deg) saturate(1.65) brightness(1.12)');
+  sprites.fxHitRing = makeTintedCrosshair(sprites.fxCrosshair, 56, 'hue-rotate(-38deg) saturate(1.8) brightness(1.05)');
+  sprites.fxCrateRing = makeTintedCrosshair(sprites.fxCrosshair, 56, 'hue-rotate(6deg) saturate(1.35) brightness(1.12)');
+  sprites.fxEnemyHitCrosshair = makeTintedCrosshair(sprites.fxCrosshair, 44, null);
 
   // Articulated Player Mech layers (2x HD for gameplay + full Hi-Res for Loadout Preview!)
   const pm = sprites.playerMech;
