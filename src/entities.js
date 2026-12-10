@@ -949,24 +949,24 @@ export class GameWorld {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
 
-      // Soft additive muzzle light bleed back over the gun barrel
+      // Soft additive electric blue-cyan muzzle light bleed back over the gun barrel
       const bloomR = 14 + 14 * t;
       const bloom = ctx.createRadialGradient(rx, ry, 1, rx, ry, bloomR);
       bloom.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * t).toFixed(3)})`);
-      bloom.addColorStop(0.35, `rgba(0, 235, 255, ${(0.65 * t).toFixed(3)})`);
-      bloom.addColorStop(0.7, `rgba(255, 210, 70, ${(0.28 * t).toFixed(3)})`);
-      bloom.addColorStop(1, 'rgba(0, 229, 255, 0)');
+      bloom.addColorStop(0.35, `rgba(0, 235, 255, ${(0.75 * t).toFixed(3)})`);
+      bloom.addColorStop(0.7, `rgba(30, 140, 255, ${(0.35 * t).toFixed(3)})`);
+      bloom.addColorStop(1, 'rgba(0, 180, 255, 0)');
       ctx.fillStyle = bloom;
       ctx.beginPath();
       ctx.arc(rx, ry, bloomR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Tapered outer plasma envelope starting smoothly from barrel tip (rx - 4)
+      // Tapered outer electric-blue plasma envelope starting smoothly from barrel tip (rx - 4)
       const halfOuter = Math.max(1, 6.5 * t);
       const outerGrad = ctx.createLinearGradient(rx - 4, ry, rx + 26, ry);
       outerGrad.addColorStop(0, 'rgba(0, 229, 255, 0)');
-      outerGrad.addColorStop(0.35, `rgba(247, 198, 37, ${(0.72 * t).toFixed(3)})`);
-      outerGrad.addColorStop(1, `rgba(247, 198, 37, ${(0.72 * t).toFixed(3)})`);
+      outerGrad.addColorStop(0.35, `rgba(0, 200, 255, ${(0.78 * t).toFixed(3)})`);
+      outerGrad.addColorStop(1, `rgba(40, 155, 255, ${(0.75 * t).toFixed(3)})`);
       ctx.fillStyle = outerGrad;
       ctx.beginPath();
       ctx.moveTo(rx - 4, ry);
@@ -977,11 +977,11 @@ export class GameWorld {
       ctx.closePath();
       ctx.fill();
 
-      // Razor-hot white core with soft fade-in at the muzzle
+      // Razor-hot white-cyan core with soft fade-in at the muzzle
       const halfCore = Math.max(0.8, 2.2 * t);
       const coreGrad = ctx.createLinearGradient(rx - 2, ry, rx + 18, ry);
-      coreGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-      coreGrad.addColorStop(0.3, `rgba(255, 255, 255, ${t.toFixed(3)})`);
+      coreGrad.addColorStop(0, 'rgba(220, 252, 255, 0)');
+      coreGrad.addColorStop(0.3, `rgba(235, 254, 255, ${t.toFixed(3)})`);
       coreGrad.addColorStop(1, `rgba(255, 255, 255, ${t.toFixed(3)})`);
       ctx.fillStyle = coreGrad;
       ctx.beginPath();
@@ -2257,7 +2257,7 @@ export class Player {
             const railExtra = this.mechId === 'juggernaut' ? 11 : 9;
             this.addHeat(pierceHits === 0 ? railFirst : railExtra);
             pierceHits++;
-            this.world.spawnSparks(sx, beamY, 10, PALETTE.y3);
+            this.world.spawnSparks(sx, beamY, 10, PALETTE.c2);
             hitHeavy = true;
             break;
           }
