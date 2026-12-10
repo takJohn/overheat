@@ -21,7 +21,7 @@ export const MECH_ROSTER = [
     attackMult: 1.0,
     rateMult: 1.0,
     shoulderMaxCd: 3.4,
-    lockoutDuration: 1.35,
+    lockoutDuration: 1.01,
     specialId: 'nova',
     specialName: 'THERMAL NOVA',
     specialDesc: 'RADIAL SHOCKWAVE ERASES BULLETS & BLASTS ALL NEARBY FOES',
@@ -44,7 +44,7 @@ export const MECH_ROSTER = [
     attackMult: 1.25,
     rateMult: 1.32,
     shoulderMaxCd: 2.9,
-    lockoutDuration: 0.9,
+    lockoutDuration: 0.68,
     specialId: 'overdrive',
     specialName: 'HYPER OVERDRIVE',
     specialDesc: 'PULSE CLEAR + 4.5s ZERO-LOCKOUT TRIPLE-STREAM OVERDRIVE',
@@ -67,7 +67,7 @@ export const MECH_ROSTER = [
     attackMult: 1.28,
     rateMult: 0.85,
     shoulderMaxCd: 3.5,
-    lockoutDuration: 1.25,
+    lockoutDuration: 0.94,
     specialId: 'megaBeam',
     specialName: 'SOLAR OBLITERATOR',
     specialDesc: '1.3s SCREEN-WIDE MOLTEN MEGA-BEAM VAPORIZES BULLETS & BOSSES',
@@ -2090,7 +2090,7 @@ export class Player {
 
       if (this.megaBeamTimer <= 0) {
         this.megaBeamTimer = 0;
-        this.lockoutTimer = 0.75;
+        this.lockoutTimer = 0.56;
       }
     } else if (this.lockoutTimer > 0) {
       this.lockoutTimer -= dt;
