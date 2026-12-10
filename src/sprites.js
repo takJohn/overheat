@@ -266,7 +266,7 @@ export async function loadSprites(onProgress = null) {
     '/assets/player_grenade.jpg',
     '/assets/fx_crosshair.jpg',
     '/assets/bg_sky_foundry.jpg',
-    '/assets/boss_valkyrie.jpg',
+    '/assets/boss_viper.jpg',
     '/assets/boss_dreadnought.jpg',
     '/assets/enemy_skystriker.jpg',
     '/assets/enemy_laser_drone.jpg',
@@ -327,7 +327,7 @@ export async function loadSprites(onProgress = null) {
     playerGrenadeImg,
     fxCrosshairImg,
     bgSkyFoundryImg,
-    bossValkyrieImg,
+    bossViperImg,
     bossDreadnoughtImg,
     enemySkystrikerImg,
     enemyLaserDroneImg,
@@ -416,8 +416,8 @@ export async function loadSprites(onProgress = null) {
   sprites.playerGrenade = processChromaSprite(playerGrenadeImg, 40, 24, true, true);
   sprites.fxCrosshair = processChromaSprite(fxCrosshairImg, 56, 56, true, true);
 
-  // Stage 2: SKY FOUNDRY High-Tech Gundam-Inspired Enemies & Bosses (2x HD)
-  sprites.bossValkyrie = processChromaSprite(bossValkyrieImg, 132, 124, true, true);
+  // Stage 2: SKY FOUNDRY High-Tech Enemies & Bosses (2x HD)
+  sprites.bossViper = processChromaSprite(bossViperImg, 168, 128, true, true);
   sprites.bossDreadnought = processChromaSprite(bossDreadnoughtImg, 360, 224, true, true);
   sprites.enemySkystriker = processChromaSprite(enemySkystrikerImg, 96, 72, true, true);
   sprites.enemyLaserDrone = processChromaSprite(enemyLaserDroneImg, 64, 52, true, true);
@@ -462,6 +462,16 @@ export async function loadSprites(onProgress = null) {
   sprites.fxEnemyHitCrosshair = makeTintedCrosshair(sprites.fxCrosshair, 44, null);
   // Electric blue-cyan Overheat wave for VX-09 Razorwing to match its cyan plasma!
   sprites.fxOverheatWaveCyan = makeTintedCrosshair(sprites.fxOverheatWave, 260, 'hue-rotate(178deg) saturate(1.45) brightness(1.12)');
+  // Crimson-tinted shootable enemy homing missile sprite (distinct from player's orange/gold missiles!)
+  if (sprites.playerMissile) {
+    const em = makeCanvas(sprites.playerMissile.width, sprites.playerMissile.height);
+    const emctx = em.getContext('2d');
+    emctx.imageSmoothingEnabled = false;
+    emctx.filter = 'hue-rotate(-32deg) saturate(1.8) brightness(1.08)';
+    emctx.drawImage(sprites.playerMissile, 0, 0);
+    emctx.filter = 'none';
+    sprites.enemyMissile = em;
+  }
 
   // Pre-baked soft white vapor sprite (zero per-frame createRadialGradient allocations for rocket & steam trails!)
   const ws = makeCanvas(32, 32);
@@ -569,7 +579,7 @@ export async function loadSprites(onProgress = null) {
     kilnBoss: makeWhiteMask(sprites.kilnBoss),
     leviathanGatlingArm: makeWhiteMask(sprites.leviathanGatlingArm),
     leviathanMissilePod: makeWhiteMask(sprites.leviathanMissilePod),
-    bossValkyrie: makeWhiteMask(sprites.bossValkyrie),
+    bossViper: makeWhiteMask(sprites.bossViper),
     bossDreadnought: makeWhiteMask(sprites.bossDreadnought),
     enemySkystriker: makeWhiteMask(sprites.enemySkystriker),
     enemyLaserDrone: makeWhiteMask(sprites.enemyLaserDrone),

@@ -486,8 +486,8 @@ export class UiController {
       this.elSectorSub.textContent =
         world.activeBoss.name.includes('KILN')
           ? 'WEAKPOINT: REAR YELLOW FUEL TANK'
-          : world.activeBoss.name.includes('VALKYRIE')
-            ? 'ACE DUEL · DODGE CHARGED MEGA-BEAM!'
+          : world.activeBoss.name.includes('VIPER')
+            ? 'INTERCEPT HOMING MISSILES FOR HEAT & SCORE!'
             : world.activeBoss.name.includes('DREADNOUGHT')
               ? world.activeBoss.phase === 1
                 ? 'PHASE 1 · DESTROY WING TURBINES'

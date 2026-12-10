@@ -323,34 +323,140 @@ class SkyPlatformTurret {
 }
 
 // =========================================================
-// STAGE 2 MID-BOSS: VALKYRIE-X (Flying Gundam Ace Rival Mech!)
-// Flies freely around the sky, jet-dashes with afterimages,
-// and telegraphs a Charged Mega-Beam Rifle attack!
+// SHOOTABLE ENEMY HOMING MISSILE (Intercept for Score + Heat!)
 // =========================================================
 
-class ValkyrieXMidBoss {
+class EnemyHomingMissile {
+  constructor(x, y, initAngle = Math.PI) {
+    this.x = x;
+    this.y = y;
+    this.vx = Math.cos(initAngle) * 110;
+    this.vy = Math.sin(initAngle) * 110;
+    this.hp = 12;
+    this.maxHp = 12;
+    this.radius = 7;
+    this.age = 0;
+    this.maxAge = 3.8;
+    this.hitFlash = 0;
+    this.trail = [];
+    this.dead = false;
+    this.breakOnRam = false;
+  }
+
+  hitTest(x, y, r) {
+    const dx = x - this.x;
+    const dy = y - this.y;
+    return dx * dx + dy * dy <= (this.radius + r) ** 2;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.06;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 10, false);
+      world.registerKill(this.x, this.y, 250, 'INTERCEPT');
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+
+    // Smoothly steer toward the player for the first 2.4s, then fly straight so it's dodgeable AND shootable!
+    const p = world.player;
+    if (this.age < 2.4 && !world.gameOver && !p.isDying) {
+      const desired = Math.atan2(p.y - this.y, p.x - this.x);
+      const cur = Math.atan2(this.vy, this.vx);
+      let diff = desired - cur;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const turn = clamp(diff, -2.5 * dt, 2.5 * dt);
+      const spd = Math.min(188, Math.hypot(this.vx, this.vy) + 75 * dt);
+      const na = cur + turn;
+      this.vx = Math.cos(na) * spd;
+      this.vy = Math.sin(na) * spd;
+    }
+
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+
+    this.trail.push({ x: this.x, y: this.y });
+    if (this.trail.length > 9) this.trail.shift();
+    if (Math.random() < 0.5) {
+      world.spawnSmoke(this.x, this.y, -18, 0, 2.5, true);
+    }
+
+    // Explode on contact with the player (deals 1 armor damage via body contact or direct detonation)
+    if (!world.gameOver && !p.isDying && Math.hypot(p.x - this.x, p.y - this.y) <= 14) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 12, false);
+      if (p.invulnTimer <= 0) {
+        p.takeHit(this.x, this.y, 'bullet');
+      }
+      return;
+    }
+
+    if (this.age >= this.maxAge || this.x < -28 || this.x > WIDTH + 28 || this.y < -28 || this.y > HEIGHT + 28) {
+      this.dead = true;
+    }
+  }
+
+  render(ctx, world) {
+    // Crisp glowing crimson-white contrail so incoming homing missiles are unmistakable!
+    if (this.trail.length > 1) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 1; i < this.trail.length; i++) {
+        const frac = i / this.trail.length;
+        ctx.strokeStyle = `rgba(255, 130, 175, ${(frac * 0.72).toFixed(3)})`;
+        ctx.lineWidth = 1.1 + frac * 2.2;
+        ctx.beginPath();
+        ctx.moveTo(this.trail[i - 1].x, this.trail[i - 1].y);
+        ctx.lineTo(this.trail[i].x, this.trail[i].y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    const spr = world.sprites.enemyMissile || world.sprites.playerMissile;
+    const ang = Math.atan2(this.vy, this.vx);
+    ctx.save();
+    ctx.translate(Math.round(this.x), Math.round(this.y));
+    ctx.rotate(ang);
+    if (spr) {
+      const mw = spr.width * 0.5;
+      const mh = spr.height * 0.5;
+      ctx.drawImage(spr, Math.round(-mw / 2), Math.round(-mh / 2), mw, mh);
+    }
+    ctx.restore();
+  }
+}
+
+// =========================================================
+// STAGE 2 MID-BOSS: VIPER-09 MISSILE CARRIER
+// Heavy aerial stealth frigate firing volleys of shootable
+// crimson homing missiles & sweeping cyan flak spreads!
+// =========================================================
+
+class ViperCarrierMidBoss {
   constructor() {
-    this.name = 'MID-BOSS: VALKYRIE-X';
-    this.x = WIDTH + 56;
+    this.name = 'MID-BOSS: VIPER-09 CARRIER';
+    this.x = WIDTH + 68;
     this.y = 128;
-    this.vx = 0;
-    this.vy = 0;
     this.hp = 1480;
     this.maxHp = 1480;
-    this.radius = 22;
+    this.radius = 28;
     this.age = 0;
     this.hitFlash = 0;
     this.dead = false;
 
-    this.state = 'enter'; // 'enter' | 'skirmish' | 'dash' | 'beam_charge' | 'beam_fire'
+    this.state = 'enter'; // 'enter' | 'salvo' | 'flak'
     this.stateTimer = 1.2;
-    this.targetX = 376;
-    this.targetY = 120;
-    this.fireCd = 0.45;
-    this.beamY = 128;
-    this.afterimages = [];
-    this.afterimageCd = 0;
-    this.cycleCount = 0;
+    this.salvoCd = 0.35;
+    this.salvoCount = 0;
+    this.fireCd = 0.5;
+    this.recoil = 0;
   }
 
   getHpRatio() {
@@ -362,7 +468,7 @@ class ValkyrieXMidBoss {
   }
 
   hitTest(x, y, r) {
-    return Math.abs(x - this.x) <= 22 + r && Math.abs(y - this.y) <= 22 + r;
+    return Math.abs(x - this.x) <= 34 + r && Math.abs(y - this.y) <= 24 + r;
   }
 
   takeDamage(dmg, world) {
@@ -373,236 +479,129 @@ class ValkyrieXMidBoss {
       this.dead = true;
       audio.playArmorBreak();
       world.triggerHitstop(3);
-      world.triggerFlash(0.36, '#ff90c8');
+      world.triggerFlash(0.36, '#ff9070');
       world.spawnExplosion(this.x, this.y, 26, true);
       world.cancelEnemyBullets(75);
-      world.registerKill(this.x, this.y - 14, 6500, 'VALKYRIE-X DOWN!');
+      // Clear any remaining enemy homing missiles on carrier destruction
+      for (const e of world.enemies) {
+        if (e instanceof EnemyHomingMissile && !e.dead) {
+          e.dead = true;
+          world.spawnExplosion(e.x, e.y, 8, false);
+        }
+      }
+      world.registerKill(this.x, this.y - 14, 6500, 'VIPER-09 DOWN!');
     }
   }
 
   update(dt, world) {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 18);
 
-    // Update crimson jet-dash afterimages
-    for (let i = this.afterimages.length - 1; i >= 0; i--) {
-      this.afterimages[i].life -= dt;
-      if (this.afterimages[i].life <= 0) this.afterimages.splice(i, 1);
-    }
-
-    if (this.hp < this.maxHp * 0.45 && Math.random() < 0.3) {
-      world.spawnSmoke(this.x + 8, this.y - 4, -35, -18, 4.5);
+    if (this.hp < this.maxHp * 0.45 && Math.random() < 0.35) {
+      world.spawnSmoke(this.x + 12, this.y - 6, -40, -18, 5);
     }
 
     this.stateTimer -= dt;
 
     if (this.state === 'enter') {
-      this.x += (378 - this.x) * Math.min(1, dt * 4.2);
-      this.y += (124 - this.y) * Math.min(1, dt * 3.5);
+      this.x += (380 - this.x) * Math.min(1, dt * 3.8);
+      this.y += (128 - this.y) * Math.min(1, dt * 3.2);
       if (this.stateTimer <= 0) {
-        this.state = 'skirmish';
+        this.state = 'salvo';
         this.stateTimer = 2.6;
+        this.salvoCd = 0.25;
+        this.salvoCount = 0;
+      }
+    } else if (this.state === 'salvo') {
+      // Hover & bank vertically while launching staggered shootable homing missiles from top/bottom pods!
+      const targetX = 376 + Math.sin(this.age * 1.6) * 24;
+      const targetY = 128 + Math.sin(this.age * 1.35) * 62;
+      this.x += (targetX - this.x) * Math.min(1, dt * 3.0);
+      this.y += (targetY - this.y) * Math.min(1, dt * 2.8);
+
+      const enraged = this.hp < this.maxHp * 0.5;
+      const maxSalvo = enraged ? 4 : 3;
+      this.salvoCd -= dt;
+      if (this.salvoCd <= 0 && this.salvoCount < maxSalvo) {
+        this.salvoCd = enraged ? 0.38 : 0.48;
+        const fromTop = this.salvoCount % 2 === 0;
+        const my = this.y + (fromTop ? -22 : 22);
+        const launchAng = Math.PI + (fromTop ? -0.58 : 0.58);
+        world.enemies.push(new EnemyHomingMissile(this.x - 10, my, launchAng));
+        world.spawnSmoke(this.x - 12, my, -30, fromTop ? -20 : 20, 4, true);
+        this.recoil = 3.5;
+        audio.playMissileLaunch();
+        this.salvoCount++;
+      }
+
+      if (this.stateTimer <= 0) {
+        this.state = 'flak';
+        this.stateTimer = 2.4;
         this.fireCd = 0.35;
       }
-    } else if (this.state === 'skirmish') {
-      // Smooth agile aerial hovering & weaving like a rival ace pilot
-      const hoverX = 368 + Math.sin(this.age * 2.1) * 34;
-      const hoverY = clamp(world.player.y + Math.sin(this.age * 3.0) * 58, 48, HEIGHT - 48);
-      this.vx = (hoverX - this.x) * 3.2;
-      this.vy = (hoverY - this.y) * 2.6;
-      this.x += this.vx * dt;
-      this.y += this.vy * dt;
+    } else if (this.state === 'flak') {
+      // Strafe toward player's altitude and fire aimed cyan flak spreads!
+      const targetX = 352 + Math.sin(this.age * 2.1) * 22;
+      const targetY = clamp(world.player.y + Math.sin(this.age * 2.8) * 36, 52, HEIGHT - 52);
+      this.x += (targetX - this.x) * Math.min(1, dt * 3.2);
+      this.y += (targetY - this.y) * Math.min(1, dt * 2.6);
 
       this.fireCd -= dt;
       if (this.fireCd <= 0) {
-        this.fireCd = 0.62;
-        const ang = Math.atan2(world.player.y - this.y, world.player.x - (this.x - 24));
-        for (const off of [-0.22, 0, 0.22]) {
+        this.fireCd = 0.68;
+        this.recoil = 4.0;
+        const ang = Math.atan2(world.player.y - this.y, world.player.x - (this.x - 32));
+        for (const off of [-0.24, -0.08, 0.08, 0.24]) {
           world.spawnEnemyBullet(
-            this.x - 26,
-            this.y + 1,
-            Math.cos(ang + off) * 142,
-            Math.sin(ang + off) * 142,
-            off === 0 ? 'magenta' : 'cyan',
+            this.x - 34,
+            this.y + 2,
+            Math.cos(ang + off) * 134,
+            Math.sin(ang + off) * 134,
+            'cyan',
             3.5
           );
         }
       }
 
       if (this.stateTimer <= 0) {
-        this.cycleCount++;
-        if (this.cycleCount % 2 === 1) {
-          // High-speed Gundam Vernier Jet-Dash to a new aerial flank!
-          this.state = 'dash';
-          this.stateTimer = 0.72;
-          this.targetX = 310 + Math.random() * 115;
-          this.targetY = world.player.y < HEIGHT * 0.5 ? HEIGHT - 64 : 58;
-          audio.playBoost();
-        } else {
-          // CHARGED MEGA-BEAM RIFLE! Lock altitude and telegraph clearly!
-          this.state = 'beam_charge';
-          this.stateTimer = 0.98;
-          this.beamY = clamp(world.player.y, 46, HEIGHT - 46);
-          audio.playWarning();
-          world.addFloatingText(this.x, this.y - 30, 'MEGA-BEAM CHARGE!', '#ff5ca8', 1.0);
-        }
-      }
-    } else if (this.state === 'dash') {
-      this.vx = (this.targetX - this.x) * 6.5;
-      this.vy = (this.targetY - this.y) * 6.5;
-      this.x += this.vx * dt;
-      this.y += this.vy * dt;
-
-      this.afterimageCd -= dt;
-      if (this.afterimageCd <= 0) {
-        this.afterimageCd = 0.045;
-        this.afterimages.push({ x: this.x, y: this.y, life: 0.22, maxLife: 0.22 });
-      }
-
-      this.fireCd -= dt;
-      if (this.fireCd <= 0) {
-        this.fireCd = 0.24;
-        const ang = Math.atan2(world.player.y - this.y, world.player.x - (this.x - 22));
-        world.spawnEnemyBullet(this.x - 24, this.y, Math.cos(ang) * 155, Math.sin(ang) * 155, 'cyan', 3.4);
-      }
-
-      if (this.stateTimer <= 0) {
-        this.state = 'beam_charge';
-        this.stateTimer = 0.98;
-        this.beamY = clamp(world.player.y, 46, HEIGHT - 46);
-        audio.playWarning();
-        world.addFloatingText(this.x, this.y - 30, 'MEGA-BEAM CHARGE!', '#ff5ca8', 1.0);
-      }
-    } else if (this.state === 'beam_charge') {
-      // Glide into firing altitude, then lock steady for final 0.45s so player has a fair dodge read!
-      this.x += (404 - this.x) * Math.min(1, dt * 5.0);
-      if (this.stateTimer > 0.45) {
-        this.beamY += (clamp(world.player.y, 46, HEIGHT - 46) - this.beamY) * Math.min(1, dt * 4.5);
-      }
-      this.y += (this.beamY - this.y) * Math.min(1, dt * 8.0);
-      if (Math.random() < 0.55) {
-        const ang = Math.random() * Math.PI * 2;
-        world.spawnSparks(this.x - 32 + Math.cos(ang) * 18, this.y + 1 + Math.sin(ang) * 18, 1, '#ff5ca8', -Math.cos(ang) * 65, -Math.sin(ang) * 65);
-      }
-      if (this.stateTimer <= 0) {
-        this.state = 'beam_fire';
-        this.stateTimer = 0.85;
-        audio.playRailgun();
-        world.addShake(7.5, -1, 0);
-        world.triggerFlash(0.22, '#ff80c0');
-      }
-    } else if (this.state === 'beam_fire') {
-      // Recoil slightly right while blasting the searing horizontal beam across the sky!
-      this.x = Math.min(WIDTH - 36, this.x + 14 * dt);
-      const p = world.player;
-      if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
-        if (p.x < this.x - 22 && Math.abs(p.y - (this.y + 1)) <= 15) {
-          p.takeHit(p.x, this.y + 1, 'bullet');
-        }
-      }
-      if (this.stateTimer <= 0) {
-        this.state = 'skirmish';
-        this.stateTimer = 2.5;
-        this.fireCd = 0.4;
+        this.state = 'salvo';
+        this.stateTimer = 2.7;
+        this.salvoCd = 0.3;
+        this.salvoCount = 0;
       }
     }
   }
 
   render(ctx, world) {
-    const spr = world.sprites.bossValkyrie;
+    const spr = world.sprites.bossViper;
     if (!spr) return;
     const sw = spr.width * 0.5;
     const sh = spr.height * 0.5;
+    const rx = Math.round(this.x + this.recoil);
+    const ry = Math.round(this.y + Math.sin(this.age * 6) * 2);
 
-    // 1. High-speed jet-dash afterimages
-    for (const ai of this.afterimages) {
-      const a = clamp(ai.life / ai.maxLife, 0, 1);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = a * 0.42;
-      ctx.drawImage(spr, Math.round(ai.x - sw / 2), Math.round(ai.y - sh / 2), sw, sh);
-      ctx.restore();
-    }
-
-    const rx = Math.round(this.x);
-    const ry = Math.round(this.y + Math.sin(this.age * 7) * 2);
-    const muzzleX = rx - Math.round(sw * 0.46);
-    const muzzleY = ry + 1;
-
-    // 2. Telegraphed Charged Mega-Beam Rifle Sightline OR Active Crimson Mega-Beam!
-    if (this.state === 'beam_charge') {
-      const chargeFrac = 1 - clamp(this.stateTimer / 0.98, 0, 1);
-      const locked = this.stateTimer <= 0.45;
-      const pulse = 0.55 + 0.45 * Math.sin(this.age * (locked ? 54 : 26));
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      // Crisp targeting laser sightline all the way left
-      ctx.strokeStyle = locked
-        ? `rgba(255, 65, 145, ${(0.55 + pulse * 0.45).toFixed(3)})`
-        : `rgba(255, 120, 190, ${(0.25 + chargeFrac * 0.4).toFixed(3)})`;
-      ctx.lineWidth = locked ? 2.4 : 1.2;
-      ctx.setLineDash(locked ? [] : [6, 5]);
-      ctx.beginPath();
-      ctx.moveTo(muzzleX, muzzleY);
-      ctx.lineTo(0, muzzleY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Growing incandescent charge sphere right on Valkyrie-X's beam rifle barrel!
-      const cr = 5 + chargeFrac * 15;
-      const grad = ctx.createRadialGradient(muzzleX, muzzleY, 1, muzzleX, muzzleY, cr);
-      grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.45, 'rgba(255, 65, 155, 0.88)');
-      grad.addColorStop(1, 'rgba(255, 20, 110, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(muzzleX, muzzleY, cr, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    } else if (this.state === 'beam_fire') {
-      const ratio = clamp(this.stateTimer / 0.85, 0, 1);
-      const beamH = Math.max(4, Math.round(22 * Math.min(1, ratio * 3.5) * (0.9 + 0.12 * Math.sin(this.age * 60))));
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      // Outer crimson-magenta beam aura
-      ctx.fillStyle = 'rgba(255, 35, 125, 0.62)';
-      ctx.fillRect(0, Math.round(muzzleY - beamH * 0.65), muzzleX, Math.round(beamH * 1.3));
-      // Mid hot pink plasma
-      ctx.fillStyle = 'rgba(255, 130, 195, 0.88)';
-      ctx.fillRect(0, Math.round(muzzleY - beamH * 0.38), muzzleX, Math.round(beamH * 0.76));
-      // White-hot inner core
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, Math.round(muzzleY - beamH * 0.16), muzzleX, Math.max(2, Math.round(beamH * 0.32)));
-      // Muzzle flare bloom
-      const fg = ctx.createRadialGradient(muzzleX, muzzleY, 2, muzzleX, muzzleY, 26);
-      fg.addColorStop(0, '#ffffff');
-      fg.addColorStop(0.45, 'rgba(255, 55, 145, 0.85)');
-      fg.addColorStop(1, 'rgba(255, 20, 110, 0)');
-      ctx.fillStyle = fg;
-      ctx.beginPath();
-      ctx.arc(muzzleX, muzzleY, 26, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // 3. Hand-drawn cyan vernier thruster plume behind Valkyrie-X's wing pack
-    const tSpr = world.sprites.fxThrusterCyan;
+    // Twin rear thruster flames
+    const tSpr = world.sprites.fxThrusterOrange;
     if (tSpr) {
-      const sc = (this.state === 'dash' ? 1.15 : 0.72) + 0.12 * Math.sin(this.age * 42);
+      const sc = 0.72 + 0.14 * Math.sin(this.age * 40);
       const tw = Math.round(tSpr.width * 0.5 * sc);
       const th = Math.round(tSpr.height * 0.5 * sc);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.translate(rx + Math.round(sw * 0.28), ry - 6);
-      ctx.scale(-1, Math.floor(this.age * 28) % 2 === 0 ? 1 : -1);
-      ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
+      for (const oy of [-8, 10]) {
+        ctx.save();
+        ctx.translate(rx + Math.round(sw * 0.42), ry + oy);
+        ctx.scale(-1, Math.floor(this.age * 26) % 2 === 0 ? 1 : -1);
+        ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
+        ctx.restore();
+      }
       ctx.restore();
     }
 
-    // 4. Valkyrie-X Sprite
     ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
     if (this.hitFlash > 0) {
-      const wm = world.sprites.whiteMasks?.bossValkyrie || spr;
+      const wm = world.sprites.whiteMasks?.bossViper || spr;
       ctx.save();
       ctx.globalAlpha = 0.82;
       ctx.drawImage(wm, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
@@ -831,12 +830,16 @@ class AetherDreadnought {
       if (this.lowerAlive) {
         this.lowerCd -= dt;
         if (this.lowerCd <= 0) {
-          this.lowerCd = 1.4;
+          this.lowerCd = 1.65;
           const l = this.getLowerPos();
           const aim = Math.atan2(world.player.y - l.y, world.player.x - l.x);
           for (let i = -1; i <= 1; i++) {
             const a = aim + i * 0.2;
             world.spawnEnemyBullet(l.x - 16, l.y, Math.cos(a) * 136, Math.sin(a) * 136, 'magenta', 3.6);
+          }
+          // Launch a shootable homing missile from the lower pod every other salvo!
+          if (Math.random() < 0.55) {
+            world.enemies.push(new EnemyHomingMissile(l.x - 12, l.y + 8, Math.PI + 0.45));
           }
         }
       }
@@ -1139,18 +1142,18 @@ export class Stage2Director {
       return;
     }
 
-    // PHASE 3: MID-BOSS — VALKYRIE-X (Flying Gundam Ace Mech!)
+    // PHASE 3: MID-BOSS — VIPER-09 MISSILE CARRIER
     if (!this.valkyrieDefeated) {
       if (this.phase !== 3) {
         this.phase = 3;
-        this.sectionName = 'ACE INTERCEPT';
+        this.sectionName = 'MISSILE INTERCEPT';
         audio.playWarning();
         audio.setMusicMode('midboss');
-        world.showBanner('WARNING // ACE MECH', 'VALKYRIE-X — WATCH FOR CHARGED BEAM!', 2.8);
+        world.showBanner('WARNING // MISSILE CARRIER', 'VIPER-09 — SHOOT DOWN HOMING MISSILES!', 2.8);
       }
       if (!this.valkyrieSpawned) {
         this.valkyrieSpawned = true;
-        const mb = new ValkyrieXMidBoss();
+        const mb = new ViperCarrierMidBoss();
         world.enemies.push(mb);
         world.activeBoss = mb;
       } else if (world.activeBoss && world.activeBoss.dead) {
