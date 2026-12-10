@@ -825,9 +825,9 @@ class Kiln04MidBoss {
     this.x = WIDTH + 54;
     this.y = TRAIN_DECK_Y - 32;
     this.facing = -1; // -1 facing left, +1 facing right
-    this.hp = 920;
-    this.maxHp = 920;
-    this.tankHp = 260;
+    this.hp = 1350;
+    this.maxHp = 1350;
+    this.tankHp = 360;
     this.tankMaxHp = 260;
     this.radius = 28;
 
@@ -1147,20 +1147,20 @@ class IroncladLeviathan {
     this.radius = 52;
 
     // Phase 1 destructible parts
-    this.gatlingHp = 340;
-    this.gatlingMaxHp = 340;
+    this.gatlingHp = 560;
+    this.gatlingMaxHp = 560;
     this.gatlingAlive = true;
     this.gatlingFlash = 0;
 
-    this.missileHp = 340;
-    this.missileMaxHp = 340;
+    this.missileHp = 560;
+    this.missileMaxHp = 560;
     this.missileAlive = true;
     this.missileFlash = 0;
 
     // Phase 2 exposed reactor core
     this.phase = 1;
-    this.coreHp = 520;
-    this.coreMaxHp = 520;
+    this.coreHp = 880;
+    this.coreMaxHp = 880;
     this.coreFlash = 0;
 
     this.age = 0;
