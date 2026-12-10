@@ -229,18 +229,27 @@ class FloatingSupplyCrate {
     const rx = Math.round(this.x);
     const ry = Math.round(this.y);
 
-    // Stepped pixel-art anti-grav thruster plumes beneath supply pod
+    // Hand-drawn pixel-art anti-grav thruster flames beneath the supply pod nozzles
     const accent = isHp ? '#00ff88' : '#ffd43b';
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const jet = Math.round(7 + Math.sin(this.age * 32) * 3);
-    const jy = Math.round(ry + sh * 0.42);
-    ctx.fillStyle = accent;
-    ctx.fillRect(rx - 7, jy, 4, Math.round(jet * 0.6));
-    ctx.fillRect(rx - 6, jy + Math.round(jet * 0.6), 2, Math.round(jet * 0.4));
-    ctx.fillRect(rx + 3, jy, 4, Math.round(jet * 0.6));
-    ctx.fillRect(rx + 4, jy + Math.round(jet * 0.6), 2, Math.round(jet * 0.4));
-    ctx.restore();
+    const tSpr = isHp ? world.sprites.fxThrusterCyan : world.sprites.fxThrusterOrange;
+    if (tSpr) {
+      const sc = 0.42 + 0.1 * Math.sin(this.age * 36);
+      const tw = Math.round(tSpr.width * 0.5 * sc);
+      const th = Math.round(tSpr.height * 0.5 * sc);
+      const jy = Math.round(ry + sh * 0.36);
+      const flipX = Math.floor(this.age * 24) % 2 === 0 ? 1 : -1;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const ox of [-5, 5]) {
+        ctx.save();
+        ctx.translate(rx + ox, jy);
+        ctx.rotate(-Math.PI / 2);
+        ctx.scale(1, flipX);
+        ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
 
     // High-detail Metal Slug Supply Pod sprite (2x HD) with clean sprite-pulsing (no circle halo!)
     const dx = Math.round(rx - sw / 2);
