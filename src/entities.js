@@ -1379,23 +1379,24 @@ export class GameWorld {
     const p = this.player;
     const beamActive = p && p.megaBeamTimer > 0;
 
-    // 1. Distinct Graze rings + single combined GRAZE xN counter, vs. color-coded Hit Impact X-marks
+    // 1. Hand-drawn Pixel-Art Green Graze Ring + combined GRAZE xN counter, and Hand-Drawn Hit Impact Rings!
+    const grazeSpr = this.sprites.fxGrazeRing;
     for (const g of this.grazeMarks) {
       const t = 1 - g.life / g.maxLife;
       const alpha = Math.max(0, 1 - t);
-      const r = 4 + t * 11;
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = alpha * 0.95;
-      ctx.strokeStyle = '#00f5ff';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(Math.round(g.x), Math.round(g.y), r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+      const sz = Math.round(14 + t * 22);
+      if (grazeSpr) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = alpha * 0.92;
+        ctx.translate(Math.round(g.x), Math.round(g.y));
+        ctx.rotate(g.rot + t * 1.4);
+        ctx.drawImage(grazeSpr, Math.round(-sz / 2), Math.round(-sz / 2), sz, sz);
+        ctx.restore();
+      }
     }
 
-    // Combined rapid-graze counter (GRAZE / GRAZE x2 / GRAZE x3...) so rapid grazes never stack into clutter
+    // Combined rapid-graze counter (GRAZE / GRAZE x2 / GRAZE x3...) in crisp emerald green
     if (p && !this.gameOver && !p.isDying && p.grazeBurstTimer > 0 && p.grazeBurstCount > 0) {
       const fade = Math.min(1, p.grazeBurstTimer / 0.25);
       const label = p.grazeBurstCount > 1 ? `GRAZE x${p.grazeBurstCount}` : 'GRAZE';
@@ -1410,7 +1411,7 @@ export class GameWorld {
       ctx.fillText(label, gx + 1, gy);
       ctx.fillText(label, gx, gy - 1);
       ctx.fillText(label, gx, gy + 1);
-      ctx.fillStyle = '#7cf8ff';
+      ctx.fillStyle = '#6effa8';
       ctx.fillText(label, gx, gy);
       ctx.restore();
     }
@@ -1420,31 +1421,17 @@ export class GameWorld {
       const alpha = Math.max(0, 1 - t);
       const hx = Math.round(h.x);
       const hy = Math.round(h.y);
-      const r = 5 + t * 15;
-      const arm = 5 + (1 - t) * 3;
-      const ringCol = h.color || '#ff2a6d';
-      const xCol = h.xColor || '#ff3b7f';
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      // Expanding impact ring (amber-orange for roof crate, crimson for bullet/enemy)
-      ctx.strokeStyle = ringCol;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(hx, hy, r, 0, Math.PI * 2);
-      ctx.stroke();
-      // High-contrast X right where the shot or crate clipped the mech
-      ctx.strokeStyle = '#14060d';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(hx - arm, hy - arm);
-      ctx.lineTo(hx + arm, hy + arm);
-      ctx.moveTo(hx + arm, hy - arm);
-      ctx.lineTo(hx - arm, hy + arm);
-      ctx.stroke();
-      ctx.strokeStyle = xCol;
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-      ctx.restore();
+      const sz = Math.round(18 + t * 28);
+      const ringSpr = h.isCrate ? this.sprites.fxCrateRing : this.sprites.fxHitRing;
+      if (ringSpr) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = alpha;
+        ctx.translate(hx, hy);
+        ctx.rotate((h.rot || 0) - t * 1.8);
+        ctx.drawImage(ringSpr, Math.round(-sz / 2), Math.round(-sz / 2), sz, sz);
+        ctx.restore();
+      }
     }
 
     // 3. Enemy Bullets (always on top of beams & explosions, with dark rim during Solar Obliterator!)
@@ -1790,8 +1777,8 @@ export class Player {
     const dy = this.y - by;
     const len = Math.max(1, Math.hypot(dx, dy));
     this.world.addShake(1.6, dx / len, dy / len);
-    this.world.spawnSparks(gx, gy, 7, PALETTE.c2, (dx / len) * 65, (dy / len) * 65);
-    this.world.grazeMarks.push({ x: gx, y: gy, life: 0.28, maxLife: 0.28 });
+    this.world.spawnSparks(gx, gy, 7, '#00ff88', (dx / len) * 65, (dy / len) * 65);
+    this.world.grazeMarks.push({ x: gx, y: gy, rot: Math.random() * Math.PI * 2, life: 0.28, maxLife: 0.28 });
   }
 
   takeHit(hitX = this.x, hitY = this.y, reason = 'bullet') {
@@ -1818,10 +1805,10 @@ export class Player {
     this.world.hitMarks.push({
       x: hitX,
       y: hitY,
-      life: 0.38,
-      maxLife: 0.38,
-      color: isCrate ? '#ffaa22' : '#ff2a6d',
-      xColor: isCrate ? '#ffe07d' : '#ff558c',
+      rot: Math.random() * Math.PI * 2,
+      isCrate,
+      life: 0.36,
+      maxLife: 0.36,
     });
 
     audio.playPlayerHit();

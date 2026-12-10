@@ -413,6 +413,21 @@ export async function loadSprites(onProgress = null) {
     return c;
   };
 
+  // Hand-drawn tinted pixel-art VFX rings for Graze (emerald green) and Hit Impact (crimson & amber)
+  const makeTintedRing = (src, size, filter) => {
+    if (!src) return null;
+    const c = makeCanvas(size, size);
+    const cctx = c.getContext('2d');
+    cctx.imageSmoothingEnabled = false;
+    cctx.filter = filter;
+    cctx.drawImage(src, 0, 0, size, size);
+    cctx.filter = 'none';
+    return c;
+  };
+  sprites.fxGrazeRing = makeTintedRing(sprites.fxOverheatWave, 64, 'hue-rotate(96deg) saturate(1.55) brightness(1.12)');
+  sprites.fxHitRing = makeTintedRing(sprites.fxOverheatWave, 64, 'hue-rotate(-36deg) saturate(1.65) brightness(1.02)');
+  sprites.fxCrateRing = makeTintedRing(sprites.fxOverheatWave, 64, 'hue-rotate(6deg) saturate(1.35) brightness(1.12)');
+
   // Articulated Player Mech layers (2x HD for gameplay + full Hi-Res for Loadout Preview!)
   const pm = sprites.playerMech;
   sprites.playerParts = {
