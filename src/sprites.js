@@ -432,6 +432,17 @@ export async function loadSprites(onProgress = null) {
   sprites.fxCrateRing = makeTintedCrosshair(sprites.fxCrosshair, 56, 'hue-rotate(6deg) saturate(1.35) brightness(1.12)');
   sprites.fxEnemyHitCrosshair = makeTintedCrosshair(sprites.fxCrosshair, 44, null);
 
+  // Pre-baked soft white vapor sprite (zero per-frame createRadialGradient allocations for rocket & steam trails!)
+  const ws = makeCanvas(32, 32);
+  const wctx = ws.getContext('2d');
+  const wGrad = wctx.createRadialGradient(16, 16, 1.5, 16, 16, 15.5);
+  wGrad.addColorStop(0, 'rgba(255, 252, 245, 0.72)');
+  wGrad.addColorStop(0.5, 'rgba(220, 232, 248, 0.36)');
+  wGrad.addColorStop(1, 'rgba(200, 215, 235, 0)');
+  wctx.fillStyle = wGrad;
+  wctx.fillRect(0, 0, 32, 32);
+  sprites.fxWhiteSmoke = ws;
+
   // Articulated Player Mech layers (2x HD for gameplay + full Hi-Res for Loadout Preview!)
   const pm = sprites.playerMech;
   sprites.playerParts = {

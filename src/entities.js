@@ -198,7 +198,9 @@ export class GameWorld {
     for (let i = this.enemyBullets.length - 1; i >= 0; i--) {
       const b = this.enemyBullets[i];
       this.score += bonusPerBullet * this.chain;
-      this.spawnSparks(b.x, b.y, 3, PALETTE.c2);
+      if (count < 24) {
+        this.spawnSparks(b.x, b.y, 1, PALETTE.c2);
+      }
       count++;
     }
     this.enemyBullets.length = 0;
@@ -799,6 +801,11 @@ export class GameWorld {
       }
     }
 
+    // Cap active particles cleanly so massive boss detonations + bullet clears never dip framerate
+    if (this.particles.length > 120) {
+      this.particles.splice(0, this.particles.length - 120);
+    }
+
     // Update Hit Splashes, Train Scorch Marks & Bouncing Shrapnel Chunks (Vlambeer permanence!)
     for (let i = this.hitSplashes.length - 1; i >= 0; i--) {
       this.hitSplashes[i].life -= dt;
@@ -1128,19 +1135,16 @@ export class GameWorld {
         ctx.drawImage(pt.sprite, -dw / 2, -dh / 2, dw, dh);
         ctx.restore();
       } else if (pt.isWhiteSmoke) {
-        // Soft bright whitish rocket exhaust smoke wisp (clean vapor puff, never dirty outlined bubbles!)
+        // Pre-baked soft bright whitish rocket/steam vapor wisp (zero per-frame gradient allocation!)
         const alpha = clamp(pt.life / pt.maxLife, 0, 1);
-        const r = Math.max(1.8, pt.size * (0.65 + 1.15 * (1 - alpha)));
-        ctx.save();
-        const grad = ctx.createRadialGradient(pt.x, pt.y, 0.4, pt.x, pt.y, r);
-        grad.addColorStop(0, `rgba(255, 252, 245, ${(alpha * 0.62).toFixed(3)})`);
-        grad.addColorStop(0.55, `rgba(220, 232, 248, ${(alpha * 0.34).toFixed(3)})`);
-        grad.addColorStop(1, 'rgba(200, 215, 235, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        const diam = Math.max(4, Math.round(pt.size * 2 * (0.65 + 1.15 * (1 - alpha))));
+        const wspr = this.sprites.fxWhiteSmoke;
+        if (wspr) {
+          ctx.save();
+          ctx.globalAlpha = alpha * 0.9;
+          ctx.drawImage(wspr, Math.round(pt.x - diam / 2), Math.round(pt.y - diam / 2), diam, diam);
+          ctx.restore();
+        }
       } else if (pt.isSmoke && this.sprites.explosionSmoke) {
         const alpha = clamp(pt.life / pt.maxLife, 0, 1);
         const s = Math.round(pt.size * (2.1 + 1.5 * (1 - alpha)));
@@ -1240,44 +1244,25 @@ export class GameWorld {
         ctx.drawImage(pt.sprite, Math.round(-s / 2), Math.round(-s / 2), s, s);
         ctx.restore();
       } else {
-        // Soft incandescent velocity-stretched sparks (train-roof grinding sparks, hit & graze sparks — zero blocky squares!)
+        // Fast single-pass glowing velocity-stretched sparks (train-roof grinding sparks, hit & graze sparks!)
         const spd = Math.hypot(pt.vx || 0, pt.vy || 0);
-        const r = Math.max(0.75, (pt.size || 1.8) * 0.55 * alpha + 0.45);
-        ctx.globalAlpha = alpha * pProx;
+        const r = Math.max(0.8, (pt.size || 1.8) * 0.55 * alpha + 0.45);
+        ctx.globalAlpha = alpha * 0.85 * pProx;
         if (spd > 28) {
-          const tailScale = clamp(spd * 0.022, 2.2, 6.5) * alpha;
+          const tailScale = clamp(spd * 0.022, 2.2, 6.2) * alpha;
           const nx = (pt.vx || 0) / spd;
           const ny = (pt.vy || 0) / spd;
-          const tx = pt.x - nx * tailScale;
-          const ty = pt.y - ny * tailScale;
           ctx.lineCap = 'round';
-          // Soft colored outer spark glow
           ctx.strokeStyle = pt.color;
-          ctx.lineWidth = r * 1.9;
-          ctx.globalAlpha = alpha * 0.42 * pProx;
+          ctx.lineWidth = r * 1.45;
           ctx.beginPath();
-          ctx.moveTo(tx, ty);
-          ctx.lineTo(pt.x, pt.y);
-          ctx.stroke();
-          // Crisp hot core streak
-          ctx.strokeStyle = '#fff9e0';
-          ctx.lineWidth = Math.max(0.75, r * 0.85);
-          ctx.globalAlpha = alpha * 0.9 * pProx;
-          ctx.beginPath();
-          ctx.moveTo(pt.x - nx * tailScale * 0.55, pt.y - ny * tailScale * 0.55);
+          ctx.moveTo(pt.x - nx * tailScale, pt.y - ny * tailScale);
           ctx.lineTo(pt.x, pt.y);
           ctx.stroke();
         } else {
-          // Soft round glowing mote when slow
           ctx.fillStyle = pt.color;
-          ctx.globalAlpha = alpha * 0.45 * pProx;
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, r * 1.6, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#fff9e0';
-          ctx.globalAlpha = alpha * 0.85 * pProx;
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, r * 0.7, 0, Math.PI * 2);
+          ctx.arc(pt.x, pt.y, r * 1.2, 0, Math.PI * 2);
           ctx.fill();
         }
       }
