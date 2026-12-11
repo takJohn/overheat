@@ -1,4 +1,4 @@
-# OVERHEAT // Scrapyard Express
+# OVERHEAT
 
 A high-framerate 90s pixel-art arcade mech shooter built with **Vite**, **Vanilla JavaScript**, and **HTML5 Canvas 2D**.
 
@@ -6,11 +6,13 @@ A high-framerate 90s pixel-art arcade mech shooter built with **Vite**, **Vanill
 
 ![OVERHEAT Gameplay — MK-IV Vanguard in battle aboard Scrapyard Express](docs/screenshot.png)
 
+![OVERHEAT Stage 3 — HV-88 Juggernaut battling Hydra Drones & Citadel Turrets in Reactor Citadel](docs/screenshot_stage3.png)
+
 ---
 
 ## How to Play
 
-Battle across the roof of a speeding armored freight train in **Stage 1: Scrapyard Express**. Unlike traditional shooters where overheating is a penalty, **OVERHEAT makes heat something you want to chase**:
+Battle across **3 distinct stages** — a speeding armored freight train (**Scrapyard Express**), an orbital dawn cloudscape (**Sky Foundry**), and a bio-mechanical inner core (**Reactor Citadel**). Unlike traditional shooters where overheating is a penalty, **OVERHEAT makes heat something you want to chase**:
 
 1. **Build Heat by Landing Hits:** Shooting enemies fills your **Reactor Heat** gauge (`0%–100%`).
 2. **Push into the Red Zone (`80%–100%`):** Your mech runs white-hot with **+35% fire rate**, **+25% damage**, and a **2× score multiplier**.
@@ -44,13 +46,22 @@ Choose your unit in the 3-column Hangar Select screen before every drop:
 
 ---
 
-## Stage 1: Scrapyard Express
+## Stages
 
-1. **The Drop (`0:00–0:45`):** Scout drone waves, swoopers, and destructible cargo crates.
-2. **The Gauntlet (`0:45–1:30`):** Armored rail-turrets firing geometric *Ikaruga*-style bullet arcs designed for grazing.
-3. **Mid-Boss — KILN-04 (`1:30–2:00`):** Heavy bipedal loader with sweeping twin flame jets, anti-air mortars, and roof-spanning charges. Destroy its **rear yellow fuel tank** for an instant-kill bonus!
-4. **The Bridge Run (`2:00–2:30`):** High-speed viaduct aerial intercept with striker squadrons, hover-mechs, rail-turrets, and proximity mine walls.
-5. **Boss — IRONCLAD LEVIATHAN (`2:30+`):** Multi-part armored locomotive fortress. Shear off the **Gatling Arm** and **Missile Pod** mounts (marked with target brackets) to blow open the **Exposed Reactor Core** for Phase 2 meltdown.
+### Stage 1: Scrapyard Express
+1. **The Drop & The Gauntlet (`0:00–1:30`):** Scout drone waves, swoopers, shield walkers, and armored rail-turrets firing *Ikaruga*-style arcs.
+2. **Mid-Boss — KILN-04 (`1:30–2:00`):** Heavy bipedal loader with sweeping twin flame jets and anti-air mortars. Destroy its **rear yellow fuel tank** for an instant-kill bonus.
+3. **The Bridge Run & Boss — IRONCLAD LEVIATHAN (`2:00+`):** Multi-part armored locomotive fortress. Shear off the **Gatling Arm** and **Missile Pod** to blow open the **Exposed Reactor Core** for Phase 2 meltdown.
+
+### Stage 2: Sky Foundry
+- High-altitude golden-rose dawn assault across an elevated orbital bridge against **Spectre Hunter-Drones** (Ferris-Wheel & Dive-Ribbon formations), **Viper Missile-Carriers**, and shielded **Skyway Missile Turrets**.
+- **Mid-Boss — TITAN STRIDER:** Four-legged siege walker with upward-sweeping laser cannon, AA flak turret, and dual dorsal missile pods.
+- **Boss — AETHER DREADNOUGHT:** Armored sky battleship with destructible dorsal/ventral weapon batteries and a Phase 2 Bow Plasma Mega-Beam.
+
+### Stage 3: Reactor Citadel
+- Cavernous inner-reactor gauntlet with ceiling-mounted **Seeker Pods**, swaying **Hydra Sentinels**, multi-part destructible **Conduit Mechanical Serpents**, and **Maelstrom Disc-Carriers** firing rotating plasma discs.
+- **Mid-Boss — KRAKEN-09:** Bio-mechanical siege octopod with undulating plasma tentacles and a sweeping core beam.
+- **2-Stage Final Boss — VALKYRIE-X & HYDRA CORE WALL:** Duel rival ace mech **Valkyrie-X** in front of the stationary reactor chamber to shatter the energy shield, then shear off the **4 destructible Hydra Core claws** and destroy the exposed molten core.
 
 ---
 
