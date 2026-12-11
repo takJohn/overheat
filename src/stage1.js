@@ -341,8 +341,20 @@ class RailTurret {
     this.fireCd -= dt;
     if (this.fireCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 16) {
       this.recoil = 4.0;
-      const style = this.phaseToggle % 2 === 0 ? 'cyan' : 'magenta';
       this.phaseToggle++;
+
+      // Eject a spinning brass shell casing from the dual-barrel roof turret
+      if (world.casings) {
+        world.casings.push({
+          x: this.x + 6,
+          y: this.y - 8,
+          vx: 26 + Math.random() * 24,
+          vy: -48 - Math.random() * 22,
+          rot: Math.random() * 6,
+          vrot: 9 + Math.random() * 7,
+          life: 0.7,
+        });
+      }
 
       if (this.pattern === 'fan') {
         this.fireCd = 1.15;
@@ -350,28 +362,28 @@ class RailTurret {
         const count = 5;
         for (let i = 0; i < count; i++) {
           const a = aim + (i - (count - 1) / 2) * 0.22;
-          world.spawnEnemyBullet(this.x, this.y - 7, Math.cos(a) * 112, Math.sin(a) * 112, style, 3.5);
+          world.spawnEnemyBullet(this.x - 10, this.y - 7, Math.cos(a) * 116, Math.sin(a) * 116, 'tracer', 3.4);
         }
       } else if (this.pattern === 'ring') {
         this.fireCd = 1.45;
         const count = 7;
         const offset = this.phaseToggle * 0.18;
-        // Forward-left arc only (crisp leftward velocity so bullets never look static against the background!)
+        // Forward-left ballistic flak arc
         for (let i = 0; i < count; i++) {
           const a = Math.PI * 0.68 + (i / (count - 1)) * (Math.PI * 0.44) + offset * 0.06;
-          world.spawnEnemyBullet(this.x, this.y - 7, Math.cos(a) * 108, Math.sin(a) * 108, style, 3.5);
+          world.spawnEnemyBullet(this.x - 8, this.y - 7, Math.cos(a) * 112, Math.sin(a) * 112, 'tracer', 3.4);
         }
       } else {
-        // Tight geometric twin-helix burst (forward-left)
+        // Tight geometric twin-barrel tracer burst (forward-left)
         this.fireCd = 0.36;
         const a = Math.PI * 0.85 + Math.sin(this.age * 2.4) * 0.35;
-        world.spawnEnemyBullet(this.x, this.y - 8, Math.cos(a) * 116, Math.sin(a) * 116, style, 3.3);
+        world.spawnEnemyBullet(this.x - 10, this.y - 8, Math.cos(a) * 120, Math.sin(a) * 120, 'tracer', 3.3);
         world.spawnEnemyBullet(
-          this.x,
+          this.x - 10,
           this.y - 8,
-          Math.cos(a + 0.3) * 116,
-          Math.sin(a + 0.3) * 116,
-          style === 'cyan' ? 'magenta' : 'cyan',
+          Math.cos(a + 0.3) * 120,
+          Math.sin(a + 0.3) * 120,
+          'tracer',
           3.3
         );
       }
@@ -551,18 +563,29 @@ class HeavyGunship {
     if (this.fireCd <= 0 && this.x < WIDTH - 10 && this.x > world.player.x + 20) {
       this.recoil = 5.0;
       this.burstToggle++;
+      if (world.casings) {
+        world.casings.push({
+          x: this.x - 6,
+          y: this.y + 8,
+          vx: 30 + Math.random() * 25,
+          vy: -36 - Math.random() * 18,
+          rot: Math.random() * 6,
+          vrot: 10 + Math.random() * 6,
+          life: 0.7,
+        });
+      }
       if (this.burstToggle % 2 === 1) {
         this.fireCd = 1.25;
         const aim = Math.atan2(world.player.y - (this.y + 8), world.player.x - (this.x - 18));
         for (let i = -1; i <= 1; i++) {
           const a = aim + i * 0.16;
-          world.spawnEnemyBullet(this.x - 20, this.y + 8, Math.cos(a) * 118, Math.sin(a) * 118, 'cyan', 3.6);
+          world.spawnEnemyBullet(this.x - 20, this.y + 8, Math.cos(a) * 124, Math.sin(a) * 124, 'tracer', 3.5);
         }
       } else {
         this.fireCd = 1.55;
         for (let i = 0; i < 6; i++) {
           const a = Math.PI * 0.72 + (i / 5) * Math.PI * 0.56;
-          world.spawnEnemyBullet(this.x - 10, this.y + 10, Math.cos(a) * 108, Math.sin(a) * 108, 'magenta', 3.8);
+          world.spawnEnemyBullet(this.x - 12, this.y + 10, Math.cos(a) * 114, Math.sin(a) * 114, 'tracer', 3.6);
         }
       }
     }
@@ -1068,7 +1091,7 @@ class Kiln04MidBoss {
         const aim = Math.atan2(world.player.y - (this.y - 14), world.player.x - this.x);
         for (let i = -1; i <= 1; i++) {
           const a = aim + i * 0.22;
-          world.spawnEnemyBullet(this.x, this.y - 16, Math.cos(a) * 116, Math.sin(a) * 116, 'cyan', 3.6);
+          world.spawnEnemyBullet(this.x, this.y - 16, Math.cos(a) * 116, Math.sin(a) * 116, 'flame', 3.8);
         }
       }
       if (this.stateTimer <= 0) {
@@ -1109,7 +1132,7 @@ class Kiln04MidBoss {
         world.addShake(6, 0, 1);
         for (let i = 0; i < 5; i++) {
           const a = -Math.PI * 0.85 + (i / 4) * Math.PI * 0.7;
-          world.spawnEnemyBullet(this.x, this.y - 8, Math.cos(a) * 112, Math.sin(a) * 112, 'magenta', 3.6);
+          world.spawnEnemyBullet(this.x, this.y - 8, Math.cos(a) * 112, Math.sin(a) * 112, 'flame', 3.8);
         }
       };
       if (this.x < 56) {
@@ -1260,6 +1283,115 @@ class Kiln04MidBoss {
 // =========================================================
 // STAGE 1 BOSS: IRONCLAD LEVIATHAN (Multi-Part Locomotive Fortress)
 // =========================================================
+
+// Shootable Enemy Seeker Missile fired by Ironclad Leviathan's Missile Pod!
+class LeviathanMissile {
+  constructor(x, y, initAngle = Math.PI) {
+    this.x = x;
+    this.y = y;
+    this.vx = Math.cos(initAngle) * 108;
+    this.vy = Math.sin(initAngle) * 108;
+    this.hp = 12;
+    this.maxHp = 12;
+    this.radius = 7;
+    this.age = 0;
+    this.maxAge = 3.6;
+    this.hitFlash = 0;
+    this.trail = [];
+    this.dead = false;
+    this.breakOnRam = false;
+  }
+
+  hitTest(x, y, r) {
+    const dx = x - this.x;
+    const dy = y - this.y;
+    return dx * dx + dy * dy <= (this.radius + r) ** 2;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.06;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 10, false);
+      world.registerKill(this.x, this.y, 250, 'INTERCEPT');
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+
+    const p = world.player;
+    if (this.age < 2.2 && !world.gameOver && !p.isDying) {
+      const desired = Math.atan2(p.y - this.y, p.x - this.x);
+      const cur = Math.atan2(this.vy, this.vx);
+      let diff = desired - cur;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const turn = clamp(diff, -2.2 * dt, 2.2 * dt);
+      const spd = Math.min(176, Math.hypot(this.vx, this.vy) + 70 * dt);
+      const na = cur + turn;
+      this.vx = Math.cos(na) * spd;
+      this.vy = Math.sin(na) * spd;
+    }
+
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+
+    this.trail.push({ x: this.x, y: this.y });
+    if (this.trail.length > 8) this.trail.shift();
+    if (Math.random() < 0.45) {
+      world.spawnSmoke(this.x, this.y, -18, 0, 2.5, true);
+    }
+
+    if (!world.gameOver && !p.isDying && Math.hypot(p.x - this.x, p.y - this.y) <= 14) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 12, false);
+      if (p.invulnTimer <= 0) {
+        p.takeHit(this.x, this.y, 'bullet');
+      }
+      return;
+    }
+
+    if (this.age >= this.maxAge || this.x < -28 || this.x > WIDTH + 28 || this.y < -28 || this.y > HEIGHT + 28) {
+      this.dead = true;
+    }
+  }
+
+  render(ctx, world) {
+    if (this.trail.length > 1) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 1; i < this.trail.length; i++) {
+        const frac = i / this.trail.length;
+        ctx.strokeStyle = `rgba(255, 130, 175, ${(frac * 0.7).toFixed(3)})`;
+        ctx.lineWidth = 1.1 + frac * 2.0;
+        ctx.beginPath();
+        ctx.moveTo(this.trail[i - 1].x, this.trail[i - 1].y);
+        ctx.lineTo(this.trail[i].x, this.trail[i].y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    const spr = world.sprites.enemyMissile || world.sprites.playerMissile;
+    const ang = Math.atan2(this.vy, this.vx);
+    ctx.save();
+    ctx.translate(Math.round(this.x), Math.round(this.y));
+    ctx.rotate(ang);
+    if (spr) {
+      const mw = spr.width * 0.5;
+      const mh = spr.height * 0.5;
+      ctx.drawImage(spr, Math.round(-mw / 2), Math.round(-mh / 2), mw, mh);
+      if (this.hitFlash > 0) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(spr, Math.round(-mw / 2), Math.round(-mh / 2), mw, mh);
+      }
+    }
+    ctx.restore();
+  }
+}
 
 class IroncladLeviathan {
   constructor() {
@@ -1524,37 +1656,59 @@ class IroncladLeviathan {
           this.gatlingRecoil = 6.0;
           const g = this.getGatlingPos();
           const aim = Math.atan2(world.player.y - g.y, world.player.x - g.x);
+          // Physical rotary gatling gun fires brass-amber tracer shells + ejects casings!
           for (let i = -2; i <= 2; i++) {
             const a = aim + i * 0.14;
             world.spawnEnemyBullet(
               g.x - 18,
               g.y,
-              Math.cos(a) * 118,
-              Math.sin(a) * 118,
-              i % 2 === 0 ? 'cyan' : 'magenta',
+              Math.cos(a) * 124,
+              Math.sin(a) * 124,
+              'tracer',
               3.5
             );
+          }
+          if (world.casings) {
+            for (let c = 0; c < 2; c++) {
+              world.casings.push({
+                x: g.x - 4,
+                y: g.y - 4,
+                vx: 30 + Math.random() * 28,
+                vy: -52 - Math.random() * 24,
+                rot: Math.random() * 6,
+                vrot: 10 + Math.random() * 8,
+                life: 0.75,
+              });
+            }
           }
         }
       }
       if (this.missileAlive) {
         this.missileCd -= dt;
         if (this.missileCd <= 0) {
-          this.missileCd = 1.55;
+          this.missileCd = 1.85;
           this.missileRecoil = 5.0;
           const m = this.getMissilePos();
-          const count = 8;
-          for (let i = 0; i < count; i++) {
-            const a = Math.PI * 0.72 + (i / (count - 1)) * (Math.PI * 0.54);
-            const spd = 104 + (i % 2) * 20;
-            world.spawnEnemyBullet(
-              m.x - 10,
-              m.y,
-              Math.cos(a) * spd,
-              Math.sin(a) * spd,
-              i % 2 === 0 ? 'magenta' : 'cyan',
-              3.8
-            );
+          let activeMissiles = 0;
+          for (const e of world.enemies) {
+            if (!e.dead && e instanceof LeviathanMissile) activeMissiles++;
+          }
+          if (activeMissiles < 3) {
+            // Dedicated Missile Pod fires shootable enemy seeker rockets!
+            audio.playMissileLock?.();
+            audio.playMissileLaunch();
+            const toFire = Math.min(2, 3 - activeMissiles);
+            for (let i = 0; i < toFire; i++) {
+              const ang = Math.PI + (i === 0 ? 0.52 : -0.36);
+              world.enemies.push(new LeviathanMissile(m.x - 10, m.y - 4 + i * 8, ang));
+              world.spawnSmoke(m.x - 10, m.y - 4 + i * 8, -22, -16, 4.0, true);
+            }
+          } else {
+            // Covering ballistic flare burst when 3 seeker missiles are already airborne
+            for (let i = -1; i <= 1; i++) {
+              const a = Math.PI + i * 0.24;
+              world.spawnEnemyBullet(m.x - 10, m.y, Math.cos(a) * 116, Math.sin(a) * 116, 'tracer', 3.5);
+            }
           }
         }
       }

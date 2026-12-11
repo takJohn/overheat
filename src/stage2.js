@@ -1201,12 +1201,12 @@ class TitanStriderMidBoss {
         this.salvoCount++;
       }
 
-      // Clean wide-gapped 3-way cyan burst from the upper angled Anti-Air Flak Turret
+      // Clean wide-gapped 3-way ballistic AA burst from the upper angled Anti-Air Flak Turret
       this.salvoSweepCd -= dt;
       if (this.salvoSweepCd <= 0) {
         this.salvoSweepCd = enraged ? 1.1 : 1.3;
         this.flakFlash = 0.14;
-        this.flakFlashColor = 'cyan';
+        this.flakFlashColor = 'amber';
         const flakX = this.x - 27;
         const flakY = this.y - 30;
         const aim = Math.atan2(world.player.y - flakY, world.player.x - flakX);
@@ -1214,11 +1214,22 @@ class TitanStriderMidBoss {
           world.spawnEnemyBullet(
             flakX,
             flakY,
-            Math.cos(aim + off) * 134,
-            Math.sin(aim + off) * 134,
-            'cyan',
+            Math.cos(aim + off) * 138,
+            Math.sin(aim + off) * 138,
+            'tracer',
             3.5
           );
+        }
+        if (world.casings) {
+          world.casings.push({
+            x: flakX + 12,
+            y: flakY + 4,
+            vx: 32 + Math.random() * 24,
+            vy: -55 - Math.random() * 20,
+            rot: Math.random() * 6,
+            vrot: 10 + Math.random() * 6,
+            life: 0.72,
+          });
         }
       }
 
@@ -1302,31 +1313,43 @@ class TitanStriderMidBoss {
         const flakX = this.x - 27;
         const flakY = this.y - 30;
         const aim = Math.atan2(world.player.y - flakY, world.player.x - flakX);
+        this.flakFlashColor = 'amber';
         if (this.flakVolley % 2 === 1) {
-          this.flakFlashColor = 'cyan';
-          // 5-way wide-gapped aimed cyan spread from the upper AA Flak Turret
+          // 5-way wide-gapped aimed ballistic AA spread from the upper twin-barrel Flak Turret
           for (const off of [-0.40, -0.20, 0, 0.20, 0.40]) {
             world.spawnEnemyBullet(
               flakX,
               flakY,
-              Math.cos(aim + off) * 140,
-              Math.sin(aim + off) * 140,
-              'cyan',
+              Math.cos(aim + off) * 142,
+              Math.sin(aim + off) * 142,
+              'tracer',
               3.5
             );
           }
         } else {
-          this.flakFlashColor = 'magenta';
-          // 4-way off-aim staggered magenta spread from the upper AA Flak Turret
+          // 4-way off-aim staggered ballistic AA spread from the upper twin-barrel Flak Turret
           for (const off of [-0.36, -0.12, 0.12, 0.36]) {
             world.spawnEnemyBullet(
               flakX,
               flakY,
-              Math.cos(aim + off) * 132,
-              Math.sin(aim + off) * 132,
-              'magenta',
+              Math.cos(aim + off) * 134,
+              Math.sin(aim + off) * 134,
+              'tracer',
               3.5
             );
+          }
+        }
+        if (world.casings) {
+          for (let c = 0; c < 2; c++) {
+            world.casings.push({
+              x: flakX + 12,
+              y: flakY + 4,
+              vx: 30 + Math.random() * 28,
+              vy: -56 - Math.random() * 22,
+              rot: Math.random() * 6,
+              vrot: 10 + Math.random() * 8,
+              life: 0.72,
+            });
           }
         }
       }
@@ -1407,13 +1430,12 @@ class TitanStriderMidBoss {
         ? clamp(this.flakFlash / 0.16, 0, 1)
         : 1 - clamp((this.state === 'flak' ? this.fireCd / 0.26 : this.salvoSweepCd / 0.22), 0, 1);
       const rad = isBurst ? 8 + frac * 10 : 5 + frac * 8;
-      const isMag = isBurst ? this.flakFlashColor === 'magenta' : this.state === 'flak' && this.flakVolley % 2 === 1;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       const fg = ctx.createRadialGradient(fx, fy, 1, fx, fy, rad);
       fg.addColorStop(0, '#ffffff');
-      fg.addColorStop(0.5, isMag ? 'rgba(255, 70, 190, 0.9)' : 'rgba(0, 229, 255, 0.9)');
-      fg.addColorStop(1, isMag ? 'rgba(255, 40, 140, 0)' : 'rgba(0, 180, 255, 0)');
+      fg.addColorStop(0.5, 'rgba(255, 175, 55, 0.92)');
+      fg.addColorStop(1, 'rgba(255, 100, 15, 0)');
       ctx.fillStyle = fg;
       ctx.beginPath();
       ctx.arc(fx, fy, rad, 0, Math.PI * 2);
@@ -1731,11 +1753,22 @@ class AetherDreadnought {
             this.upperSalvoCount++;
             const u = this.getUpperPos();
             const aim = Math.atan2(world.player.y - u.y, world.player.x - u.x);
-            // Wide, clearly weaveable 5-way cyan fan (alternates on-aim / off-aim so tap-dodging works cleanly!)
+            // Wide, clearly weaveable 5-way ballistic autocannon fan from the dorsal twin barrels!
             const halfStep = this.upperSalvoCount % 2 === 0 ? 0.11 : 0;
             for (let i = -2; i <= 2; i++) {
               const a = aim + i * 0.22 + halfStep;
-              world.spawnEnemyBullet(u.x - 16, u.y, Math.cos(a) * 130, Math.sin(a) * 130, 'cyan', 3.4);
+              world.spawnEnemyBullet(u.x - 16, u.y, Math.cos(a) * 134, Math.sin(a) * 134, 'tracer', 3.4);
+            }
+            if (world.casings) {
+              world.casings.push({
+                x: u.x - 2,
+                y: u.y - 2,
+                vx: 30 + Math.random() * 24,
+                vy: -48 - Math.random() * 18,
+                rot: Math.random() * 6,
+                vrot: 10 + Math.random() * 6,
+                life: 0.72,
+              });
             }
           }
         }
@@ -1747,14 +1780,14 @@ class AetherDreadnought {
             audio.playMissileLock?.();
           }
           if (this.lowerCd <= 0) {
-            // Staggered rhythm with wide 3-way magenta spread + single shootable homing missile
+            // Staggered rhythm with wide 3-way ballistic autocannon spread + single shootable homing missile
             this.lowerCd = this.upperAlive ? 1.78 : 1.32;
             this.lowerLockPlayed = false;
             const l = this.getLowerPos();
             const aim = Math.atan2(world.player.y - l.y, world.player.x - l.x);
             for (let i = -1; i <= 1; i++) {
               const a = aim + i * 0.24;
-              world.spawnEnemyBullet(l.x - 16, l.y, Math.cos(a) * 136, Math.sin(a) * 136, 'magenta', 3.5);
+              world.spawnEnemyBullet(l.x - 16, l.y, Math.cos(a) * 138, Math.sin(a) * 138, 'tracer', 3.5);
             }
             if (willFireMissile && countActiveMissiles(world) < 2) {
               world.enemies.push(new EnemyHomingMissile(l.x - 12, l.y + 8, Math.PI - 0.45));
