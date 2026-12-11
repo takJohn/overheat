@@ -1788,17 +1788,17 @@ class Kraken09MidBoss {
 // =========================================================
 
 // 16-bit Neo-Geo raster-strip wave displacement for the Hydra Core Wall's 4 giant tentacles (0 at wall socket, fluid wave at claws!)
-function hydraWallWaveY(u, isLower, time, firing) {
+function hydraWallWaveY(u, isLower, time, firing, damp = 1.0) {
   if (u >= 0.50) return 0;
   const t = clamp((0.50 - u) / 0.50, 0, 1);
-  const amp = (firing ? 10.5 : 6.0) * Math.pow(t, 1.35);
+  const amp = (firing ? 10.5 : 6.0) * damp * Math.pow(t, 1.35);
   const freq = firing ? 6.8 : 3.2;
   const phase = isLower ? 2.15 : 0.0;
   return Math.sin(time * freq - t * 3.8 + phase) * amp;
 }
 
 // Shared pixel-aligned layout for the right-anchored Hydra Core Wall (704x396 native -> 632x396 tight-cropped)
-function computeHydraWallLayout(world, progress, time = 0, firing = false) {
+function computeHydraWallLayout(world, progress, time = 0, firing = false, upperDamp = 1.0, lowerDamp = 1.0) {
   const spr = world && world.sprites ? world.sprites.bossHydraWall : null;
   if (!spr || progress <= 0) return null;
   const wallW = spr.width * 0.5;
@@ -1809,13 +1809,13 @@ function computeHydraWallLayout(world, progress, time = 0, firing = false) {
   const wallX = targetX + (1 - ease) * (wallW + 24);
   const wallY = Math.round(20 + (TRAIN_DECK_Y - 18 - wallH) * 0.5);
   const claws = [
-    { x: wallX + wallW * 0.223, y: wallY + wallH * 0.155 + hydraWallWaveY(0.223, false, time, firing) }, // Top claw
-    { x: wallX + wallW * 0.067, y: wallY + wallH * 0.355 + hydraWallWaveY(0.067, false, time, firing) }, // Upper-mid claw
-    { x: wallX + wallW * 0.162, y: wallY + wallH * 0.650 + hydraWallWaveY(0.162, true, time, firing) }, // Lower-mid claw
-    { x: wallX + wallW * 0.240, y: wallY + wallH * 0.875 + hydraWallWaveY(0.240, true, time, firing) }, // Bottom claw
+    { x: wallX + wallW * 0.223, y: wallY + wallH * 0.155 + hydraWallWaveY(0.223, false, time, firing, upperDamp) }, // Top claw
+    { x: wallX + wallW * 0.067, y: wallY + wallH * 0.355 + hydraWallWaveY(0.067, false, time, firing, upperDamp) }, // Upper-mid claw
+    { x: wallX + wallW * 0.162, y: wallY + wallH * 0.650 + hydraWallWaveY(0.162, true, time, firing, lowerDamp) }, // Lower-mid claw
+    { x: wallX + wallW * 0.240, y: wallY + wallH * 0.875 + hydraWallWaveY(0.240, true, time, firing, lowerDamp) }, // Bottom claw
   ];
   const core = { x: wallX + wallW * 0.670, y: wallY + wallH * 0.505 };
-  return { spr, wallX, wallY, wallW, wallH, claws, core, ease };
+  return { spr, wallX, wallY, wallW, wallH, claws, core, ease, upperDamp, lowerDamp };
 }
 
 // Helper to draw the Hydra Core Wall with rigid reactor bulkhead (u >= 0.50) & fluidly undulating upper/lower tentacle pairs!
@@ -1851,8 +1851,8 @@ function drawHydraWallAnimated(ctx, wall, time, firing) {
     const u = (lx + w * 0.5) / wall.wallW;
     const sx = (lx / wall.wallW) * srcW;
     const sStripW = (w / wall.wallW) * srcW;
-    const dyTop = hydraWallWaveY(u, false, time, firing);
-    const dyBot = hydraWallWaveY(u, true, time, firing);
+    const dyTop = hydraWallWaveY(u, false, time, firing, wall.upperDamp ?? 1.0);
+    const dyBot = hydraWallWaveY(u, true, time, firing, wall.lowerDamp ?? 1.0);
 
     // Upper pair
     ctx.drawImage(img, sx, 0, sStripW, halfH, wx + lx, wy + dyTop, w + 0.4, logicalHalfH);
@@ -2295,6 +2295,33 @@ class HydraCoreWallBoss {
     this.beamDuration = 1.35;
     this.beamSweep = 0;
     this.cycleCount = 0;
+
+    // 4 independently destructible tentacle claws (active in Stage 2/2 once core shield shatters!)
+    this.claws = [0, 1, 2, 3].map((idx) => ({
+      idx,
+      hp: 550,
+      maxHp: 550,
+      alive: true,
+      hitFlash: 0,
+      smokeCd: 0.12 + idx * 0.05,
+      x: this.x - 120,
+      y: 60 + idx * 42,
+    }));
+  }
+
+  getAliveClawCount() {
+    let n = 0;
+    for (const c of this.claws) if (c.alive) n++;
+    return n;
+  }
+
+  getTargetPoints() {
+    if (this.shielded || this.dead || this.dyingTimer > 0) return [];
+    const pts = [{ x: this.x, y: this.y }];
+    for (const c of this.claws) {
+      if (c.alive) pts.push({ x: c.x, y: c.y });
+    }
+    return pts;
   }
 
   getHpRatio() {
@@ -2329,7 +2356,14 @@ class HydraCoreWallBoss {
   hitTest(x, y, r) {
     if (this.dead || this.dyingTimer > 0) return false;
     const hitR = this.shielded ? 36 : 34;
-    return Math.hypot(x - this.x, y - this.y) <= hitR + r;
+    if (Math.hypot(x - this.x, y - this.y) <= hitR + r) return true;
+    // Once unshielded (Stage 2/2), all 4 tentacle claws can be attacked & severed!
+    if (!this.shielded) {
+      for (const c of this.claws) {
+        if (c.alive && Math.hypot(x - c.x, y - c.y) <= 18 + r) return true;
+      }
+    }
+    return false;
   }
 
   takeDamage(dmg, world, heavy = false, hx = null, hy = null) {
@@ -2350,6 +2384,47 @@ class HydraCoreWallBoss {
         world.addFloatingText(this.x - 36, this.y - 42, 'SHIELDED! KILL VALKYRIE-X!', '#70f0ff', 0.95);
       }
       return;
+    }
+
+    // Check if the shot hit one of the 4 alive tentacle claws!
+    if (hx !== null && hy !== null) {
+      let hitClaw = null;
+      let bestDist = 28;
+      for (const c of this.claws) {
+        if (!c.alive) continue;
+        const d = Math.hypot(hx - c.x, hy - c.y);
+        if (d < bestDist) {
+          bestDist = d;
+          hitClaw = c;
+        }
+      }
+      if (hitClaw) {
+        hitClaw.hp -= dmg;
+        hitClaw.hitFlash = 0.09;
+        // Bleed 15% structural damage into the core so breaking claws still progresses the main bar!
+        this.hp = Math.max(1, this.hp - dmg * 0.15);
+        if (hitClaw.hp <= 0) {
+          hitClaw.hp = 0;
+          hitClaw.alive = false;
+          audio.playArmorBreak();
+          world.triggerHitstop(2);
+          world.triggerFlash(0.22, '#ff80d0');
+          world.spawnExplosion(hitClaw.x, hitClaw.y, 20, true, false);
+          world.spawnSparks(hitClaw.x, hitClaw.y, 12, PALETTE.c2, -80, (Math.random() - 0.5) * 90);
+          world.partBreaks = (world.partBreaks || 0) + 1;
+          world.registerKill(hitClaw.x, hitClaw.y, 2500, 'CLAW SEVERED!');
+          // If all 4 claws are destroyed, trigger desperate Core Meltdown immediately!
+          if (this.getAliveClawCount() === 0 && this.phase === 1) {
+            this.phase = 2;
+            world.cancelEnemyBullets(60);
+            world.showBanner('ALL CLAWS SEVERED!', 'HYDRA CORE DESPERATE MELTDOWN!', 2.6);
+            this.state = 'beam_charge';
+            this.stateTimer = 0.95;
+            audio.playSiegeCharge?.(0.95);
+          }
+        }
+        return;
+      }
     }
 
     this.hp -= dmg;
@@ -2398,6 +2473,25 @@ class HydraCoreWallBoss {
     if (wall) {
       this.x = wall.core.x;
       this.y = wall.core.y;
+      for (let i = 0; i < this.claws.length; i++) {
+        const c = this.claws[i];
+        if (c.hitFlash > 0) c.hitFlash -= dt;
+        if (wall.claws[i]) {
+          c.x = wall.claws[i].x;
+          c.y = wall.claws[i].y;
+        }
+        // Severed claws vent dark smoke & electrical sparks!
+        if (!c.alive && this.dyingTimer <= 0) {
+          c.smokeCd -= dt;
+          if (c.smokeCd <= 0) {
+            c.smokeCd = 0.18 + Math.random() * 0.14;
+            world.spawnSmoke(c.x + 6, c.y, -16, -18, 3.6, false);
+            if (Math.random() < 0.35) {
+              world.spawnSparks(c.x + 4, c.y, 2, PALETTE.c2, -35, (Math.random() - 0.5) * 40);
+            }
+          }
+        }
+      }
     }
 
     if (this.dyingTimer > 0) {
@@ -2440,17 +2534,21 @@ class HydraCoreWallBoss {
         this.whipStep = 0;
       }
     } else if (this.state === 'claw_whip') {
-      if (this.director) this.director.hydraWallFiring = true;
+      const aliveCount = this.getAliveClawCount();
+      if (this.director) this.director.hydraWallFiring = aliveCount > 0;
       this.whipCd -= dt;
       if (this.whipCd <= 0) {
-        this.whipCd = enraged ? 0.19 : 0.23;
+        this.whipCd = aliveCount === 0 ? 0.38 : enraged ? 0.19 : 0.23;
         this.whipStep++;
         if (wall && wall.claws.length === 4) {
           const wave = Math.sin(this.whipStep * 0.46) * 0.58;
           const spd = enraged ? 132 : 122;
           const pair = this.whipStep % 2 === 0 ? [0, 3] : [1, 2];
+          let firedAny = false;
           for (let k = 0; k < 2; k++) {
             const clawIdx = pair[k];
+            if (!this.claws[clawIdx].alive) continue;
+            firedAny = true;
             const tip = wall.claws[clawIdx];
             const shotColor = k === 0 ? 'magenta' : 'cyan';
             this.director?.triggerHydraClawFlash?.(clawIdx, shotColor, 0.16);
@@ -2464,12 +2562,27 @@ class HydraCoreWallBoss {
               3.5
             );
           }
+          // If the active claw pair is severed (or all 4 severed), the molten reactor eye fires direct desperate bursts!
+          if (!firedAny) {
+            const aim = Math.atan2(world.player.y - this.y, world.player.x - (this.x - 16));
+            const spread = aliveCount === 0 ? [-0.36, -0.18, 0, 0.18, 0.36] : [-0.22, 0, 0.22];
+            for (const off of spread) {
+              world.spawnEnemyBullet(
+                this.x - 16,
+                this.y,
+                Math.cos(aim + off) * (spd + 8),
+                Math.sin(aim + off) * (spd + 8),
+                this.whipStep % 2 === 0 ? 'magenta' : 'cyan',
+                3.5
+              );
+            }
+          }
         }
       }
       if (this.stateTimer <= 0) {
         this.cycleCount++;
-        if (enraged || this.cycleCount % 2 === 1) {
-          const chargeDur = enraged ? 0.98 : 1.08;
+        if (aliveCount === 0 || enraged || this.cycleCount % 2 === 1) {
+          const chargeDur = aliveCount === 0 ? 0.9 : enraged ? 0.98 : 1.08;
           this.state = 'beam_charge';
           this.stateTimer = chargeDur;
           if (this.director) this.director.hydraWallFiring = false;
@@ -2483,31 +2596,44 @@ class HydraCoreWallBoss {
         }
       }
     } else if (this.state === 'seeker_salvo') {
+      const aliveCount = this.getAliveClawCount();
+      if (aliveCount === 0) {
+        this.state = 'claw_whip';
+        this.stateTimer = 2.2;
+        this.whipCd = 0.25;
+        return;
+      }
       if (this.director) this.director.hydraWallFiring = true;
       this.salvoCd -= dt;
       if (this.salvoCd > 0 && this.salvoCd <= 0.34 && wall && wall.claws.length === 4) {
         const chargeFrac = 1 - clamp(this.salvoCd / 0.34, 0, 1);
         const nextInnerIdx = (this.salvoCount + 1) % 2 === 0 ? 1 : 2;
         const nextOuterIdx = (this.salvoCount + 1) % 2 === 0 ? 0 : 3;
-        this.director?.setHydraClawCharge?.(nextInnerIdx, chargeFrac, 'cyan');
-        if (countActiveMissiles(world) < 3) {
+        if (this.claws[nextInnerIdx].alive) {
+          this.director?.setHydraClawCharge?.(nextInnerIdx, chargeFrac, 'cyan');
+        }
+        if (this.claws[nextOuterIdx].alive && countActiveMissiles(world) < 3) {
           this.director?.setHydraClawCharge?.(nextOuterIdx, chargeFrac * 0.85, 'crimson');
         }
       }
       if (this.salvoCd <= 0 && wall && wall.claws.length === 4) {
         this.salvoCd = enraged ? 0.72 : 0.88;
         this.salvoCount++;
-        // Inner claws fire aimed 3-way rotating oval plasma discs ('spinner')
-        const innerIdx = this.salvoCount % 2 === 0 ? 1 : 2;
-        const innerTip = wall.claws[innerIdx];
-        this.director?.triggerHydraClawFlash?.(innerIdx, 'cyan', 0.2);
-        const aim = Math.atan2(world.player.y - innerTip.y, world.player.x - innerTip.x);
-        for (const off of [-0.26, 0, 0.26]) {
-          world.spawnEnemyBullet(innerTip.x, innerTip.y, Math.cos(aim + off) * 124, Math.sin(aim + off) * 124, 'spinner', 4.0);
+        // Inner claws fire aimed 3-way rotating oval plasma discs ('spinner') — if alive!
+        const prefInner = this.salvoCount % 2 === 0 ? 1 : 2;
+        const innerIdx = this.claws[prefInner].alive ? prefInner : this.claws[3 - prefInner].alive ? 3 - prefInner : -1;
+        if (innerIdx !== -1) {
+          const innerTip = wall.claws[innerIdx];
+          this.director?.triggerHydraClawFlash?.(innerIdx, 'cyan', 0.2);
+          const aim = Math.atan2(world.player.y - innerTip.y, world.player.x - innerTip.x);
+          for (const off of [-0.26, 0, 0.26]) {
+            world.spawnEnemyBullet(innerTip.x, innerTip.y, Math.cos(aim + off) * 124, Math.sin(aim + off) * 124, 'spinner', 4.0);
+          }
         }
-        // Outer claws launch shootable crimson homing seekers (capped at 3 active!)
-        if (countActiveMissiles(world) < 3) {
-          const outerIdx = this.salvoCount % 2 === 0 ? 0 : 3;
+        // Outer claws launch shootable crimson homing seekers (capped at 3 active!) — if alive!
+        const prefOuter = this.salvoCount % 2 === 0 ? 0 : 3;
+        const outerIdx = this.claws[prefOuter].alive ? prefOuter : this.claws[3 - prefOuter].alive ? 3 - prefOuter : -1;
+        if (outerIdx !== -1 && countActiveMissiles(world) < 3) {
           const outerTip = wall.claws[outerIdx];
           this.director?.triggerHydraClawFlash?.(outerIdx, 'amber', 0.2);
           audio.playMissileLock?.();
@@ -2646,6 +2772,60 @@ class HydraCoreWallBoss {
       ctx.restore();
     }
 
+    // 3.5 Per-claw hit-flash, mini part-HP bars (when damaged), & charred/sparking stumps (when severed!)
+    if (!this.shielded && this.dyingTimer <= 0) {
+      for (const c of this.claws) {
+        if (c.alive) {
+          if (c.hitFlash > 0) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const fg = ctx.createRadialGradient(c.x, c.y, 1, c.x, c.y, 17);
+            fg.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+            fg.addColorStop(0.55, 'rgba(255, 110, 210, 0.55)');
+            fg.addColorStop(1, 'rgba(255, 40, 140, 0)');
+            ctx.fillStyle = fg;
+            ctx.beginPath();
+            ctx.arc(c.x, c.y, 17, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          // Subtle mini HP bar right above damaged claws
+          if (c.hp < c.maxHp) {
+            const bw = 22;
+            const bx = Math.round(c.x - bw / 2);
+            const by = Math.round(c.y - 16);
+            ctx.fillStyle = 'rgba(10, 8, 16, 0.78)';
+            ctx.fillRect(bx - 1, by - 1, bw + 2, 4);
+            ctx.fillStyle = '#ff48b0';
+            ctx.fillRect(bx, by, Math.max(1, Math.round(bw * (c.hp / c.maxHp))), 2);
+          }
+        } else {
+          // Severed claw: soft charred soot cap + flickering electrical short-circuit arc!
+          ctx.save();
+          const dg = ctx.createRadialGradient(c.x, c.y, 2, c.x, c.y, 15);
+          dg.addColorStop(0, 'rgba(14, 10, 18, 0.92)');
+          dg.addColorStop(0.65, 'rgba(24, 16, 26, 0.72)');
+          dg.addColorStop(1, 'rgba(24, 16, 26, 0)');
+          ctx.fillStyle = dg;
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, 15, 0, Math.PI * 2);
+          ctx.fill();
+          if (Math.sin(this.age * 28 + c.idx * 2.1) > 0.45) {
+            ctx.globalCompositeOperation = 'lighter';
+            const ag = ctx.createRadialGradient(c.x + 2, c.y, 1, c.x + 2, c.y, 8);
+            ag.addColorStop(0, '#ffffff');
+            ag.addColorStop(0.5, 'rgba(90, 235, 255, 0.75)');
+            ag.addColorStop(1, 'rgba(40, 160, 255, 0)');
+            ctx.fillStyle = ag;
+            ctx.beginPath();
+            ctx.arc(c.x + 2, c.y, 8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+    }
+
     // 4. Sweeping Molten Core Mega-Beam (Stage 2/2!)
     const muzzleX = cx - 16;
     const muzzleY = cy;
@@ -2694,7 +2874,23 @@ export class Stage3Director {
   }
 
   getHydraWallLayout(world) {
-    return computeHydraWallLayout(world, this.hydraWallProgress, this.hydraWallTime, this.hydraWallFiring);
+    let upperDamp = 1.0;
+    let lowerDamp = 1.0;
+    if (this.hydraCoreBoss && this.hydraCoreBoss.claws) {
+      const c = this.hydraCoreBoss.claws;
+      if (!c[0].alive && !c[1].alive) upperDamp = 0.22;
+      else if (!c[0].alive || !c[1].alive) upperDamp = 0.65;
+      if (!c[2].alive && !c[3].alive) lowerDamp = 0.22;
+      else if (!c[2].alive || !c[3].alive) lowerDamp = 0.65;
+    }
+    return computeHydraWallLayout(
+      world,
+      this.hydraWallProgress,
+      this.hydraWallTime,
+      this.hydraWallFiring,
+      upperDamp,
+      lowerDamp
+    );
   }
 
   triggerHydraClawFlash(idx, color = 'magenta', dur = 0.18) {
@@ -3006,6 +3202,7 @@ export class Stage3Director {
       // Per-claw plasma charge swell & discharge flashes synced to all 4 waving Hydra Core claws!
       const clawHum = this.hydraWallFiring ? 0.38 + 0.2 * Math.sin(this.hydraWallTime * 22) : 0;
       for (let i = 0; i < wall.claws.length; i++) {
+        if (this.hydraCoreBoss && this.hydraCoreBoss.claws && !this.hydraCoreBoss.claws[i].alive) continue;
         const claw = wall.claws[i];
         const flashFrac = this.hydraClawFlash[i] > 0 ? clamp(this.hydraClawFlash[i] / 0.18, 0, 1) : 0;
         const chargeFrac = Math.max(clawHum, this.hydraClawCharge[i] || 0);
