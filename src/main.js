@@ -155,6 +155,8 @@ function syncStageSelectUi() {
           ? '▶ LAUNCH TO SKY FOUNDRY [ENTER / Z]'
           : '▶ DROP TO SCRAPYARD EXPRESS [ENTER / Z]';
   }
+  // Warm the selected stage's BGM in browser cache while in the Hangar so deployment music starts instantly!
+  audio.preloadBgm(loadoutState.stageNum === 3 ? 'stage3' : loadoutState.stageNum === 2 ? 'stage2' : 'stage');
 }
 
 function getSelectedMech() {
@@ -602,6 +604,9 @@ function frame(now) {
       resultsLockTimer = 0.4;
       ui.setScreen('RESULTS');
       ui.showResults(world, false);
+      // Pre-warm the next stage's BGM during the Results screen so Stage 1 -> 2 -> 3 music starts at 0ms!
+      if (world.stageNum === 1) audio.preloadBgm('stage2');
+      else if (world.stageNum === 2) audio.preloadBgm('stage3');
     } else if (world.gameOver) {
       resetTouchInput();
       gameState = 'GAMEOVER';

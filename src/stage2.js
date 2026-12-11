@@ -2723,6 +2723,7 @@ export class Stage2Director {
       this.phase = 5;
       this.sectionName = 'SKY FORTRESS';
       audio.setMusicMode('boss');
+      audio.preloadBgm('stage3');
       audio.playMidBossWarning();
       world.showBanner('WARNING // SKY FORTRESS', 'AETHER DREADNOUGHT APPROACHING', 3.0);
     }

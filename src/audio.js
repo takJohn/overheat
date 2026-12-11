@@ -413,15 +413,15 @@ class SoundEngine {
       return;
     }
 
-    // Start low on desktop for a smooth fade-in (iOS Safari ignores .volume and plays cleanly at full volume)
+    // Start briskly at 0.55 on desktop for a snappy fade-in (iOS Safari ignores .volume and plays at full volume)
     try {
-      bgm.volume = Math.min(targetVol, 0.25);
+      bgm.volume = Math.min(targetVol, 0.55);
     } catch {
       // Ignore read-only volume on iOS
     }
     this._tryPlayBgm();
 
-    const step = 0.08;
+    const step = 0.12;
     this.fadeInterval = window.setInterval(() => {
       if (!this.bgmEl || this.bgmMuted || this.muted) {
         clearInterval(this.fadeInterval);
