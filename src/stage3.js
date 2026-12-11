@@ -1797,9 +1797,17 @@ function hydraWallWaveY(u, isLower, time, firing, damp = 1.0) {
   return Math.sin(time * freq - t * 3.8 + phase) * amp;
 }
 
+// Exact cutout & severed-stump coordinates (in normalized tight-crop u,v) for each of the 4 Hydra Core claws
+const HYDRA_CLAW_CUTOUTS = [
+  { u: 0.228, v: 0.152, ru: 0.092, rv: 0.105, stumpU: 0.320, stumpV: 0.148, lower: false }, // 0: Top claw
+  { u: 0.072, v: 0.355, ru: 0.088, rv: 0.105, stumpU: 0.165, stumpV: 0.368, lower: false }, // 1: Upper-mid claw
+  { u: 0.168, v: 0.648, ru: 0.088, rv: 0.108, stumpU: 0.260, stumpV: 0.625, lower: true },  // 2: Lower-mid claw
+  { u: 0.245, v: 0.872, ru: 0.090, rv: 0.105, stumpU: 0.340, stumpV: 0.895, lower: true },  // 3: Bottom claw
+];
+
 // Shared pixel-aligned layout for the right-anchored Hydra Core Wall (704x396 native -> 632x396 tight-cropped)
-function computeHydraWallLayout(world, progress, time = 0, firing = false, upperDamp = 1.0, lowerDamp = 1.0) {
-  const spr = world && world.sprites ? world.sprites.bossHydraWall : null;
+function computeHydraWallLayout(world, progress, time = 0, firing = false, upperDamp = 1.0, lowerDamp = 1.0, customSpr = null) {
+  const spr = customSpr || (world && world.sprites ? world.sprites.bossHydraWall : null);
   if (!spr || progress <= 0) return null;
   const wallW = spr.width * 0.5;
   const wallH = spr.height * 0.5;
@@ -1814,8 +1822,12 @@ function computeHydraWallLayout(world, progress, time = 0, firing = false, upper
     { x: wallX + wallW * 0.162, y: wallY + wallH * 0.650 + hydraWallWaveY(0.162, true, time, firing, lowerDamp) }, // Lower-mid claw
     { x: wallX + wallW * 0.240, y: wallY + wallH * 0.875 + hydraWallWaveY(0.240, true, time, firing, lowerDamp) }, // Bottom claw
   ];
+  const stumps = HYDRA_CLAW_CUTOUTS.map((c) => ({
+    x: wallX + wallW * c.stumpU,
+    y: wallY + wallH * c.stumpV + hydraWallWaveY(c.stumpU, c.lower, time, firing, c.lower ? lowerDamp : upperDamp),
+  }));
   const core = { x: wallX + wallW * 0.670, y: wallY + wallH * 0.505 };
-  return { spr, wallX, wallY, wallW, wallH, claws, core, ease, upperDamp, lowerDamp };
+  return { spr, wallX, wallY, wallW, wallH, claws, stumps, core, ease, upperDamp, lowerDamp };
 }
 
 // Helper to draw the Hydra Core Wall with rigid reactor bulkhead (u >= 0.50) & fluidly undulating upper/lower tentacle pairs!
@@ -2306,6 +2318,8 @@ class HydraCoreWallBoss {
       smokeCd: 0.12 + idx * 0.05,
       x: this.x - 120,
       y: 60 + idx * 42,
+      stumpX: this.x - 96,
+      stumpY: 60 + idx * 42,
     }));
   }
 
@@ -2406,11 +2420,23 @@ class HydraCoreWallBoss {
         if (hitClaw.hp <= 0) {
           hitClaw.hp = 0;
           hitClaw.alive = false;
+          // Physically shear the pixel-art claw off the Hydra Wall canvas and launch it tumbling as debris!
+          const severedChunk = this.director?.severHydraClaw?.(world, hitClaw.idx);
+          if (severedChunk && world.spawnDebrisSprite) {
+            world.spawnDebrisSprite(
+              severedChunk,
+              hitClaw.x,
+              hitClaw.y,
+              -72 - Math.random() * 35,
+              hitClaw.idx < 2 ? -95 : -45,
+              0.5
+            );
+          }
           audio.playArmorBreak();
           world.triggerHitstop(2);
           world.triggerFlash(0.22, '#ff80d0');
           world.spawnExplosion(hitClaw.x, hitClaw.y, 20, true, false);
-          world.spawnSparks(hitClaw.x, hitClaw.y, 12, PALETTE.c2, -80, (Math.random() - 0.5) * 90);
+          world.spawnSparks(hitClaw.stumpX, hitClaw.stumpY, 12, PALETTE.c2, -80, (Math.random() - 0.5) * 90);
           world.partBreaks = (world.partBreaks || 0) + 1;
           world.registerKill(hitClaw.x, hitClaw.y, 2500, 'CLAW SEVERED!');
           // If all 4 claws are destroyed, trigger desperate Core Meltdown immediately!
@@ -2480,14 +2506,18 @@ class HydraCoreWallBoss {
           c.x = wall.claws[i].x;
           c.y = wall.claws[i].y;
         }
-        // Severed claws vent dark smoke & electrical sparks!
+        if (wall.stumps && wall.stumps[i]) {
+          c.stumpX = wall.stumps[i].x;
+          c.stumpY = wall.stumps[i].y;
+        }
+        // Severed mechanical stump vents dark smoke & electrical sparks!
         if (!c.alive && this.dyingTimer <= 0) {
           c.smokeCd -= dt;
           if (c.smokeCd <= 0) {
-            c.smokeCd = 0.18 + Math.random() * 0.14;
-            world.spawnSmoke(c.x + 6, c.y, -16, -18, 3.6, false);
-            if (Math.random() < 0.35) {
-              world.spawnSparks(c.x + 4, c.y, 2, PALETTE.c2, -35, (Math.random() - 0.5) * 40);
+            c.smokeCd = 0.16 + Math.random() * 0.12;
+            world.spawnSmoke(c.stumpX, c.stumpY, -18, -18, 3.6, false);
+            if (Math.random() < 0.42) {
+              world.spawnSparks(c.stumpX, c.stumpY, 2, PALETTE.c2, -40, (Math.random() - 0.5) * 45);
             }
           }
         }
@@ -2800,25 +2830,26 @@ class HydraCoreWallBoss {
             ctx.fillRect(bx, by, Math.max(1, Math.round(bw * (c.hp / c.maxHp))), 2);
           }
         } else {
-          // Severed claw: soft charred soot cap + flickering electrical short-circuit arc!
+          // Severed mechanical stump: dark scorch glow + flickering electrical short-circuit arcs right at the break!
           ctx.save();
-          const dg = ctx.createRadialGradient(c.x, c.y, 2, c.x, c.y, 15);
-          dg.addColorStop(0, 'rgba(14, 10, 18, 0.92)');
-          dg.addColorStop(0.65, 'rgba(24, 16, 26, 0.72)');
+          const sx = c.stumpX;
+          const sy = c.stumpY;
+          const dg = ctx.createRadialGradient(sx, sy, 1, sx, sy, 9);
+          dg.addColorStop(0, 'rgba(14, 10, 18, 0.85)');
           dg.addColorStop(1, 'rgba(24, 16, 26, 0)');
           ctx.fillStyle = dg;
           ctx.beginPath();
-          ctx.arc(c.x, c.y, 15, 0, Math.PI * 2);
+          ctx.arc(sx, sy, 9, 0, Math.PI * 2);
           ctx.fill();
-          if (Math.sin(this.age * 28 + c.idx * 2.1) > 0.45) {
+          if (Math.sin(this.age * 30 + c.idx * 2.1) > 0.35) {
             ctx.globalCompositeOperation = 'lighter';
-            const ag = ctx.createRadialGradient(c.x + 2, c.y, 1, c.x + 2, c.y, 8);
+            const ag = ctx.createRadialGradient(sx - 2, sy, 1, sx - 2, sy, 8);
             ag.addColorStop(0, '#ffffff');
-            ag.addColorStop(0.5, 'rgba(90, 235, 255, 0.75)');
+            ag.addColorStop(0.5, 'rgba(90, 235, 255, 0.82)');
             ag.addColorStop(1, 'rgba(40, 160, 255, 0)');
             ctx.fillStyle = ag;
             ctx.beginPath();
-            ctx.arc(c.x + 2, c.y, 8, 0, Math.PI * 2);
+            ctx.arc(sx - 2, sy, 8, 0, Math.PI * 2);
             ctx.fill();
           }
           ctx.restore();
@@ -2870,7 +2901,53 @@ export class Stage3Director {
     this.krakenDefeated = false;
     this.valkyrieSpawned = false;
     this.hydraCoreBoss = null;
+    this.hydraWallCanvas = null;
     this.sectionName = 'CONDUIT BREACH';
+  }
+
+  _ensureHydraWallCanvas(world) {
+    if (this.hydraWallCanvas) return this.hydraWallCanvas;
+    const src = world && world.sprites ? world.sprites.bossHydraWall : null;
+    if (!src) return null;
+    const c = document.createElement('canvas');
+    c.width = src.width;
+    c.height = src.height;
+    c.getContext('2d').drawImage(src, 0, 0);
+    this.hydraWallCanvas = c;
+    return c;
+  }
+
+  severHydraClaw(world, idx) {
+    const cut = HYDRA_CLAW_CUTOUTS[idx];
+    const canvas = this._ensureHydraWallCanvas(world);
+    if (!cut || !canvas) return null;
+    const sw = canvas.width;
+    const sh = canvas.height;
+    const cx = cut.u * sw;
+    const cy = cut.v * sh;
+    const rx = cut.ru * sw;
+    const ry = cut.rv * sh;
+
+    // 1. Copy the claw pixels out into a small debris sprite so it flies spinning off the tentacle!
+    const x0 = Math.max(0, Math.floor(cx - rx));
+    const y0 = Math.max(0, Math.floor(cy - ry));
+    const cw = Math.min(sw - x0, Math.ceil(rx * 2));
+    const ch = Math.min(sh - y0, Math.ceil(ry * 2));
+    const debris = document.createElement('canvas');
+    debris.width = Math.max(1, cw);
+    debris.height = Math.max(1, ch);
+    debris.getContext('2d').drawImage(canvas, x0, y0, cw, ch, 0, 0, cw, ch);
+
+    // 2. Physically erase the claw tip off the Hydra Wall canvas leaving a crisp severed mechanical stump!
+    const ctx = canvas.getContext('2d');
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    return debris;
   }
 
   getHydraWallLayout(world) {
@@ -2883,13 +2960,15 @@ export class Stage3Director {
       if (!c[2].alive && !c[3].alive) lowerDamp = 0.22;
       else if (!c[2].alive || !c[3].alive) lowerDamp = 0.65;
     }
+    const wallSpr = this.hydraWallCanvas || (world && world.sprites ? world.sprites.bossHydraWall : null);
     return computeHydraWallLayout(
       world,
       this.hydraWallProgress,
       this.hydraWallTime,
       this.hydraWallFiring,
       upperDamp,
-      lowerDamp
+      lowerDamp,
+      wallSpr
     );
   }
 
