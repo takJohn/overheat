@@ -38,6 +38,7 @@ const SFX_FILES = {
   uiSelect: '/audio/sfx/ui_select.m4a',
   uiConfirm: '/audio/sfx/ui_confirm.m4a',
   warning: '/audio/sfx/warning.m4a',
+  midbossSiren: '/audio/sfx/midboss_siren.m4a',
 };
 
 class SoundEngine {
@@ -636,60 +637,9 @@ class SoundEngine {
   }
 
   playMidBossWarning() {
-    // Keep the stage music rolling: dial BGM down briefly while the short arcade klaxon siren plays, then swell back up!
-    this.duckMusic(0.22, 1500, 140, 520);
-    if (!this._ready()) return;
-
-    const now = this.ctx.currentTime;
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(980, now);
-    bp.Q.value = 1.3;
-    bp.connect(this.master);
-
-    // 2-cycle classic Neo-Geo industrial warning siren (~1.48s total)
-    for (let i = 0; i < 2; i++) {
-      const t = now + i * 0.72;
-      const dur = 0.64;
-
-      const osc1 = this.ctx.createOscillator();
-      osc1.type = 'sawtooth';
-      osc1.frequency.setValueAtTime(520, t);
-      osc1.frequency.exponentialRampToValueAtTime(940, t + 0.30);
-      osc1.frequency.exponentialRampToValueAtTime(560, t + dur);
-
-      const osc2 = this.ctx.createOscillator();
-      osc2.type = 'triangle';
-      osc2.frequency.setValueAtTime(260, t);
-      osc2.frequency.exponentialRampToValueAtTime(470, t + 0.30);
-      osc2.frequency.exponentialRampToValueAtTime(280, t + dur);
-
-      const g1 = this.ctx.createGain();
-      g1.gain.setValueAtTime(0.001, t);
-      g1.gain.linearRampToValueAtTime(0.26, t + 0.05);
-      g1.gain.setValueAtTime(0.24, t + dur - 0.10);
-      g1.gain.exponentialRampToValueAtTime(0.001, t + dur);
-
-      const g2 = this.ctx.createGain();
-      g2.gain.setValueAtTime(0.001, t);
-      g2.gain.linearRampToValueAtTime(0.20, t + 0.05);
-      g2.gain.setValueAtTime(0.18, t + dur - 0.10);
-      g2.gain.exponentialRampToValueAtTime(0.001, t + dur);
-
-      osc1.connect(g1);
-      g1.connect(bp);
-      osc2.connect(g2);
-      g2.connect(this.master);
-
-      osc1.start(t);
-      osc1.stop(t + dur + 0.02);
-      osc2.start(t);
-      osc2.stop(t + dur + 0.02);
-    }
-
-    // Layer subtle warning klaxon accents on the two beats
-    this._playSample('warning', 0.55, 0.96, 0.0, 0.02);
-    this._playSample('warning', 0.55, 0.96, 0.0, 0.74);
+    // Keep stage music rolling: smoothly dial BGM down while the 2-blast warning siren plays, then swell back up!
+    this.duckMusic(0.22, 2600, 140, 520);
+    this._playSample('midbossSiren', 0.92, 1.0, 0.0);
   }
 
   playSelect() {
