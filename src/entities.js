@@ -380,14 +380,15 @@ export class GameWorld {
     });
   }
 
-  spawnEnemyBullet(x, y, vx, vy, style = 'cyan', radius = 3.5) {
+  spawnEnemyBullet(x, y, vx, vy, style = 'cyan', radius = 3.5, gravity = 0) {
     this.enemyBullets.push({
       x,
       y,
       vx,
       vy,
-      style, // 'cyan', 'magenta', 'flame', 'orb'
+      style, // 'cyan', 'magenta', 'flame', 'orb', 'tracer'
       radius,
+      gravity,
       grazed: false,
       age: 0,
     });
@@ -685,6 +686,7 @@ export class GameWorld {
     for (let i = this.enemyBullets.length - 1; i >= 0; i--) {
       const b = this.enemyBullets[i];
       b.age += dt;
+      if (b.gravity) b.vy += b.gravity * dt;
       b.x += b.vx * dt;
       b.y += b.vy * dt;
 
@@ -1483,7 +1485,44 @@ export class GameWorld {
         ctx.restore();
       }
 
-      if (spr) {
+      if (b.style === 'tracer') {
+        // Ballistic heavy autocannon tracer shell oriented along its flight arc!
+        const ang = Math.atan2(b.vy, b.vx);
+        ctx.save();
+        ctx.translate(Math.round(bx), Math.round(by));
+        ctx.rotate(ang);
+
+        // Soft tapered hot-amber tracer streak behind the shell
+        const trailLen = 14;
+        const tg = ctx.createLinearGradient(-trailLen, 0, 2, 0);
+        tg.addColorStop(0, 'rgba(255, 110, 20, 0)');
+        tg.addColorStop(0.55, 'rgba(255, 165, 45, 0.55)');
+        tg.addColorStop(1, 'rgba(255, 240, 180, 0.92)');
+        ctx.fillStyle = tg;
+        ctx.beginPath();
+        ctx.moveTo(-trailLen, 0);
+        ctx.lineTo(1, -2.6);
+        ctx.lineTo(1, 2.6);
+        ctx.closePath();
+        ctx.fill();
+
+        // Dark 1px crisp silhouette rim for readability over bright explosions/beams
+        ctx.fillStyle = '#181018';
+        ctx.beginPath();
+        ctx.ellipse(1.5, 0, 5.2, 3.0, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Glowing brass-amber shell body + white-hot tip
+        ctx.fillStyle = '#ff9d2e';
+        ctx.beginPath();
+        ctx.ellipse(1.2, 0, 4.0, 2.0, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff6d6';
+        ctx.beginPath();
+        ctx.ellipse(2.6, 0, 2.1, 1.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (spr) {
         const pulseScale = 1 + 0.12 * Math.sin(nowSec * 18 + b.age * 14);
         const w = spr.width * 0.5 * pulseScale;
         const h = spr.height * 0.5 * pulseScale;

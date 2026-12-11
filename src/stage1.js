@@ -635,7 +635,13 @@ class ShieldWalker {
     this.radius = 20;
     this.age = 0;
     this.shieldUp = true;
-    this.stateTimer = 2.0;
+    this.stateTimer = 1.85;
+    this.burstLeft = 0;
+    this.burstIndex = 0;
+    this.burstCd = 0;
+    this.aimPitch = -0.07; // Smooth torso/cannon tilt matching shield pose & firing arc
+    this.fireRecoil = 0;
+    this.muzzleFlash = 0;
     this.hitFlash = 0;
     this.dead = false;
   }
@@ -650,6 +656,7 @@ class ShieldWalker {
     if (this.shieldUp && fromFront && !heavy) {
       this.hp -= dmg * 0.3;
       world.spawnSparks(this.x - 16, this.y, 4, PALETTE.c2);
+      audio.playShieldDeflect?.();
     } else {
       this.hp -= dmg;
       this.hitFlash = 0.08;
@@ -665,18 +672,73 @@ class ShieldWalker {
   update(dt, world) {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.fireRecoil > 0) this.fireRecoil = Math.max(0, this.fireRecoil - dt * 28);
+    if (this.muzzleFlash > 0) this.muzzleFlash = Math.max(0, this.muzzleFlash - dt);
+
     const spd = this.x > 340 ? 64 : this.x > 190 ? 22 : 48;
     this.x -= spd * dt;
+
+    // Target torso/cannon pitch: braces forward when shielding, tilts up & sweeps down during arc burst!
+    const targetPitch = this.shieldUp
+      ? -0.07
+      : clamp(0.28 - this.burstIndex * 0.10, -0.04, 0.28);
+    this.aimPitch += (targetPitch - this.aimPitch) * Math.min(1, dt * 12);
 
     this.stateTimer -= dt;
     if (this.stateTimer <= 0 && this.x < WIDTH - 16 && this.x > world.player.x + 18) {
       this.shieldUp = !this.shieldUp;
-      this.stateTimer = this.shieldUp ? 1.9 : 1.1;
+      this.stateTimer = this.shieldUp ? 1.9 : 1.25;
       if (!this.shieldUp) {
-        // Drops shield to fire a readable 3-orb forward burst!
-        for (let i = 0; i < 3; i++) {
-          world.spawnEnemyBullet(this.x - 18, this.y - 6 + i * 5, -110 - i * 10, (i - 1) * 12, 'cyan', 3.6);
+        // Drops shield to fire a 4-round ballistic sweeping arc burst from its shoulder autocannon!
+        this.burstLeft = 4;
+        this.burstIndex = 0;
+        this.burstCd = 0.14;
+      } else {
+        this.burstLeft = 0;
+      }
+    }
+
+    // Fire staggered ballistic tracer shells in a sweeping arc with matching cannon recoil & muzzle flash
+    if (!this.shieldUp && this.burstLeft > 0) {
+      this.burstCd -= dt;
+      if (this.burstCd <= 0 && this.x < WIDTH - 12 && this.x > world.player.x + 16) {
+        const arcAngles = [Math.PI + 0.56, Math.PI + 0.36, Math.PI + 0.18, Math.PI + 0.02];
+        const fireAng = arcAngles[Math.min(this.burstIndex, arcAngles.length - 1)];
+        const speed = 158 - this.burstIndex * 6;
+        // Shoulder cannon muzzle offset rotated with torso pitch
+        const cosP = Math.cos(this.aimPitch);
+        const sinP = Math.sin(this.aimPitch);
+        const lx = -6;
+        const ly = -18;
+        const mx = this.x + lx * cosP - ly * sinP;
+        const my = this.y + lx * sinP + ly * cosP;
+
+        world.spawnEnemyBullet(
+          mx,
+          my,
+          Math.cos(fireAng) * speed,
+          Math.sin(fireAng) * speed,
+          'tracer',
+          3.4,
+          105 // Real parabolic gravity arc!
+        );
+        // Eject a spinning brass shell casing back-right from the shoulder cannon breech
+        if (world.casings) {
+          world.casings.push({
+            x: mx + 14,
+            y: my + 1,
+            vx: 36 + Math.random() * 28,
+            vy: -55 - Math.random() * 25,
+            rot: Math.random() * 6,
+            vrot: 10 + Math.random() * 8,
+            life: 0.75,
+          });
         }
+        this.fireRecoil = 4.2;
+        this.muzzleFlash = 0.095;
+        this.burstIndex++;
+        this.burstLeft--;
+        this.burstCd = 0.15;
       }
     }
 
@@ -719,10 +781,37 @@ class ShieldWalker {
       ctx.drawImage(parts.frontLeg, -parts.frontLeg.width * 0.25, 0, parts.frontLeg.width * 0.5, parts.frontLeg.height * 0.5);
       ctx.restore();
 
-      // Upper torso leans forward when shielding, leans back aggressively when firing!
+      // Upper torso + shoulder autocannon smoothly pitches up & sweeps down with recoil kick!
       ctx.save();
-      ctx.rotate(this.shieldUp ? -0.07 : 0.12);
+      ctx.translate(Math.round(this.fireRecoil), 0);
+      ctx.rotate(this.aimPitch);
       ctx.drawImage(parts.torso, Math.round(-sw / 2), Math.round(-sh / 2), parts.torso.width * 0.5, parts.torso.height * 0.5);
+
+      // Hand-drawn muzzle flash right on the shoulder autocannon tip when firing!
+      if (this.muzzleFlash > 0) {
+        const mf = world.sprites.fxMuzzleFlash;
+        const alpha = clamp(this.muzzleFlash / 0.095, 0, 1);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = alpha;
+        ctx.translate(-7, -18);
+        ctx.scale(-1, 1);
+        if (mf) {
+          const fw = mf.width * 0.36;
+          const fh = mf.height * 0.36;
+          ctx.drawImage(mf, -4, -fh / 2, fw, fh);
+        } else {
+          const mg = ctx.createRadialGradient(0, 0, 1, 0, 0, 10);
+          mg.addColorStop(0, '#ffffff');
+          mg.addColorStop(0.5, 'rgba(255, 175, 50, 0.9)');
+          mg.addColorStop(1, 'rgba(255, 100, 15, 0)');
+          ctx.fillStyle = mg;
+          ctx.beginPath();
+          ctx.arc(0, 0, 10, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
       ctx.restore();
     } else {
       ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
