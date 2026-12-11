@@ -3,7 +3,6 @@ import { WIDTH, HEIGHT, TRAIN_DECK_Y, clamp } from './entities.js';
 import { FloatingSupplyCrate } from './stage1.js';
 import {
   EnemyHomingMissile,
-  ViperMissileCarrier,
   drawSoftBeamCharge,
   drawSoftPlasmaBeam,
   SIEGE_AMBER_PALETTE,
@@ -680,6 +679,165 @@ class CitadelWhipTurret {
       ctx.save();
       ctx.globalAlpha = 0.85;
       ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh + 2), sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+// 5. Maelstrom Disc-Carrier: Stage 3 heavy gunship launching rapidly spinning oval plasma discs!
+class MaelstromDiscCarrier {
+  constructor(y = 84) {
+    this.x = WIDTH + 48;
+    this.y = y;
+    this.baseY = y;
+    this.hp = 245;
+    this.maxHp = 245;
+    this.radius = 22;
+    this.age = 0;
+    this.discCd = 1.25;
+    this.gunCd = 2.1;
+    this.volleyToggle = 0;
+    this.recoil = 0;
+    this.discFlash = 0;
+    this.hitFlash = 0;
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 28 + r && Math.abs(y - this.y) <= 18 + r;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.08;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 20, true);
+      world.registerKill(this.x, this.y, 820, 'MAELSTROM DOWN');
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
+    if (this.discFlash > 0) this.discFlash -= dt;
+
+    if (this.hp < this.maxHp * 0.45 && Math.random() < 0.28) {
+      world.spawnSmoke(this.x + 12, this.y - 4, -36, -14, 4.4);
+    }
+
+    // Cruise into firing lane, hold briefly while launching spinning discs, then drift left
+    if (this.x > 338) {
+      this.x -= 82 * dt;
+    } else if (this.age < 7.6) {
+      this.x += Math.sin(this.age * 1.35) * 18 * dt;
+    } else {
+      this.x -= 76 * dt;
+    }
+    this.y = clamp(this.baseY + Math.sin(this.age * 1.95) * 18, 44, TRAIN_DECK_Y - 50);
+
+    // Front magnetic plasma ring launches rapidly spinning oval plasma discs!
+    this.discCd -= dt;
+    if (this.discCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 36) {
+      this.discCd = 1.65;
+      this.recoil = 4.2;
+      this.discFlash = 0.18;
+      this.volleyToggle++;
+      const mx = this.x - 28;
+      const my = this.y + 1;
+      const aim = Math.atan2(world.player.y - my, world.player.x - mx);
+      const spread = this.volleyToggle % 2 === 1 ? [-0.24, 0, 0.24] : [-0.14, 0.14];
+      for (const off of spread) {
+        world.spawnEnemyBullet(
+          mx,
+          my,
+          Math.cos(aim + off) * 134,
+          Math.sin(aim + off) * 134,
+          'spinner',
+          4.2
+        );
+      }
+    }
+
+    // Lower belly autocannon fires a covering 2-shot ballistic tracer burst
+    this.gunCd -= dt;
+    if (this.gunCd <= 0 && this.x < WIDTH - 24 && this.x > world.player.x + 42) {
+      this.gunCd = 2.25;
+      const gx = this.x - 16;
+      const gy = this.y + 14;
+      const aim = Math.atan2(world.player.y - gy, world.player.x - gx);
+      for (const off of [-0.1, 0.1]) {
+        world.spawnEnemyBullet(gx, gy, Math.cos(aim + off) * 138, Math.sin(aim + off) * 138, 'tracer', 3.4);
+      }
+      if (world.casings) {
+        world.casings.push({
+          x: gx + 10,
+          y: gy,
+          vx: 28 + Math.random() * 20,
+          vy: -42 - Math.random() * 18,
+          rot: Math.random() * 6,
+          vrot: 10 + Math.random() * 6,
+          life: 0.7,
+        });
+      }
+    }
+
+    if (this.x < -58) this.dead = true;
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.enemyMaelstrom;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const rx = Math.round(this.x + this.recoil);
+    const ry = Math.round(this.y);
+    const bankTilt = Math.cos(this.age * 1.95) * 0.075 + this.recoil * 0.022;
+
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.rotate(bankTilt);
+
+    // Animated rear jet thruster flame
+    const tSpr = world.sprites.fxThrusterOrange;
+    if (tSpr) {
+      const sc = 0.52 + 0.14 * Math.sin(this.age * 46);
+      const tw = Math.round(tSpr.width * 0.5 * sc);
+      const th = Math.round(tSpr.height * 0.5 * sc);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(Math.round(sw * 0.44), -2);
+      ctx.scale(-1, Math.floor(this.age * 28) % 2 === 0 ? 1 : -1);
+      ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
+      ctx.restore();
+    }
+
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+
+    // Front magnetic ring charge / launch flash
+    if (this.discFlash > 0 || this.discCd < 0.32) {
+      const frac = this.discFlash > 0 ? clamp(this.discFlash / 0.18, 0, 1) : 1 - clamp(this.discCd / 0.32, 0, 1);
+      const rad = 7 + frac * 9;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const dg = ctx.createRadialGradient(-sw * 0.4, 1, 1, -sw * 0.4, 1, rad);
+      dg.addColorStop(0, '#ffffff');
+      dg.addColorStop(0.5, 'rgba(0, 229, 255, 0.92)');
+      dg.addColorStop(1, 'rgba(0, 160, 255, 0)');
+      ctx.fillStyle = dg;
+      ctx.beginPath();
+      ctx.arc(-sw * 0.4, 1, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.enemyMaelstrom || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
       ctx.restore();
     }
     ctx.restore();
@@ -1401,15 +1559,15 @@ export class Stage3Director {
           const roll = Math.random();
           const serpents = countActiveByClass(world, ConduitTentacleSerpent);
           const wheels = countActiveByClass(world, HydraWheelDrone);
-          const vipers = countActiveByClass(world, ViperMissileCarrier);
+          const maelstroms = countActiveByClass(world, MaelstromDiscCarrier);
           if (!this.firstWheelSpawned && t >= 10.0 && wheels === 0) {
             this.firstWheelSpawned = true;
             this.waveTimer = 3.2;
             this.spawnHydraWheel(world, 6, 354, 108, 48);
           } else if (t > 6 && roll < 0.34 && serpents < 2) {
             world.enemies.push(new ConduitTentacleSerpent(62 + Math.random() * 88, 28 + Math.random() * 16));
-          } else if (t > 16 && roll < 0.56 && vipers < 1) {
-            world.enemies.push(new ViperMissileCarrier(62 + Math.random() * 64));
+          } else if (t > 14 && roll < 0.58 && maelstroms < 1) {
+            world.enemies.push(new MaelstromDiscCarrier(62 + Math.random() * 64));
           } else if (t > 18 && roll < 0.74 && wheels === 0) {
             this.waveTimer = 3.1;
             this.spawnHydraWheel(world, 5, 346 + Math.random() * 24, 96 + Math.random() * 24, 46);
@@ -1446,15 +1604,15 @@ export class Stage3Director {
           const roll = Math.random();
           const serpents = countActiveByClass(world, ConduitTentacleSerpent);
           const wheels = countActiveByClass(world, HydraWheelDrone);
-          const vipers = countActiveByClass(world, ViperMissileCarrier);
+          const maelstroms = countActiveByClass(world, MaelstromDiscCarrier);
           if (roll < 0.30 && wheels === 0) {
             this.waveTimer = 3.0;
             this.spawnHydraWheel(world, 6, 348 + Math.random() * 24, 102 + Math.random() * 22, 50);
-          } else if (roll < 0.62 && serpents < 2) {
+          } else if (roll < 0.58 && serpents < 2) {
             world.enemies.push(new ConduitTentacleSerpent(54 + Math.random() * 44, 30));
             world.enemies.push(new ConduitTentacleSerpent(132 + Math.random() * 28, 24));
-          } else if (roll < 0.80 && vipers < 2) {
-            world.enemies.push(new ViperMissileCarrier(56 + Math.random() * 72));
+          } else if (roll < 0.80 && maelstroms < 2) {
+            world.enemies.push(new MaelstromDiscCarrier(56 + Math.random() * 72));
           } else {
             const yBase = 52 + Math.random() * 98;
             for (let i = 0; i < 4; i++) {
