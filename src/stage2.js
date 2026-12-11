@@ -537,6 +537,7 @@ class ViperMissileCarrier {
   update(dt, world) {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.flakFlash > 0) this.flakFlash -= dt;
     if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
     if (this.hp < this.maxHp * 0.45 && Math.random() < 0.28) {
       world.spawnSmoke(this.x + 8, this.y - 4, -36, -12, 4.2);
@@ -1106,6 +1107,8 @@ class TitanStriderMidBoss {
     this.salvoSweepCd = 0.9;
     this.fireCd = 0.4;
     this.flakVolley = 0;
+    this.flakFlash = 0;
+    this.flakFlashColor = 'cyan';
     this.recoil = 0;
     this.cycleCount = 0;
     this.enragedAnnounced = false;
@@ -1148,6 +1151,7 @@ class TitanStriderMidBoss {
   update(dt, world) {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.flakFlash > 0) this.flakFlash -= dt;
     if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
 
     // Heavy hydraulic foot sparks on the Orbital Skyway Deck
@@ -1188,8 +1192,8 @@ class TitanStriderMidBoss {
       if (this.salvoCd <= 0 && this.salvoCount < maxSalvo) {
         this.salvoCd = enraged ? 0.42 : 0.5;
         if (countActiveMissiles(world) < 4) {
-          const mx = this.x + (this.salvoCount % 2 === 0 ? 4 : 18);
-          const my = this.y - 32;
+          const mx = this.x + (this.salvoCount % 2 === 0 ? 9 : 22);
+          const my = this.y - 28;
           world.enemies.push(new EnemyHomingMissile(mx, my, Math.PI + 0.55 + (this.salvoCount % 2) * 0.2));
           world.spawnSmoke(mx, my, -24, -26, 4.5, true);
           audio.playMissileLaunch();
@@ -1197,15 +1201,19 @@ class TitanStriderMidBoss {
         this.salvoCount++;
       }
 
-      // Clean wide-gapped 3-way cyan burst mid-salvo so player weaves while intercepting missiles
+      // Clean wide-gapped 3-way cyan burst from the upper angled Anti-Air Flak Turret
       this.salvoSweepCd -= dt;
       if (this.salvoSweepCd <= 0) {
         this.salvoSweepCd = enraged ? 1.1 : 1.3;
-        const aim = Math.atan2(world.player.y - (this.y - 8), world.player.x - (this.x - 40));
+        this.flakFlash = 0.14;
+        this.flakFlashColor = 'cyan';
+        const flakX = this.x - 27;
+        const flakY = this.y - 30;
+        const aim = Math.atan2(world.player.y - flakY, world.player.x - flakX);
         for (const off of [-0.24, 0, 0.24]) {
           world.spawnEnemyBullet(
-            this.x - 42,
-            this.y - 8,
+            flakX,
+            flakY,
             Math.cos(aim + off) * 134,
             Math.sin(aim + off) * 134,
             'cyan',
@@ -1255,8 +1263,8 @@ class TitanStriderMidBoss {
       const sweepFrac = elapsed <= holdDur ? 0 : Math.pow(clamp((elapsed - holdDur) / sweepDur, 0, 1), 1.08);
       this.beamSweep = sweepFrac * maxSweep;
 
-      const muzzleX = this.x - 50;
-      const muzzleY = this.y + 4;
+      const muzzleX = this.x - 46;
+      const muzzleY = this.y + 6;
       const beamAng = Math.PI + this.beamSweep;
       const dirX = Math.cos(beamAng);
       const dirY = Math.sin(beamAng);
@@ -1268,7 +1276,7 @@ class TitanStriderMidBoss {
         const proj = vx * dirX + vy * dirY;
         if (proj > 0 && proj < 520) {
           const perp = Math.abs(vx * -dirY + vy * dirX);
-          if (perp <= 12) {
+          if (perp <= 14) {
             p.takeHit(p.x, p.y, 'bullet');
           }
         }
@@ -1288,15 +1296,19 @@ class TitanStriderMidBoss {
       this.fireCd -= dt;
       if (this.fireCd <= 0) {
         this.fireCd = enraged ? 0.58 : 0.72;
-        this.recoil = 3.5;
+        this.recoil = 2.8;
         this.flakVolley++;
-        const aim = Math.atan2(world.player.y - (this.y - 12), world.player.x - (this.x - 36));
+        this.flakFlash = 0.16;
+        const flakX = this.x - 27;
+        const flakY = this.y - 30;
+        const aim = Math.atan2(world.player.y - flakY, world.player.x - flakX);
         if (this.flakVolley % 2 === 1) {
-          // 5-way wide-gapped aimed cyan spread
+          this.flakFlashColor = 'cyan';
+          // 5-way wide-gapped aimed cyan spread from the upper AA Flak Turret
           for (const off of [-0.40, -0.20, 0, 0.20, 0.40]) {
             world.spawnEnemyBullet(
-              this.x - 42,
-              this.y - 8,
+              flakX,
+              flakY,
               Math.cos(aim + off) * 140,
               Math.sin(aim + off) * 140,
               'cyan',
@@ -1304,11 +1316,12 @@ class TitanStriderMidBoss {
             );
           }
         } else {
-          // 4-way off-aim staggered magenta spread (opens center lane for rhythmic tap-dodging!)
+          this.flakFlashColor = 'magenta';
+          // 4-way off-aim staggered magenta spread from the upper AA Flak Turret
           for (const off of [-0.36, -0.12, 0.12, 0.36]) {
             world.spawnEnemyBullet(
-              this.x - 42,
-              this.y - 8,
+              flakX,
+              flakY,
               Math.cos(aim + off) * 132,
               Math.sin(aim + off) * 132,
               'magenta',
@@ -1337,8 +1350,8 @@ class TitanStriderMidBoss {
     const strideBob = this.state === 'beam_charge' || this.state === 'beam_fire' ? 0 : Math.abs(Math.sin(this.age * 7.5)) * -3.5;
     const rx = Math.round(this.x + this.recoil);
     const ry = Math.round(TRAIN_DECK_Y - sh * 0.5 + 2 + strideBob);
-    const muzzleX = rx - Math.round(sw * 0.46);
-    const muzzleY = Math.round(this.y + 4);
+    const muzzleX = rx - 46;
+    const muzzleY = Math.round(this.y + 6);
 
     // Soft oval grounded shadow on the Skyway Deck
     ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
@@ -1364,8 +1377,8 @@ class TitanStriderMidBoss {
     const maxSalvo = enraged ? 4 : 3;
     if (this.state === 'salvo' && this.salvoCount < maxSalvo && this.salvoCd <= 0.3) {
       const frac = 1 - clamp(this.salvoCd / 0.3, 0, 1);
-      const mx = Math.round(rx + (this.salvoCount % 2 === 0 ? 4 : 18));
-      const my = Math.round(this.y - 32);
+      const mx = Math.round(rx + (this.salvoCount % 2 === 0 ? 9 : 22));
+      const my = Math.round(this.y - 28);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.strokeStyle = `rgba(255, 85, 130, ${(0.45 + frac * 0.55).toFixed(3)})`;
@@ -1384,20 +1397,26 @@ class TitanStriderMidBoss {
       ctx.restore();
     }
 
-    // Forward cannon muzzle glow right before 4-way anti-air spread fires
-    if (this.state === 'flak' && this.fireCd <= 0.26) {
-      const frac = 1 - clamp(this.fireCd / 0.26, 0, 1);
-      const fx = Math.round(rx - 42);
-      const fy = Math.round(this.y - 8);
+    // Upper Anti-Air Flak Turret muzzle charge telegraph & firing flash (separate from Siege Laser!)
+    const flakPreCharge = (this.state === 'flak' && this.fireCd <= 0.26) || (this.state === 'salvo' && this.salvoSweepCd <= 0.22);
+    if (flakPreCharge || this.flakFlash > 0) {
+      const fx = Math.round(rx - 27);
+      const fy = Math.round(this.y - 30);
+      const isBurst = this.flakFlash > 0;
+      const frac = isBurst
+        ? clamp(this.flakFlash / 0.16, 0, 1)
+        : 1 - clamp((this.state === 'flak' ? this.fireCd / 0.26 : this.salvoSweepCd / 0.22), 0, 1);
+      const rad = isBurst ? 8 + frac * 10 : 5 + frac * 8;
+      const isMag = isBurst ? this.flakFlashColor === 'magenta' : this.state === 'flak' && this.flakVolley % 2 === 1;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const fg = ctx.createRadialGradient(fx, fy, 1, fx, fy, 5 + frac * 9);
+      const fg = ctx.createRadialGradient(fx, fy, 1, fx, fy, rad);
       fg.addColorStop(0, '#ffffff');
-      fg.addColorStop(0.5, 'rgba(0, 229, 255, 0.88)');
-      fg.addColorStop(1, 'rgba(0, 180, 255, 0)');
+      fg.addColorStop(0.5, isMag ? 'rgba(255, 70, 190, 0.9)' : 'rgba(0, 229, 255, 0.9)');
+      fg.addColorStop(1, isMag ? 'rgba(255, 40, 140, 0)' : 'rgba(0, 180, 255, 0)');
       ctx.fillStyle = fg;
       ctx.beginPath();
-      ctx.arc(fx, fy, 5 + frac * 9, 0, Math.PI * 2);
+      ctx.arc(fx, fy, rad, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
