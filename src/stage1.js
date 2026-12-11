@@ -594,8 +594,8 @@ class HeavyGunship {
     this.y = y;
     this.baseY = y;
     this.targetX = 355 + Math.random() * 55;
-    this.hp = 145;
-    this.maxHp = 145;
+    this.hp = 120;
+    this.maxHp = 120;
     this.radius = 24;
     this.age = 0;
     this.fireCd = 1.1;
@@ -767,8 +767,8 @@ class ShieldWalker {
   constructor(x) {
     this.x = x;
     this.y = TRAIN_DECK_Y - 22;
-    this.hp = 115;
-    this.maxHp = 115;
+    this.hp = 95;
+    this.maxHp = 95;
     this.radius = 20;
     this.age = 0;
     this.shieldUp = true;
@@ -1731,25 +1731,25 @@ class IroncladLeviathan {
     this.radius = 52;
 
     // Phase 1 destructible parts
-    this.gatlingHp = 880;
-    this.gatlingMaxHp = 880;
+    this.gatlingHp = 720;
+    this.gatlingMaxHp = 720;
     this.gatlingAlive = true;
     this.gatlingFlash = 0;
 
-    this.missileHp = 800;
-    this.missileMaxHp = 800;
+    this.missileHp = 680;
+    this.missileMaxHp = 680;
     this.missileAlive = true;
     this.missileFlash = 0;
 
     // Phase 2 exposed reactor core
     this.phase = 1;
-    this.coreHp = 880;
-    this.coreMaxHp = 880;
+    this.coreHp = 820;
+    this.coreMaxHp = 820;
     this.coreFlash = 0;
 
     this.age = 0;
-    this.gatlingCd = 0.85;
-    this.missileCd = 1.65;
+    this.gatlingCd = 1.05;
+    this.missileCd = 2.0;
     this.coreCd = 0.25;
     this.gatlingRecoil = 0;
     this.gatlingFlashTimer = 0;
@@ -1988,7 +1988,7 @@ class IroncladLeviathan {
       if (this.gatlingAlive) {
         this.gatlingCd -= dt;
         if (this.gatlingCd <= 0) {
-          this.gatlingCd = 0.72;
+          this.gatlingCd = 0.98;
           this.gatlingRecoil = 6.0;
           this.gatlingFlashTimer = 0.13;
           const g = this.getGatlingPos();
@@ -1997,7 +1997,7 @@ class IroncladLeviathan {
           const aim = Math.atan2(world.player.y - my, world.player.x - mx);
           // Physical rotary gatling gun fires brass-amber tracer shells from exact triple-barrel tips + ejects casings!
           for (let i = -2; i <= 2; i++) {
-            const a = aim + i * 0.14;
+            const a = aim + i * 0.16;
             world.spawnEnemyBullet(
               mx,
               my + (i % 2) * 1.5,
@@ -2026,7 +2026,7 @@ class IroncladLeviathan {
       if (this.missileAlive) {
         this.missileCd -= dt;
         if (this.missileCd <= 0) {
-          this.missileCd = 1.85;
+          this.missileCd = 2.35;
           this.missileRecoil = 5.0;
           this.missileLaunchFlash = 0.2;
           const m = this.getMissilePos();
@@ -2065,7 +2065,7 @@ class IroncladLeviathan {
       this.coreCd -= dt;
       this.spiralAngle += dt * 2.15;
       if (this.coreCd <= 0) {
-        this.coreCd = 0.16;
+        this.coreCd = 0.2;
         this.corePulse = 1.0;
         const c = this.getCorePos();
         const arms = 4;
