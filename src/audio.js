@@ -57,6 +57,10 @@ class SoundEngine {
     this.bgmEl = null;
     this.activeMode = null;
     this.fadeInterval = null;
+    this.bgmDuckFactor = 1.0;
+    this.duckInterval = null;
+    this.bgmBlobUrls = {};
+    this.bgmPreloading = new Set();
 
     this.lastGatlingTime = 0;
     this.lastGrazeTime = 0;
@@ -86,7 +90,59 @@ class SoundEngine {
   _getTargetVolume(mode) {
     if (this.bgmMuted || this.muted) return 0;
     const base = mode === 'boss' || mode === 'midboss' ? Math.min(1, this.bgmVolume + 0.08) : this.bgmVolume;
-    return this.bgmPaused ? base * 0.32 : base;
+    const pausedScale = this.bgmPaused ? 0.32 : 1.0;
+    return Math.max(0, Math.min(1, base * pausedScale * this.bgmDuckFactor));
+  }
+
+  preloadBgm(mode) {
+    const url = BGM_TRACKS[mode];
+    if (!url || this.bgmBlobUrls[mode] || this.bgmPreloading.has(mode)) return;
+    this.bgmPreloading.add(mode);
+    fetch(this._resolveUrl(url))
+      .then((res) => (res.ok ? res.blob() : null))
+      .then((blob) => {
+        if (blob) {
+          this.bgmBlobUrls[mode] = URL.createObjectURL(blob);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.bgmPreloading.delete(mode);
+      });
+  }
+
+  duckMusic(duckRatio = 0.22, holdMs = 1550, rampDownMs = 140, rampUpMs = 520) {
+    if (this.duckInterval !== null) {
+      clearInterval(this.duckInterval);
+      this.duckInterval = null;
+    }
+    const startTime = performance.now();
+    const totalMs = rampDownMs + holdMs + rampUpMs;
+    const startFactor = this.bgmDuckFactor;
+
+    this.duckInterval = window.setInterval(() => {
+      const elapsed = performance.now() - startTime;
+      if (elapsed < rampDownMs) {
+        const p = elapsed / Math.max(1, rampDownMs);
+        this.bgmDuckFactor = startFactor + (duckRatio - startFactor) * p;
+      } else if (elapsed < rampDownMs + holdMs) {
+        this.bgmDuckFactor = duckRatio;
+      } else if (elapsed < totalMs) {
+        const p = (elapsed - rampDownMs - holdMs) / Math.max(1, rampUpMs);
+        this.bgmDuckFactor = duckRatio + (1.0 - duckRatio) * p;
+      } else {
+        this.bgmDuckFactor = 1.0;
+        clearInterval(this.duckInterval);
+        this.duckInterval = null;
+      }
+      if (this.bgmEl && this.activeMode && this.fadeInterval === null) {
+        try {
+          this.bgmEl.volume = this._getTargetVolume(this.activeMode);
+        } catch {
+          // Ignore read-only volume on iOS
+        }
+      }
+    }, 30);
   }
 
   setPaused(paused) {
@@ -209,9 +265,14 @@ class SoundEngine {
     }
 
     const targetVol = this._getTargetVolume(mode);
-    bgm.src = this._resolveUrl(url);
+    bgm.src = this.bgmBlobUrls[mode] || this._resolveUrl(url);
     bgm.muted = false;
     bgm.load();
+
+    // Background-prefetch the final boss MP3 during stage play so boss music starts with 0ms buffering delay!
+    if (mode === 'stage' || mode === 'stage2') {
+      window.setTimeout(() => this.preloadBgm('boss'), 2000);
+    }
 
     if (this.bgmMuted || this.muted) {
       bgm.volume = 0;
@@ -572,6 +633,63 @@ class SoundEngine {
   playWarning() {
     this._playSample('warning', 0.85, 1.0, 0.0);
     this._playSample('warning', 0.85, 1.0, 0.0, 0.38);
+  }
+
+  playMidBossWarning() {
+    // Keep the stage music rolling: dial BGM down briefly while the short arcade klaxon siren plays, then swell back up!
+    this.duckMusic(0.22, 1500, 140, 520);
+    if (!this._ready()) return;
+
+    const now = this.ctx.currentTime;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(980, now);
+    bp.Q.value = 1.3;
+    bp.connect(this.master);
+
+    // 2-cycle classic Neo-Geo industrial warning siren (~1.48s total)
+    for (let i = 0; i < 2; i++) {
+      const t = now + i * 0.72;
+      const dur = 0.64;
+
+      const osc1 = this.ctx.createOscillator();
+      osc1.type = 'sawtooth';
+      osc1.frequency.setValueAtTime(520, t);
+      osc1.frequency.exponentialRampToValueAtTime(940, t + 0.30);
+      osc1.frequency.exponentialRampToValueAtTime(560, t + dur);
+
+      const osc2 = this.ctx.createOscillator();
+      osc2.type = 'triangle';
+      osc2.frequency.setValueAtTime(260, t);
+      osc2.frequency.exponentialRampToValueAtTime(470, t + 0.30);
+      osc2.frequency.exponentialRampToValueAtTime(280, t + dur);
+
+      const g1 = this.ctx.createGain();
+      g1.gain.setValueAtTime(0.001, t);
+      g1.gain.linearRampToValueAtTime(0.26, t + 0.05);
+      g1.gain.setValueAtTime(0.24, t + dur - 0.10);
+      g1.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+      const g2 = this.ctx.createGain();
+      g2.gain.setValueAtTime(0.001, t);
+      g2.gain.linearRampToValueAtTime(0.20, t + 0.05);
+      g2.gain.setValueAtTime(0.18, t + dur - 0.10);
+      g2.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+      osc1.connect(g1);
+      g1.connect(bp);
+      osc2.connect(g2);
+      g2.connect(this.master);
+
+      osc1.start(t);
+      osc1.stop(t + dur + 0.02);
+      osc2.start(t);
+      osc2.stop(t + dur + 0.02);
+    }
+
+    // Layer subtle warning klaxon accents on the two beats
+    this._playSample('warning', 0.55, 0.96, 0.0, 0.02);
+    this._playSample('warning', 0.55, 0.96, 0.0, 0.74);
   }
 
   playSelect() {

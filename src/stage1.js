@@ -1825,8 +1825,7 @@ export class Stage1Director {
       if (this.phase !== 3) {
         this.phase = 3;
         this.sectionName = 'MID-BOSS: KILN-04';
-        audio.setMusicMode('midboss');
-        audio.playWarning();
+        audio.playMidBossWarning();
         world.showBanner('WARNING // KILN-04', 'DESTROY REAR FUEL TANK FOR INSTA-KILL', 2.8);
       }
 
@@ -1854,7 +1853,6 @@ export class Stage1Director {
         this.sectionName = 'THE BRIDGE RUN';
         this.waveTimer = 0.45;
         this.bridgeWaveIdx = 0;
-        audio.setMusicMode('stage');
         world.showBanner('SECTOR 4 // THE BRIDGE RUN', 'HEAVY AERIAL INTERCEPT — HOLD THE LINE!', 2.8);
       }
 

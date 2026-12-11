@@ -2177,8 +2177,7 @@ export class Stage2Director {
       if (this.phase !== 3) {
         this.phase = 3;
         this.sectionName = 'SIEGE INTERCEPT';
-        audio.playWarning();
-        audio.setMusicMode('midboss');
+        audio.playMidBossWarning();
         world.showBanner('WARNING // HEAVY SIEGE WALKER', 'TITAN STRIDER — JUMP OVER SIEGE BEAM!', 2.8);
       }
       if (!this.valkyrieSpawned) {
@@ -2190,7 +2189,6 @@ export class Stage2Director {
         this.valkyrieDefeated = true;
         world.activeBoss = null;
         world.stageTime = Math.max(world.stageTime, 108);
-        audio.setMusicMode('stage2');
       }
       return;
     }
