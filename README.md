@@ -103,7 +103,8 @@ npm run build
 
 - **Game Design Inspiration:** [**Cyber Steel**](https://t.co/jI24XSHDev) (`cyber-steel.ai.studio`), created by [@LyalinDotCom](https://github.com/LyalinDotCom).
 - **Music (CC0 / OpenGameArt.org):**
-  - **nene** — [Boss Battle #2 (Symphonic Metal)](https://opengameart.org/content/boss-battle-2-symphonic-metal), [Boss Battle #6 (Metal)](https://opengameart.org/content/boss-battle-6-metal), [Boss Battle #8 (Metal)](https://opengameart.org/content/boss-battle-8-metal), and [Boss Battle #9 (Metal)](https://opengameart.org/content/boss-battle-9-metal)
+  - **nene** — [Boss Battle #2 (Symphonic Metal)](https://opengameart.org/content/boss-battle-2-symphonic-metal), [Boss Battle #6 (Metal)](https://opengameart.org/content/boss-battle-6-metal), [Boss Battle #8 (Metal)](https://opengameart.org/content/boss-battle-8-metal) (Stage 3 theme), and [Boss Battle #9 (Metal)](https://opengameart.org/content/boss-battle-9-metal)
+  - [Arcade Metal](https://opengameart.org/content/arcade-metal) (Stage 2 Sky Foundry theme)
   - **Joth** — [Cyberpunk Moonlight Sonata](https://opengameart.org/content/cyberpunk-moonlight-sonata) (Mech Select Hangar theme)
 - **Sound Effects (CC0 / OpenGameArt.org):**
   - **rubberduck** — [50 CC0 Sci-Fi SFX](https://opengameart.org/content/50-cc0-sci-fi-sfx)
