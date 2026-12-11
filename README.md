@@ -1,6 +1,6 @@
 # OVERHEAT
 
-A high-framerate 90s pixel-art arcade mech shooter built with **Vite**, **Vanilla JavaScript**, and **HTML5 Canvas 2D**.
+A 90s pixel-art arcade mech shooter built with **Vite**, **Vanilla JavaScript**, and **HTML5 Canvas 2D**.
 
 **[▶ Play Now in Browser (GitHub Pages)](https://takjohn.github.io/overheat/)**
 
