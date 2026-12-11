@@ -4,9 +4,11 @@ A high-framerate 90s pixel-art arcade mech shooter built with **Vite**, **Vanill
 
 **[▶ Play Now in Browser (GitHub Pages)](https://takjohn.github.io/overheat/)**
 
-![OVERHEAT Gameplay — MK-IV Vanguard in battle aboard Scrapyard Express](docs/screenshot.png)
+![Stage 1: Scrapyard Express — MK-IV Vanguard battling drones aboard the speeding armored freight train](docs/screenshot.png)
 
-![OVERHEAT Stage 3 — HV-88 Juggernaut battling Hydra Drones & Citadel Turrets in Reactor Citadel](docs/screenshot_stage3.png)
+![Stage 2: Sky Foundry — VX-09 Razorwing soaring through the golden-rose dawn against Spectre drones and shielded missile turrets](docs/screenshot_stage2.png)
+
+![Stage 3: Reactor Citadel — HV-88 Juggernaut blasting a multi-part Mechanical Serpent, Ceiling Seeker Pod, and Hydra Sentinel Drones](docs/screenshot_stage3.png)
 
 ---
 
