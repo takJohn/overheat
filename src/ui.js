@@ -492,9 +492,13 @@ export class UiController {
               ? 'WEAVE TENTACLE RIBBONS & CORE PLASMA BEAM!'
               : world.activeBoss.name.includes('VALKYRIE')
                 ? world.activeBoss.phase === 1
-                  ? 'PHASE 1 · RIVAL ACE DUEL — DODGE HYDRA WHIPS'
-                  : 'PHASE 2 · OVERDRIVE — DODGE RAIL-LASER DUEL!'
-                : world.activeBoss.name.includes('DREADNOUGHT')
+                  ? 'STAGE 1/2 · DEFEAT VALKYRIE-X TO BREAK CORE SHIELD!'
+                  : 'STAGE 1/2 · VALKYRIE OVERDRIVE — BREAK CORE SHIELD!'
+                : world.activeBoss.name.includes('HYDRA CORE')
+                  ? world.activeBoss.phase === 1
+                    ? 'STAGE 2/2 · SHIELD SHATTERED — DESTROY HYDRA CORE!'
+                    : 'STAGE 2/2 · CORE MELTDOWN — DODGE REACTOR BEAM!'
+                  : world.activeBoss.name.includes('DREADNOUGHT')
                   ? world.activeBoss.phase === 1
                     ? 'PHASE 1 · DESTROY WING TURBINES'
                     : 'PHASE 2 · DESTROY TWIN BOW CORES'

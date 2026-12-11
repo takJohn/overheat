@@ -1510,13 +1510,13 @@ function drawHydraWallAnimated(ctx, wall, time, firing) {
 class ValkyrieXHydraBoss {
   constructor(director = null) {
     this.director = director;
-    this.name = 'FINAL BOSS: VALKYRIE-X & HYDRA CORE';
+    this.name = 'FINAL BOSS: VALKYRIE-X (ACE)';
     this.x = WIDTH + 80;
     this.y = 116;
     this.targetX = 312;
     this.targetY = 116;
-    this.hp = 3200;
-    this.maxHp = 3200;
+    this.hp = 2200;
+    this.maxHp = 2200;
     this.radius = 34;
     this.age = 0;
     this.hitFlash = 0;
@@ -1573,7 +1573,7 @@ class ValkyrieXHydraBoss {
 
     if (this.hp <= 0) {
       this.hp = 0;
-      this.dyingTimer = 2.0;
+      this.dyingTimer = 1.55;
       this.dyingBlastCd = 0.08;
       world.enemyBullets.length = 0;
       for (const e of world.enemies) {
@@ -1583,9 +1583,9 @@ class ValkyrieXHydraBoss {
         }
       }
       world.triggerHitstop(3);
-      world.triggerFlash(0.45, '#ffffff');
+      world.triggerFlash(0.42, '#ffffff');
       audio.playArmorBreak();
-      world.showBanner('VALKYRIE-X DOWN!', 'REACTOR CITADEL LIBERATED!', 2.8);
+      world.showBanner('VALKYRIE-X DOWN!', 'HYDRA CORE SHIELD FAILING!', 2.2);
     }
   }
 
@@ -1613,27 +1613,15 @@ class ValkyrieXHydraBoss {
           13,
           false
         );
-        // Simultaneous meltdown blasts erupting across the Hydra Core Wall's central reactor eye!
-        const wall = this.director?.getHydraWallLayout?.(world);
-        if (wall) {
-          world.spawnExplosion(
-            wall.core.x + (Math.random() - 0.5) * 64,
-            wall.core.y + (Math.random() - 0.5) * 86,
-            15,
-            false
-          );
-        }
       }
       if (this.dyingTimer <= 0) {
         this.dead = true;
         world.cancelEnemyBullets(100);
         world.spawnExplosion(this.x, this.y, 30, true);
-        const wall = this.director?.getHydraWallLayout?.(world);
-        if (wall) world.spawnExplosion(wall.core.x, wall.core.y, 32, true);
-        world.registerKill(this.x, this.y, 25000, 'ACE DUEL WON!');
-        world.clearTime = world.stageTime;
-        world.victoryDelay = 1.8;
-        world.player.invulnTimer = Math.max(world.player.invulnTimer, 2.2);
+        world.registerKill(this.x, this.y, 12000, 'ACE DOWN!');
+        if (this.director?.onValkyrieDefeated) {
+          this.director.onValkyrieDefeated(world);
+        }
       }
       return;
     }
@@ -1878,6 +1866,390 @@ class ValkyrieXHydraBoss {
 }
 
 // =========================================================
+// STAGE 3 FINAL BOSS (STAGE 2/2): HYDRA REACTOR CORE WALL
+// Invulnerable behind an energy barrier while Valkyrie-X lives;
+// once Valkyrie-X falls, the shield shatters and the exposed
+// molten reactor eye & 4 giant tentacles unleash the final clash!
+// =========================================================
+
+class HydraCoreWallBoss {
+  constructor(director) {
+    this.director = director;
+    this.name = 'FINAL BOSS: HYDRA CORE';
+    this.x = WIDTH - 64;
+    this.y = 120;
+    this.hp = 2600;
+    this.maxHp = 2600;
+    this.radius = 34;
+    this.age = 0;
+    this.phase = 1;
+    this.shielded = true;
+    this.shieldFlash = 0;
+    this.shieldSfxCd = 0;
+    this.shieldHintCd = 0;
+    this.shieldShatterTimer = 0;
+    this.hitFlash = 0;
+    this.dyingTimer = 0;
+    this.dyingBlastCd = 0;
+    this.dead = false;
+
+    this.state = 'standby'; // 'standby' | 'claw_whip' | 'seeker_salvo' | 'beam_charge' | 'beam_fire'
+    this.stateTimer = 0.85;
+    this.whipCd = 0.22;
+    this.whipStep = 0;
+    this.salvoCd = 0.45;
+    this.salvoCount = 0;
+    this.beamDuration = 1.35;
+    this.beamSweep = 0;
+    this.cycleCount = 0;
+  }
+
+  getHpRatio() {
+    return clamp(this.hp / this.maxHp, 0, 1);
+  }
+
+  getHudHealthRatio() {
+    return this.getHpRatio();
+  }
+
+  unlockCore(world) {
+    if (!this.shielded) return;
+    this.shielded = false;
+    this.shieldShatterTimer = 0.7;
+    this.state = 'standby';
+    this.stateTimer = 0.9;
+    this.cycleCount = 0;
+    world.activeBoss = this;
+    world.cancelEnemyBullets(65);
+    world.triggerHitstop(3);
+    world.triggerFlash(0.42, '#70f5ff');
+    audio.playArmorBreak();
+    const wall = this.director?.getHydraWallLayout?.(world);
+    if (wall) {
+      world.spawnSparks(wall.core.x - 12, wall.core.y, 18, PALETTE.c2, -110, 0);
+      world.spawnExplosion(wall.core.x - 10, wall.core.y, 18, false, false);
+    }
+    world.showBanner('CORE SHIELD SHATTERED!', 'STAGE 2/2 // DESTROY THE HYDRA CORE!', 2.8);
+  }
+
+  hitTest(x, y, r) {
+    if (this.dead || this.dyingTimer > 0) return false;
+    const hitR = this.shielded ? 36 : 34;
+    return Math.hypot(x - this.x, y - this.y) <= hitR + r;
+  }
+
+  takeDamage(dmg, world, heavy = false, hx = null, hy = null) {
+    if (this.dead || this.dyingTimer > 0) return;
+
+    if (this.shielded) {
+      // Energy dome blocks ALL damage until Valkyrie-X is defeated!
+      this.shieldFlash = 0.16;
+      const sx = hx !== null ? hx : this.x - 28;
+      const sy = hy !== null ? hy : this.y;
+      world.spawnSparks(sx, sy, 4, PALETTE.c2, -85, (Math.random() - 0.5) * 45);
+      if (this.shieldSfxCd <= 0) {
+        this.shieldSfxCd = 0.13;
+        audio.playShieldDeflect?.();
+      }
+      if (this.shieldHintCd <= 0) {
+        this.shieldHintCd = 1.8;
+        world.addFloatingText(this.x - 36, this.y - 42, 'SHIELDED! KILL VALKYRIE-X!', '#70f0ff', 0.95);
+      }
+      return;
+    }
+
+    this.hp -= dmg;
+    this.hitFlash = 0.08;
+
+    if (this.phase === 1 && this.hp <= this.maxHp * 0.5) {
+      this.phase = 2;
+      audio.playArmorBreak();
+      world.triggerHitstop(3);
+      world.triggerFlash(0.45, '#ff60b0');
+      world.cancelEnemyBullets(60);
+      world.showBanner('HYDRA CORE MELTDOWN!', 'REACTOR BEAM & FULL TENTACLE ASSAULT!', 2.6);
+      this.state = 'beam_charge';
+      this.stateTimer = 1.05;
+      audio.playSiegeCharge?.(1.05);
+    }
+
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.dyingTimer = 2.2;
+      this.dyingBlastCd = 0.08;
+      if (this.director) this.director.hydraWallFiring = false;
+      world.enemyBullets.length = 0;
+      for (const e of world.enemies) {
+        if (e instanceof EnemyHomingMissile && !e.dead) {
+          e.dead = true;
+          world.spawnExplosion(e.x, e.y, 8, false);
+        }
+      }
+      world.triggerHitstop(4);
+      world.triggerFlash(0.5, '#ffffff');
+      audio.playArmorBreak();
+      world.showBanner('HYDRA CORE DESTROYED!', 'REACTOR CITADEL LIBERATED!', 3.0);
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.shieldFlash > 0) this.shieldFlash -= dt;
+    if (this.shieldSfxCd > 0) this.shieldSfxCd -= dt;
+    if (this.shieldHintCd > 0) this.shieldHintCd -= dt;
+    if (this.shieldShatterTimer > 0) this.shieldShatterTimer = Math.max(0, this.shieldShatterTimer - dt);
+
+    const wall = this.director?.getHydraWallLayout?.(world);
+    if (wall) {
+      this.x = wall.core.x;
+      this.y = wall.core.y;
+    }
+
+    if (this.dyingTimer > 0) {
+      this.dyingTimer -= dt;
+      this.dyingBlastCd -= dt;
+      if (this.director) this.director.hydraWallFiring = false;
+      if (this.dyingBlastCd <= 0) {
+        this.dyingBlastCd = 0.14;
+        world.spawnExplosion(
+          this.x + (Math.random() - 0.5) * 90,
+          this.y + (Math.random() - 0.5) * 140,
+          16,
+          false
+        );
+      }
+      if (this.dyingTimer <= 0) {
+        this.dead = true;
+        world.cancelEnemyBullets(100);
+        world.spawnExplosion(this.x, this.y, 34, true);
+        world.registerKill(this.x, this.y, 25000, 'HYDRA CORE DESTROYED!');
+        world.clearTime = world.stageTime;
+        world.victoryDelay = 1.8;
+        world.player.invulnTimer = Math.max(world.player.invulnTimer, 2.2);
+      }
+      return;
+    }
+
+    // While shielded, Valkyrie-X directs the Hydra Wall's support volleys
+    if (this.shielded) return;
+
+    this.stateTimer -= dt;
+    const enraged = this.phase === 2;
+
+    if (this.state === 'standby') {
+      if (this.director) this.director.hydraWallFiring = false;
+      if (this.stateTimer <= 0) {
+        this.state = 'claw_whip';
+        this.stateTimer = enraged ? 3.2 : 2.9;
+        this.whipCd = 0.22;
+        this.whipStep = 0;
+      }
+    } else if (this.state === 'claw_whip') {
+      if (this.director) this.director.hydraWallFiring = true;
+      this.whipCd -= dt;
+      if (this.whipCd <= 0) {
+        this.whipCd = enraged ? 0.19 : 0.23;
+        this.whipStep++;
+        if (wall && wall.claws.length === 4) {
+          const wave = Math.sin(this.whipStep * 0.46) * 0.58;
+          const spd = enraged ? 132 : 122;
+          const pair = this.whipStep % 2 === 0 ? [0, 3] : [1, 2];
+          for (let k = 0; k < 2; k++) {
+            const tip = wall.claws[pair[k]];
+            const ang = Math.PI + (k === 0 ? 0.16 + wave : -0.16 - wave);
+            world.spawnEnemyBullet(
+              tip.x,
+              tip.y,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd,
+              k === 0 ? 'magenta' : 'cyan',
+              3.5
+            );
+          }
+        }
+      }
+      if (this.stateTimer <= 0) {
+        this.cycleCount++;
+        if (enraged || this.cycleCount % 2 === 1) {
+          const chargeDur = enraged ? 0.98 : 1.08;
+          this.state = 'beam_charge';
+          this.stateTimer = chargeDur;
+          if (this.director) this.director.hydraWallFiring = false;
+          audio.playSiegeCharge?.(chargeDur);
+          world.addFloatingText(this.x - 42, this.y - 44, 'REACTOR CORE BEAM!', '#ffaa33', 1.05);
+        } else {
+          this.state = 'seeker_salvo';
+          this.stateTimer = 2.6;
+          this.salvoCd = 0.42;
+          this.salvoCount = 0;
+        }
+      }
+    } else if (this.state === 'seeker_salvo') {
+      if (this.director) this.director.hydraWallFiring = true;
+      this.salvoCd -= dt;
+      if (this.salvoCd <= 0 && wall && wall.claws.length === 4) {
+        this.salvoCd = enraged ? 0.72 : 0.88;
+        this.salvoCount++;
+        // Inner claws fire aimed 3-way rotating oval plasma discs ('spinner')
+        const innerTip = wall.claws[this.salvoCount % 2 === 0 ? 1 : 2];
+        const aim = Math.atan2(world.player.y - innerTip.y, world.player.x - innerTip.x);
+        for (const off of [-0.26, 0, 0.26]) {
+          world.spawnEnemyBullet(innerTip.x, innerTip.y, Math.cos(aim + off) * 124, Math.sin(aim + off) * 124, 'spinner', 4.0);
+        }
+        // Outer claws launch shootable crimson homing seekers (capped at 3 active!)
+        if (countActiveMissiles(world) < 3) {
+          const outerTip = wall.claws[this.salvoCount % 2 === 0 ? 0 : 3];
+          audio.playMissileLock?.();
+          world.enemies.push(new EnemyHomingMissile(outerTip.x, outerTip.y, Math.PI + (this.salvoCount % 2 === 0 ? 0.35 : -0.35)));
+          audio.playMissileLaunch();
+        }
+      }
+      if (this.stateTimer <= 0) {
+        this.state = 'claw_whip';
+        this.stateTimer = enraged ? 3.2 : 2.9;
+        this.whipCd = 0.24;
+        this.whipStep = 0;
+      }
+    } else if (this.state === 'beam_charge') {
+      if (this.director) this.director.hydraWallFiring = false;
+      if (this.stateTimer <= 0) {
+        this.state = 'beam_fire';
+        this.beamDuration = 1.35;
+        this.stateTimer = this.beamDuration;
+        this.beamSweep = 0;
+        audio.playSiegeFire?.(this.beamDuration);
+        world.addShake(9.5, -1, 0);
+        world.triggerFlash(0.26, '#ffd080');
+      }
+    } else if (this.state === 'beam_fire') {
+      if (this.director) this.director.hydraWallFiring = true;
+      const elapsed = Math.max(0, this.beamDuration - this.stateTimer);
+      const frac = clamp(elapsed / this.beamDuration, 0, 1);
+      const sweepDir = this.cycleCount % 4 < 2 ? 1 : -1;
+      this.beamSweep = (-0.32 + frac * 0.64) * sweepDir;
+
+      const muzzleX = this.x - 16;
+      const muzzleY = this.y;
+      const beamAng = Math.PI + this.beamSweep;
+      const dirX = Math.cos(beamAng);
+      const dirY = Math.sin(beamAng);
+
+      const p = world.player;
+      if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
+        const vx = p.x - muzzleX;
+        const vy = p.y - muzzleY;
+        const proj = vx * dirX + vy * dirY;
+        if (proj > 0 && proj < 520) {
+          const perp = Math.abs(vx * -dirY + vy * dirX);
+          if (perp <= 15) p.takeHit(p.x, p.y, 'bullet');
+        }
+      }
+
+      if (this.stateTimer <= 0) {
+        this.beamSweep = 0;
+        this.state = 'seeker_salvo';
+        this.stateTimer = 2.6;
+        this.salvoCd = 0.5;
+        this.salvoCount = 0;
+      }
+    }
+  }
+
+  render(ctx, world) {
+    const wall = this.director?.getHydraWallLayout?.(world);
+    if (!wall) return;
+    const cx = Math.round(wall.core.x);
+    const cy = Math.round(wall.core.y);
+
+    // 1. Invulnerable Energy Shield Dome over the molten reactor eye while Valkyrie-X is alive!
+    if (this.shielded && wall.ease > 0.25) {
+      const pulse = 0.78 + 0.22 * Math.sin(this.age * 7.5);
+      const flashBoost = this.shieldFlash > 0 ? clamp(this.shieldFlash / 0.16, 0, 1) : 0;
+      const r = 36;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+
+      // Soft feathered energy dome tint
+      const sg = ctx.createRadialGradient(cx - 4, cy, 4, cx, cy, r);
+      sg.addColorStop(0, `rgba(120, 240, 255, ${(0.08 + flashBoost * 0.35).toFixed(3)})`);
+      sg.addColorStop(0.68, `rgba(70, 215, 255, ${(0.20 * pulse + flashBoost * 0.35).toFixed(3)})`);
+      sg.addColorStop(0.92, `rgba(255, 95, 210, ${(0.34 * pulse + flashBoost * 0.42).toFixed(3)})`);
+      sg.addColorStop(1, 'rgba(80, 220, 255, 0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating segmented barrier arcs along the front hemisphere
+      ctx.lineWidth = 2.0 + flashBoost * 1.4;
+      ctx.strokeStyle = flashBoost > 0.2
+        ? `rgba(255, 255, 255, ${(0.75 + flashBoost * 0.25).toFixed(3)})`
+        : `rgba(120, 245, 255, ${(0.65 * pulse).toFixed(3)})`;
+      const rot = this.age * 1.4;
+      for (let i = 0; i < 3; i++) {
+        const a0 = rot + i * ((Math.PI * 2) / 3);
+        ctx.beginPath();
+        ctx.arc(cx, cy, r - 3, a0, a0 + 1.25);
+        ctx.stroke();
+      }
+
+      // Inner counter-rotating magenta hex-ring arc
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = `rgba(255, 95, 200, ${(0.52 * pulse + flashBoost * 0.35).toFixed(3)})`;
+      for (let i = 0; i < 3; i++) {
+        const a0 = -rot * 1.3 + i * ((Math.PI * 2) / 3);
+        ctx.beginPath();
+        ctx.arc(cx, cy, r - 9, a0, a0 + 1.05);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 2. Expanding shield-shatter shockwave ring when Valkyrie-X falls!
+    if (this.shieldShatterTimer > 0) {
+      const frac = 1 - clamp(this.shieldShatterTimer / 0.7, 0, 1);
+      const sr = 34 + frac * 78;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(140, 250, 255, ${((1 - frac) * 0.9).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, 5 * (1 - frac));
+      ctx.beginPath();
+      ctx.arc(cx, cy, sr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Exposed Core Hit-Flash flare (crisp feedback when damaging the molten reactor eye!)
+    if (!this.shielded && this.hitFlash > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const hg = ctx.createRadialGradient(cx, cy, 2, cx, cy, 34);
+      hg.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+      hg.addColorStop(0.55, 'rgba(255, 210, 120, 0.58)');
+      hg.addColorStop(1, 'rgba(255, 110, 40, 0)');
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 4. Sweeping Molten Core Mega-Beam (Stage 2/2!)
+    const muzzleX = cx - 16;
+    const muzzleY = cy;
+    if (this.state === 'beam_charge') {
+      const frac = 1 - clamp(this.stateTimer / 1.05, 0, 1);
+      drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, this.stateTimer <= 0.4, this.age, SIEGE_AMBER_PALETTE);
+    } else if (this.state === 'beam_fire') {
+      const ratio = clamp(this.stateTimer / this.beamDuration, 0, 1);
+      const beamH = Math.max(6, Math.round(28 * Math.min(1, ratio * 4.0) * (0.92 + 0.1 * Math.sin(this.age * 55))));
+      drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, this.age, SIEGE_AMBER_PALETTE, this.beamSweep);
+    }
+  }
+}
+
+// =========================================================
 // STAGE 3 DIRECTOR: "REACTOR CITADEL"
 // =========================================================
 
@@ -1903,11 +2275,19 @@ export class Stage3Director {
     this.krakenSpawned = false;
     this.krakenDefeated = false;
     this.valkyrieSpawned = false;
+    this.hydraCoreBoss = null;
     this.sectionName = 'CONDUIT BREACH';
   }
 
   getHydraWallLayout(world) {
     return computeHydraWallLayout(world, this.hydraWallProgress, this.hydraWallTime, this.hydraWallFiring);
+  }
+
+  onValkyrieDefeated(world) {
+    this.sectionName = 'HYDRA CORE MELTDOWN';
+    if (this.hydraCoreBoss && !this.hydraCoreBoss.dead) {
+      this.hydraCoreBoss.unlockCore(world);
+    }
   }
 
   spawnHydraWheel(world, count = 6, targetX = 352, targetY = 108, radius = 48) {
@@ -2117,16 +2497,19 @@ export class Stage3Director {
       return;
     }
 
-    // PHASE 5: FINAL BOSS DUEL — VALKYRIE-X HYDRA
+    // PHASE 5: 2-STAGE FINAL BOSS — STAGE 1/2 VALKYRIE-X (ACE) -> STAGE 2/2 HYDRA REACTOR CORE
     if (this.phase !== 5) {
       this.phase = 5;
       this.sectionName = 'RIVAL ACE DUEL';
       audio.setMusicMode('boss');
       audio.playMidBossWarning();
-      world.showBanner('WARNING // VALKYRIE-X HYDRA', 'RIVAL ACE MECHA DUEL!', 3.0);
+      world.showBanner('WARNING // VALKYRIE-X & HYDRA CORE', 'STAGE 1/2: DEFEAT VALKYRIE-X TO BREAK CORE SHIELD!', 3.2);
     }
     if (!this.valkyrieSpawned) {
       this.valkyrieSpawned = true;
+      const coreBoss = new HydraCoreWallBoss(this);
+      this.hydraCoreBoss = coreBoss;
+      world.enemies.push(coreBoss);
       const boss = new ValkyrieXHydraBoss(this);
       world.enemies.push(boss);
       world.activeBoss = boss;
