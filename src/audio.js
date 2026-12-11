@@ -159,11 +159,15 @@ class SoundEngine {
     const src = this.ctx.createBufferSource();
     src.buffer = this.bossBuffer;
     src.loop = true;
+    // Skip the 6.0s sparse intro hits so the driving heavy-metal boss riff slams in on frame 0!
+    const dropOffset = this.bossBuffer.duration > 10 ? 6.0 : 0;
+    src.loopStart = dropOffset;
+    src.loopEnd = this.bossBuffer.duration;
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(this._getTargetVolume('boss'), this.ctx.currentTime);
     src.connect(g);
     g.connect(this.master || this.ctx.destination);
-    src.start(0);
+    src.start(0, dropOffset);
     this.bossSource = src;
     this.bossGain = g;
     return true;
@@ -187,6 +191,7 @@ class SoundEngine {
   preloadBgm(mode) {
     const url = BGM_TRACKS[mode];
     if (!url || this.bgmPreloading.has(mode)) return;
+    if (mode === 'boss' && (this.bossBuffer || !this.ctx)) return;
     this.bgmPreloading.add(mode);
     // For 'boss', pre-decode into a Web Audio AudioBuffer for guaranteed 0ms instant start on desktop & mobile!
     fetch(this._resolveUrl(url))
@@ -199,7 +204,9 @@ class SoundEngine {
         }
         return null;
       })
-      .catch(() => {});
+      .catch(() => {
+        this.bgmPreloading.delete(mode);
+      });
   }
 
   duckMusic(duckRatio = 0.22, holdMs = 1550, rampDownMs = 140, rampUpMs = 520) {
@@ -394,12 +401,13 @@ class SoundEngine {
       return;
     }
 
-    // Boss music slams in immediately at full volume; other tracks fade in smoothly
+    // Boss music slams in immediately at full volume (skipping the 6s sparse intro on fallback too!)
     if (mode === 'boss') {
       try {
         bgm.volume = targetVol;
+        bgm.currentTime = 6.0;
       } catch {
-        // Ignore read-only volume on iOS
+        // Ignore read-only volume / unseekable state on iOS
       }
       this._tryPlayBgm();
       return;
