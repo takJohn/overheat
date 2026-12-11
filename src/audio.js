@@ -62,6 +62,9 @@ class SoundEngine {
     this.bgmDuckFactor = 1.0;
     this.duckInterval = null;
     this.bgmPreloading = new Set();
+    this.bossBuffer = null;
+    this.bossSource = null;
+    this.bossGain = null;
 
     this.lastGatlingTime = 0;
     this.lastGrazeTime = 0;
@@ -118,13 +121,79 @@ class SoundEngine {
     return Math.max(0, Math.min(1, base * pausedScale * this.bgmDuckFactor));
   }
 
+  _stopBossWebAudio() {
+    if (this.bossSource) {
+      try {
+        this.bossSource.stop();
+      } catch {
+        // Already stopped
+      }
+      try {
+        this.bossSource.disconnect();
+      } catch {
+        // Ignore
+      }
+      this.bossSource = null;
+    }
+    if (this.bossGain) {
+      try {
+        this.bossGain.disconnect();
+      } catch {
+        // Ignore
+      }
+      this.bossGain = null;
+    }
+  }
+
+  _startBossWebAudio() {
+    if (!this.ctx || !this.bossBuffer || this.bgmMuted || this.muted) return false;
+    if (this.ctx.state !== 'running') {
+      this.ctx.resume().catch(() => {});
+    }
+    this._stopBossWebAudio();
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.bossBuffer;
+    src.loop = true;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(this._getTargetVolume('boss'), this.ctx.currentTime);
+    src.connect(g);
+    g.connect(this.master || this.ctx.destination);
+    src.start(0);
+    this.bossSource = src;
+    this.bossGain = g;
+    return true;
+  }
+
+  _syncBgmVolume() {
+    if (!this.activeMode) return;
+    const vol = this._getTargetVolume(this.activeMode);
+    if (this.bossGain && this.ctx) {
+      this.bossGain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.03);
+    }
+    if (this.bgmEl && this.fadeInterval === null) {
+      try {
+        this.bgmEl.volume = vol;
+      } catch {
+        // Ignore read-only volume on iOS
+      }
+    }
+  }
+
   preloadBgm(mode) {
     const url = BGM_TRACKS[mode];
     if (!url || this.bgmPreloading.has(mode)) return;
     this.bgmPreloading.add(mode);
-    // Warm the browser HTTP cache cleanly (avoids iOS Safari blob: URL <audio> playback issues!)
-    fetch(this._resolveUrl(url), { cache: 'force-cache' })
+    // For 'boss', pre-decode into a Web Audio AudioBuffer for guaranteed 0ms instant start on desktop & mobile!
+    fetch(this._resolveUrl(url))
       .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((ab) => {
+        if (mode === 'boss' && ab && this.ctx) {
+          return this.ctx.decodeAudioData(ab).then((decoded) => {
+            if (decoded) this.bossBuffer = decoded;
+          });
+        }
+        return null;
+      })
       .catch(() => {});
   }
 
@@ -152,21 +221,13 @@ class SoundEngine {
         clearInterval(this.duckInterval);
         this.duckInterval = null;
       }
-      if (this.bgmEl && this.activeMode && this.fadeInterval === null) {
-        try {
-          this.bgmEl.volume = this._getTargetVolume(this.activeMode);
-        } catch {
-          // Ignore read-only volume on iOS
-        }
-      }
+      this._syncBgmVolume();
     }, 30);
   }
 
   setPaused(paused) {
     this.bgmPaused = Boolean(paused);
-    if (this.bgmEl && this.activeMode) {
-      this.bgmEl.volume = this._getTargetVolume(this.activeMode);
-    }
+    this._syncBgmVolume();
   }
 
   init() {
@@ -266,6 +327,10 @@ class SoundEngine {
     const bgm = this._ensureBgmEl();
 
     if (this.activeMode === mode) {
+      if (mode === 'boss' && this.bossSource) {
+        this._syncBgmVolume();
+        return;
+      }
       if (!this.bgmMuted && !this.muted && (bgm.paused || this.bgmNeedsPlay)) {
         try {
           bgm.volume = this._getTargetVolume(mode);
@@ -283,18 +348,49 @@ class SoundEngine {
       this.fadeInterval = null;
     }
 
+    // Reset any leftover mid-boss ducking so new tracks enter cleanly!
+    if (this.duckInterval !== null) {
+      clearInterval(this.duckInterval);
+      this.duckInterval = null;
+    }
+    this.bgmDuckFactor = 1.0;
+
+    // 0ms instant Web Audio playback for Final Boss music (works even outside a user gesture on iOS Safari!)
+    if (mode === 'boss' && this.bossBuffer && this.ctx) {
+      bgm.pause();
+      this.bgmNeedsPlay = false;
+      if (!this.bgmMuted && !this.muted) {
+        this._startBossWebAudio();
+      }
+      return;
+    }
+
+    // Leaving boss mode: stop Web Audio boss loop before starting regular <audio> track
+    this._stopBossWebAudio();
+
     const targetVol = this._getTargetVolume(mode);
     // Assign src directly without calling bgm.load() so iOS Safari preserves the user-gesture unlock!
     bgm.src = this._resolveUrl(url);
     bgm.muted = false;
 
-    // Background-warm the final boss M4A into browser cache during stage play for instant boss transition!
+    // Pre-decode final boss M4A into Web Audio during stage play for guaranteed 0ms boss drop!
     if (mode === 'stage' || mode === 'stage2' || mode === 'stage3') {
-      window.setTimeout(() => this.preloadBgm('boss'), 2000);
+      window.setTimeout(() => this.preloadBgm('boss'), 1500);
     }
 
     if (this.bgmMuted || this.muted) {
       bgm.volume = 0;
+      return;
+    }
+
+    // Boss music slams in immediately at full volume; other tracks fade in smoothly
+    if (mode === 'boss') {
+      try {
+        bgm.volume = targetVol;
+      } catch {
+        // Ignore read-only volume on iOS
+      }
+      this._tryPlayBgm();
       return;
     }
 
@@ -306,7 +402,7 @@ class SoundEngine {
     }
     this._tryPlayBgm();
 
-    const step = mode === 'boss' ? 0.14 : 0.08;
+    const step = 0.08;
     this.fadeInterval = window.setInterval(() => {
       if (!this.bgmEl || this.bgmMuted || this.muted) {
         clearInterval(this.fadeInterval);
@@ -329,14 +425,19 @@ class SoundEngine {
     const bgm = this._ensureBgmEl();
     if (this.bgmMuted || this.muted) {
       bgm.pause();
+      this._stopBossWebAudio();
       this.bgmNeedsPlay = false;
     } else if (this.activeMode) {
-      try {
-        bgm.volume = this._getTargetVolume(this.activeMode);
-      } catch {
-        // Ignore read-only volume on iOS
+      if (this.activeMode === 'boss' && this.bossBuffer && this.ctx) {
+        this._startBossWebAudio();
+      } else {
+        try {
+          bgm.volume = this._getTargetVolume(this.activeMode);
+        } catch {
+          // Ignore read-only volume on iOS
+        }
+        this._tryPlayBgm();
       }
-      this._tryPlayBgm();
     }
     return !this.bgmMuted;
   }
@@ -659,8 +760,13 @@ class SoundEngine {
   }
 
   playMidBossWarning() {
-    // Keep stage music rolling: smoothly dial BGM down while the 2-blast warning siren plays, then swell back up!
-    this.duckMusic(0.22, 2600, 140, 520);
+    // For Final Boss, use only a light brief duck so the new boss track hits immediately alongside the siren!
+    // For Mid-Boss, keep stage music rolling while dialing it down cleanly under the 2-blast warning siren.
+    if (this.activeMode === 'boss') {
+      this.duckMusic(0.65, 950, 80, 320);
+    } else {
+      this.duckMusic(0.22, 2600, 140, 520);
+    }
     this._playSample('midbossSiren', 0.92, 1.0, 0.0);
   }
 
