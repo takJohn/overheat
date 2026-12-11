@@ -95,10 +95,14 @@ window.addEventListener('keyup', (e) => {
 
 window.addEventListener('blur', () => {
   keys.clear();
+  resetTouchInput();
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) keys.clear();
+  if (document.hidden) {
+    keys.clear();
+    resetTouchInput();
+  }
 });
 
 function wasPressed(...codes) {
@@ -152,6 +156,7 @@ function getSelectedMech() {
 
 function enterLoadout() {
   if (!sprites) return;
+  resetTouchInput();
   gameState = 'LOADOUT';
   ui.lastLoadoutSig = '';
   syncStageSelectUi();
@@ -163,6 +168,7 @@ function enterLoadout() {
 
 function startRun(stageNum = loadoutState.stageNum, carryOver = null) {
   if (!sprites) return;
+  resetTouchInput();
   loadoutState.stageNum = stageNum;
   stage = stageNum === 3 ? new Stage3Director() : stageNum === 2 ? new Stage2Director() : new Stage1Director();
   world = new GameWorld(sprites, getSelectedMech(), stageNum);
@@ -196,6 +202,7 @@ function advanceToNextStage() {
 
 function pauseRun() {
   if (gameState !== 'PLAYING' || !world) return;
+  resetTouchInput();
   gameState = 'PAUSED';
   audio.setPaused(true);
   audio.playSelect();
@@ -264,6 +271,20 @@ const touchInput = {
   overheatQueued: false,
 };
 
+const touchBtnResetters = [];
+
+function resetTouchInput() {
+  touchInput.moveId = null;
+  touchInput.active = false;
+  touchInput.dx = 0;
+  touchInput.dy = 0;
+  touchInput.fire = false;
+  touchInput.shoulder = false;
+  touchInput.overheatQueued = false;
+  for (const fn of touchBtnResetters) fn();
+  document.querySelectorAll('.touch-btn.pressed').forEach((el) => el.classList.remove('pressed'));
+}
+
 // Bind drag-to-fly on the full window so the black letterbox bars around the 16:9 canvas work too!
 window.addEventListener(
   'touchstart',
@@ -323,16 +344,29 @@ window.addEventListener('touchcancel', endMoveTouch, { passive: true });
 function bindHoldTouchBtn(id, onChange) {
   const el = document.getElementById(id);
   if (!el) return;
+  let activeTouchId = null;
+  touchBtnResetters.push(() => {
+    activeTouchId = null;
+  });
   const start = (e) => {
     e.preventDefault();
     audio.init();
-    el.classList.add('pressed');
-    onChange(true);
+    if (activeTouchId === null && e.changedTouches.length > 0) {
+      activeTouchId = e.changedTouches[0].identifier;
+      el.classList.add('pressed');
+      onChange(true);
+    }
   };
   const end = (e) => {
     e.preventDefault();
-    el.classList.remove('pressed');
-    onChange(false);
+    for (const t of e.changedTouches) {
+      if (t.identifier === activeTouchId) {
+        activeTouchId = null;
+        el.classList.remove('pressed');
+        onChange(false);
+        break;
+      }
+    }
   };
   el.addEventListener('touchstart', start, { passive: false });
   el.addEventListener('touchend', end, { passive: false });
@@ -556,11 +590,13 @@ function frame(now) {
     ui.updateHud(world, stage);
 
     if (world.stageClear) {
+      resetTouchInput();
       gameState = 'RESULTS';
       resultsLockTimer = 0.4;
       ui.setScreen('RESULTS');
       ui.showResults(world, false);
     } else if (world.gameOver) {
+      resetTouchInput();
       gameState = 'GAMEOVER';
       resultsLockTimer = 0.4;
       ui.setScreen('GAMEOVER');

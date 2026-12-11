@@ -556,6 +556,7 @@
       font-weight: 900;
       letter-spacing: 0.14em;
       cursor: pointer;
+      touch-action: manipulation;
       box-shadow: 0 0 24px rgba(247, 198, 37, 0.55);
       transition: transform 0.1s ease;
     }
@@ -606,6 +607,7 @@
       font-weight: 800;
       letter-spacing: 0.1em;
       cursor: pointer;
+      touch-action: manipulation;
       transition: all 0.12s ease;
     }
 
@@ -1170,7 +1172,7 @@
     #btn-touch-pause {
       position: absolute;
       top: 58px;
-      right: 10px;
+      right: max(10px, env(safe-area-inset-right));
       width: 34px;
       height: 34px;
       border-radius: 50%;
@@ -1188,8 +1190,8 @@
 
     .touch-btn-cluster {
       position: absolute;
-      right: 12px;
-      bottom: 12px;
+      right: max(12px, env(safe-area-inset-right));
+      bottom: max(12px, env(safe-area-inset-bottom));
       display: flex;
       align-items: flex-end;
       gap: 10px;
@@ -1335,14 +1337,33 @@
         font-size: 11px;
       }
 
-      /* Compact Mech Select on phones */
+      /* Compact Mech Select & 3-Stage Selector on phones */
       .loadout-header {
-        max-width: 680px;
+        max-width: 720px;
+        flex-wrap: wrap;
+        gap: 6px;
+        justify-content: center;
       }
 
-      .loadout-title, .loadout-timer {
-        font-size: 13px;
-        padding: 4px 10px;
+      .loadout-title {
+        font-size: 12px;
+        padding: 3px 8px;
+      }
+
+      .loadout-timer {
+        display: none;
+      }
+
+      .stage-select-bar {
+        gap: 4px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+
+      .stage-pill {
+        font-size: 8.5px;
+        padding: 4px 7px;
+        letter-spacing: 0.06em;
       }
 
       .loadout-slots {
@@ -1351,6 +1372,7 @@
 
       .mech-card {
         padding: 6px 8px;
+        touch-action: manipulation;
       }
 
       .mech-name {
@@ -1438,6 +1460,47 @@
         font-size: 46px;
       }
     }
+
+    /* Extra-compact landscape phone touch controls (e.g. 667x375 / 844x390) */
+    @media (max-height: 460px) {
+      #btn-touch-pause {
+        top: 48px;
+        width: 30px;
+        height: 30px;
+        font-size: 11px;
+      }
+
+      .touch-btn-cluster {
+        gap: 8px;
+      }
+
+      .touch-col {
+        gap: 6px;
+      }
+
+      #btn-touch-shoulder {
+        width: 50px;
+        height: 50px;
+        font-size: 8.5px;
+      }
+
+      #btn-touch-overheat {
+        width: 52px;
+        height: 52px;
+        font-size: 8px;
+      }
+
+      #btn-touch-fire {
+        width: 62px;
+        height: 62px;
+        font-size: 10px;
+      }
+
+      .mech-preview-canvas {
+        width: 78px;
+        height: 74px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -1452,7 +1515,7 @@
         <div class="hazard-strip"></div>
         <div class="screen-body">
           <canvas id="title-logo-canvas" width="960" height="260" aria-label="OVERHEAT"></canvas>
-          <div class="title-plate">STAGES 01–02 // SCRAPYARD EXPRESS → SKY FOUNDRY</div>
+          <div class="title-plate">STAGES 01–03 // SCRAPYARD EXPRESS → SKY FOUNDRY → REACTOR CITADEL</div>
 
           <div class="title-grid">
             <div class="glass-panel info-card">
