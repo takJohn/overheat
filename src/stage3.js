@@ -185,8 +185,8 @@ class HydraSentinelDrone {
     this.y = y;
     this.baseY = y;
     this.swoopDir = swoopDir;
-    this.hp = 44;
-    this.maxHp = 44;
+    this.hp = 34;
+    this.maxHp = 34;
     this.radius = 13;
     this.age = 0;
     this.fireCd = 0.75 + Math.random() * 0.45;
@@ -339,8 +339,8 @@ class HydraWheelDrone {
     this.baseAngle = (slotIndex / totalSlots) * Math.PI * 2;
     this.x = hub.x + Math.cos(this.baseAngle) * hub.radius;
     this.y = hub.y + Math.sin(this.baseAngle) * hub.radius;
-    this.hp = 30;
-    this.maxHp = 30;
+    this.hp = 24;
+    this.maxHp = 24;
     this.radius = 12;
     this.age = 0;
     this.vy = 0;
@@ -486,14 +486,14 @@ class ConduitTentacleSerpent {
     this.y = yBase;
     this.baseY = yBase;
     this.amp = amp;
-    this.headHp = 165;
-    this.headMaxHp = 165;
+    this.headHp = 95;
+    this.headMaxHp = 95;
     this.headFlash = 0;
     this.segments = [];
-    for (let i = 0; i < 6; i++) {
-      this.segments.push({ x: this.x + 12 + (i + 1) * 16, y: yBase, hp: 54, maxHp: 54, hitFlash: 0 });
+    for (let i = 0; i < 5; i++) {
+      this.segments.push({ x: this.x + 12 + (i + 1) * 16, y: yBase, hp: 32, maxHp: 32, hitFlash: 0 });
     }
-    this.hp = this.headHp + this.segments.length * 54;
+    this.hp = this.headHp + this.segments.length * 32;
     this.maxHp = this.hp;
     this.radius = 16;
     this.age = 0;
@@ -542,8 +542,8 @@ class ConduitTentacleSerpent {
         this.segments.splice(hitSegIdx, 1);
       }
     } else {
-      // Head is armored (40% glancing damage) while body segments still protect it; full damage once body is gone!
-      const mult = this.segments.length > 0 ? (heavy ? 0.65 : 0.4) : 1.0;
+      // Head is armored (55% glancing damage) while body segments still protect it; full damage once body is gone!
+      const mult = this.segments.length > 0 ? (heavy ? 0.75 : 0.55) : 1.0;
       this.headHp -= dmg * mult;
       this.headFlash = 0.08;
       if (this.headHp <= 0 && !this.dead) {
@@ -664,8 +664,8 @@ class CitadelWhipTurret {
   constructor(x) {
     this.x = x;
     this.y = TRAIN_DECK_Y - 20;
-    this.hp = 152;
-    this.maxHp = 152;
+    this.hp = 110;
+    this.maxHp = 110;
     this.radius = 21;
     this.age = 0;
     this.whipCd = 1.35;
@@ -797,8 +797,8 @@ class MaelstromDiscCarrier {
     this.x = WIDTH + 48;
     this.y = y;
     this.baseY = y;
-    this.hp = 245;
-    this.maxHp = 245;
+    this.hp = 175;
+    this.maxHp = 175;
     this.radius = 22;
     this.age = 0;
     this.discCd = 1.25;
@@ -961,8 +961,8 @@ class Kraken09MidBoss {
     this.name = 'MID-BOSS: KRAKEN-09';
     this.x = WIDTH + 84;
     this.y = 122;
-    this.hp = 2850;
-    this.maxHp = 2850;
+    this.hp = 2350;
+    this.maxHp = 2350;
     this.radius = 44;
     this.age = 0;
     this.hitFlash = 0;
@@ -1234,8 +1234,8 @@ class ValkyrieXHydraBoss {
     this.y = 112;
     this.targetX = 368;
     this.targetY = 112;
-    this.hp = 3800;
-    this.maxHp = 3800;
+    this.hp = 3200;
+    this.maxHp = 3200;
     this.radius = 34;
     this.age = 0;
     this.hitFlash = 0;
