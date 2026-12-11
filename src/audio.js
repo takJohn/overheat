@@ -8,6 +8,7 @@ const BGM_TRACKS = {
   title: '/audio/bgm_title.mp3',
   loadout: '/audio/bgm_loadout.mp3',
   stage: '/audio/bgm_stage.mp3',
+  stage2: '/audio/bgm_stage2.mp3',
   midboss: '/audio/bgm_midboss.mp3',
   boss: '/audio/bgm_boss.mp3',
 };

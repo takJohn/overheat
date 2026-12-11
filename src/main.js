@@ -172,7 +172,7 @@ function startRun(stageNum = loadoutState.stageNum, carryOver = null) {
   gameState = 'PLAYING';
   ui.setScreen('PLAYING');
   audio.setPaused(false);
-  audio.setMusicMode('stage');
+  audio.setMusicMode(stageNum === 2 ? 'stage2' : 'stage');
   audio.playConfirm();
 }
 

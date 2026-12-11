@@ -2172,7 +2172,7 @@ export class Stage2Director {
         this.valkyrieDefeated = true;
         world.activeBoss = null;
         world.stageTime = Math.max(world.stageTime, 108);
-        audio.setMusicMode('stage');
+        audio.setMusicMode('stage2');
       }
       return;
     }
