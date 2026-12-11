@@ -647,5 +647,15 @@ export async function loadSprites(onProgress = null) {
     };
   }
 
+  // Articulated HYDRA SENTINEL DRONE armored carapace (left 58%) so 3 live animated tentacles sway behind it!
+  const hd = sprites.enemyHydraDrone;
+  if (hd) {
+    const body = slicePart(hd, 0.0, 0.0, 0.58, 1.0);
+    sprites.hydraParts = {
+      body,
+      bodyMask: makeWhiteMask(body),
+    };
+  }
+
   return sprites;
 }

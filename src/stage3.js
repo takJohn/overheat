@@ -204,59 +204,75 @@ class HydraSentinelDrone {
 
   render(ctx, world) {
     const spr = world.sprites.enemyHydraDrone;
+    const parts = world.sprites.hydraParts;
     if (!spr) return;
     const sw = spr.width * 0.5;
     const sh = spr.height * 0.5;
     const pitch = clamp(-this.vy * 0.0022, -0.28, 0.28);
-    // Rhythmic squid-propulsion swimming pulse (subtle squash & stretch!)
-    const swim = Math.sin(this.age * 9.0);
-    const sx = 1 + swim * 0.06;
-    const sy = 1 - swim * 0.05;
+    // Rhythmic squid-propulsion swimming pulse
+    const swim = Math.sin(this.age * 8.5);
+    const sx = 1 + swim * 0.05;
+    const sy = 1 - swim * 0.04;
 
     ctx.save();
     ctx.translate(Math.round(this.x), Math.round(this.y));
     ctx.rotate(pitch);
     ctx.scale(sx, sy);
 
-    // Pulsing magenta plasma trail sparks behind the 3 trailing mechanical tentacles
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (let t = 0; t < 3; t++) {
-      const ty = (t - 1) * 7 + Math.sin(this.age * 11 + t * 2.1) * 2.5;
-      const r = 3.5 + 1.5 * Math.sin(this.age * 18 + t);
-      const tg = ctx.createRadialGradient(sw * 0.44, ty, 0.5, sw * 0.44, ty, r);
-      tg.addColorStop(0, '#ffffff');
-      tg.addColorStop(0.5, 'rgba(255, 70, 195, 0.78)');
-      tg.addColorStop(1, 'rgba(255, 30, 130, 0)');
-      ctx.fillStyle = tg;
-      ctx.beginPath();
-      ctx.arc(sw * 0.44, ty, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
+    if (parts) {
+      const bw = parts.body.width * 0.5;
+      const bh = parts.body.height * 0.5;
+      // 3 live swaying mechanical tentacles streaming from the rear carapace sockets!
+      const tentConfigs = [
+        { ox: 4, oy: -4, ang: -0.18, phase: 0.0 },
+        { ox: 6, oy: 1, ang: 0.0, phase: 2.1 },
+        { ox: 4, oy: 6, ang: 0.18, phase: 4.2 },
+      ];
+      for (const tc of tentConfigs) {
+        const pts = computeTentaclePoints(
+          tc.ox,
+          tc.oy,
+          5,
+          4.4,
+          tc.ang,
+          0.34,
+          2.8,
+          this.age * 7.8 + tc.phase
+        );
+        drawMechanicalTentacle(ctx, pts, 2.3, 0.85, 'magenta');
+      }
 
-    // Subtle magenta muzzle pulse while whipping plasma burst
-    if (this.burstLeft > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const mg = ctx.createRadialGradient(-sw * 0.44, 3, 1, -sw * 0.44, 3, 9);
-      mg.addColorStop(0, '#ffffff');
-      mg.addColorStop(0.5, 'rgba(255, 70, 190, 0.88)');
-      mg.addColorStop(1, 'rgba(255, 30, 130, 0)');
-      ctx.fillStyle = mg;
-      ctx.beginPath();
-      ctx.arc(-sw * 0.44, 3, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+      // Subtle magenta muzzle pulse while whipping plasma burst
+      if (this.burstLeft > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const mg = ctx.createRadialGradient(-bw * 0.56, 3, 1, -bw * 0.56, 3, 9);
+        mg.addColorStop(0, '#ffffff');
+        mg.addColorStop(0.5, 'rgba(255, 70, 190, 0.88)');
+        mg.addColorStop(1, 'rgba(255, 30, 130, 0)');
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.arc(-bw * 0.56, 3, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
 
-    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
-    if (this.hitFlash > 0) {
-      const wm = world.sprites.whiteMasks?.enemyHydraDrone || spr;
-      ctx.save();
-      ctx.globalAlpha = 0.85;
-      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
-      ctx.restore();
+      ctx.drawImage(parts.body, Math.round(-bw * 0.68), Math.round(-bh / 2), bw, bh);
+      if (this.hitFlash > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(parts.bodyMask || parts.body, Math.round(-bw * 0.68), Math.round(-bh / 2), bw, bh);
+        ctx.restore();
+      }
+    } else {
+      ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      if (this.hitFlash > 0) {
+        const wm = world.sprites.whiteMasks?.enemyHydraDrone || spr;
+        ctx.save();
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+        ctx.restore();
+      }
     }
     ctx.restore();
   }
@@ -365,6 +381,7 @@ class HydraWheelDrone {
   render(ctx, world) {
     if (this.y < -30) return;
     const spr = world.sprites.enemyHydraDrone;
+    const parts = world.sprites.hydraParts;
     if (!spr) return;
     const sw = spr.width * 0.5;
     const sh = spr.height * 0.5;
@@ -373,13 +390,36 @@ class HydraWheelDrone {
     ctx.save();
     ctx.translate(Math.round(this.x), Math.round(this.y));
     ctx.rotate(pitch);
-    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
-    if (this.hitFlash > 0) {
-      const wm = world.sprites.whiteMasks?.enemyHydraDrone || spr;
-      ctx.save();
-      ctx.globalAlpha = 0.85;
-      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
-      ctx.restore();
+
+    if (parts) {
+      const bw = parts.body.width * 0.5;
+      const bh = parts.body.height * 0.5;
+      // 3 live swaying mechanical tentacles trailing each orbital wheel sentinel!
+      const tentConfigs = [
+        { ox: 4, oy: -4, ang: -0.18, phase: this.slotIndex * 1.1 },
+        { ox: 6, oy: 1, ang: 0.0, phase: this.slotIndex * 1.1 + 2.1 },
+        { ox: 4, oy: 6, ang: 0.18, phase: this.slotIndex * 1.1 + 4.2 },
+      ];
+      for (const tc of tentConfigs) {
+        const pts = computeTentaclePoints(tc.ox, tc.oy, 5, 4.2, tc.ang, 0.34, 2.8, this.age * 8.2 + tc.phase);
+        drawMechanicalTentacle(ctx, pts, 2.2, 0.85, 'magenta');
+      }
+      ctx.drawImage(parts.body, Math.round(-bw * 0.68), Math.round(-bh / 2), bw, bh);
+      if (this.hitFlash > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(parts.bodyMask || parts.body, Math.round(-bw * 0.68), Math.round(-bh / 2), bw, bh);
+        ctx.restore();
+      }
+    } else {
+      ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      if (this.hitFlash > 0) {
+        const wm = world.sprites.whiteMasks?.enemyHydraDrone || spr;
+        ctx.save();
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+        ctx.restore();
+      }
     }
     ctx.restore();
   }
