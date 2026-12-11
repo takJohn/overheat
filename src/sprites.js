@@ -680,5 +680,24 @@ export async function loadSprites(onProgress = null) {
     };
   }
 
+  // Articulated KRAKEN-09 Mid-Boss layers (whipping lower-left tentacle cluster + breathing armored dome)
+  const kr = sprites.bossKrakenCore;
+  if (kr) {
+    sprites.krakenParts = {
+      tentacles: slicePart(kr, 0.0, 0.36, 0.72, 1.0),
+      dome: slicePart(kr, 0.24, 0.0, 1.0, 0.66),
+    };
+  }
+
+  // Articulated VALKYRIE-X HYDRA Final Boss layers (whipping tentacle backpack + swinging jet legs + recoiling torso/rifle)
+  const vk = sprites.bossValkyrieHydra;
+  if (vk) {
+    sprites.valkyrieParts = {
+      tentaclePack: slicePart(vk, 0.58, 0.06, 1.0, 0.64),
+      legs: slicePart(vk, 0.34, 0.54, 0.90, 1.0),
+      torsoRifle: slicePart(vk, 0.0, 0.06, 0.64, 0.64),
+    };
+  }
+
   return sprites;
 }

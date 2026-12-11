@@ -1136,6 +1136,10 @@ class Kraken09MidBoss {
       world.addFloatingText(this.x - 16, this.y - 46, 'KRAKEN OVERDRIVE!', '#ff5ec4', 1.15);
     }
 
+    // Vent industrial reactor steam puffs from Kraken-09's top smokestacks
+    if (Math.random() < 0.25) {
+      world.spawnSmoke(this.x + 28, this.y - 34, -28, -28, 3.8, true);
+    }
     if (this.hp < this.maxHp * 0.45 && Math.random() < 0.38) {
       world.spawnSmoke(this.x + 14, this.y - 18, -42, -16, 5.2);
     }
@@ -1303,14 +1307,64 @@ class Kraken09MidBoss {
       drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, this.age, HYDRA_MAGENTA_PALETTE, this.beamSweep);
     }
 
-    // Breathing octopod dome pulse + rolling whip sway
+    // Articulated Kraken-09 animation: whipping lower tentacle cluster + breathing/recoiling armored dome!
+    const parts = world.sprites.krakenParts;
     const breathe = Math.sin(this.age * 4.5);
     const sway = this.state === 'beam_fire' ? this.beamSweep * 0.25 : Math.sin(this.age * 2.4) * 0.055;
     ctx.save();
     ctx.translate(rx, ry);
     ctx.rotate(sway);
-    ctx.scale(1 + breathe * 0.028, 1 - breathe * 0.025);
-    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+
+    if (parts) {
+      const isWhip = this.state === 'whip' || this.state === 'lash';
+      const tentWhip = Math.sin(this.age * (isWhip ? 8.5 : 4.2)) * (isWhip ? 0.14 : 0.065);
+      const tentFlex = 1 + Math.cos(this.age * (isWhip ? 7.2 : 3.6)) * (isWhip ? 0.08 : 0.035);
+
+      // 1. Independently whipping & flexing 4-tentacle lower cluster
+      ctx.save();
+      ctx.translate(-sw * 0.1, sh * 0.06);
+      ctx.rotate(tentWhip);
+      ctx.scale(tentFlex, 1 / Math.sqrt(tentFlex));
+      ctx.drawImage(
+        parts.tentacles,
+        Math.round(-sw * 0.40),
+        Math.round(-sh * 0.20),
+        parts.tentacles.width * 0.5,
+        parts.tentacles.height * 0.5
+      );
+      ctx.restore();
+
+      // 2. Breathing, recoiling upper octopod dome + smokestacks
+      ctx.save();
+      ctx.translate(0, Math.round(breathe * 2.2));
+      ctx.scale(1 + breathe * 0.025, 1 - breathe * 0.025);
+      ctx.drawImage(
+        parts.dome,
+        Math.round(-sw * 0.26),
+        Math.round(-sh * 0.5),
+        parts.dome.width * 0.5,
+        parts.dome.height * 0.5
+      );
+      ctx.restore();
+    } else {
+      ctx.scale(1 + breathe * 0.028, 1 - breathe * 0.025);
+      ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    }
+
+    // Glowing amber cyclops visor flare (intensifies during beam charge!)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const eyePulse = this.state === 'beam_charge' ? 1.15 : 0.55 + 0.35 * Math.sin(this.age * 10);
+    const eg = ctx.createRadialGradient(-8, -14, 1, -8, -14, 9 * eyePulse);
+    eg.addColorStop(0, '#ffffff');
+    eg.addColorStop(0.5, 'rgba(255, 165, 45, 0.78)');
+    eg.addColorStop(1, 'rgba(255, 80, 10, 0)');
+    ctx.fillStyle = eg;
+    ctx.beginPath();
+    ctx.arc(-8, -14, 9 * eyePulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
     if (this.hitFlash > 0) {
       const wm = world.sprites.whiteMasks?.bossKrakenCore || spr;
       ctx.save();
@@ -1646,26 +1700,95 @@ class ValkyrieXHydraBoss {
       ctx.restore();
     }
 
-    // Dynamic banking flight tilt + animated jet-boot thruster flames on Valkyrie-X!
-    const bankTilt = clamp((this.targetY - this.y) * 0.0045, -0.22, 0.22) + this.recoil * 0.015;
+    // Articulated Valkyrie-X animation: whipping backpack tentacles + swinging jet legs + recoiling torso/rifle!
+    const vParts = world.sprites.valkyrieParts;
+    const dyVel = this.targetY - this.y;
+    const bankTilt = clamp(dyVel * 0.0045, -0.22, 0.22) + this.recoil * 0.014;
+    const hoverBob = Math.sin(this.age * 6.0) * 1.8;
     ctx.save();
-    ctx.translate(rx, ry);
+    ctx.translate(rx, Math.round(ry + hoverBob));
     ctx.rotate(bankTilt);
 
+    // Dual animated jet-boot & backpack thruster flames
     const tSpr = world.sprites.fxThrusterOrange;
     if (tSpr && this.dyingTimer <= 0) {
-      const sc = 0.52 + 0.16 * Math.sin(this.age * 48);
-      const tw = Math.round(tSpr.width * 0.5 * sc);
-      const th = Math.round(tSpr.height * 0.5 * sc);
+      for (const [tx, ty, baseSc] of [[22, 16, 0.54], [14, -4, 0.38]]) {
+        const sc = baseSc * (0.85 + 0.22 * Math.sin(this.age * 48 + ty));
+        const tw = Math.round(tSpr.width * 0.5 * sc);
+        const th = Math.round(tSpr.height * 0.5 * sc);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(tx, ty);
+        ctx.scale(-1, Math.floor(this.age * 30 + ty) % 2 === 0 ? 1 : -1);
+        ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
+        ctx.restore();
+      }
+    }
+
+    if (vParts) {
+      const isWhip = this.state === 'tentacle_whip';
+      const packWhip = Math.sin(this.age * (isWhip ? 10.5 : 5.2)) * (isWhip ? 0.18 : 0.075);
+      const legSwing = clamp(-dyVel * 0.006, -0.24, 0.24) + Math.sin(this.age * 5.0) * 0.05;
+
+      // 1. Independently whipping backpack + 2 curling mechanical whip-tentacles
+      ctx.save();
+      ctx.translate(Math.round(sw * 0.08), Math.round(-sh * 0.14));
+      ctx.rotate(packWhip);
+      ctx.drawImage(
+        vParts.tentaclePack,
+        0,
+        Math.round(-sh * 0.30),
+        vParts.tentaclePack.width * 0.5,
+        vParts.tentaclePack.height * 0.5
+      );
+      ctx.restore();
+
+      // 2. Independently swinging jet-boosted legs
+      ctx.save();
+      ctx.translate(Math.round(-sw * 0.02), Math.round(sh * 0.04));
+      ctx.rotate(legSwing);
+      ctx.drawImage(
+        vParts.legs,
+        Math.round(-sw * 0.14),
+        0,
+        vParts.legs.width * 0.5,
+        vParts.legs.height * 0.5
+      );
+      ctx.restore();
+
+      // 3. Armored torso, amber visor, & twin-rail plasma rifle with recoil kick
+      ctx.save();
+      ctx.translate(Math.round(this.recoil * 0.65), 0);
+      ctx.drawImage(
+        vParts.torsoRifle,
+        Math.round(-sw / 2),
+        Math.round(-sh * 0.44),
+        vParts.torsoRifle.width * 0.5,
+        vParts.torsoRifle.height * 0.5
+      );
+      ctx.restore();
+    } else {
+      ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    }
+
+    // Pulsing magenta plasma flares on both hand-drawn backpack claws during tentacle_whip!
+    if (this.state === 'tentacle_whip' && this.dyingTimer <= 0) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.translate(22, 16);
-      ctx.scale(-1, Math.floor(this.age * 30) % 2 === 0 ? 1 : -1);
-      ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
+      const pulse = 0.65 + 0.35 * Math.sin(this.age * 24);
+      for (const [cx, cy] of [[28, -4], [36, 2]]) {
+        const cg = ctx.createRadialGradient(cx, cy, 1, cx, cy, 8 * pulse);
+        cg.addColorStop(0, '#ffffff');
+        cg.addColorStop(0.5, 'rgba(255, 70, 195, 0.88)');
+        cg.addColorStop(1, 'rgba(255, 30, 130, 0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 8 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
-    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
     if (this.hitFlash > 0) {
       const wm = world.sprites.whiteMasks?.bossValkyrieHydra || spr;
       ctx.save();

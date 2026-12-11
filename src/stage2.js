@@ -1962,25 +1962,50 @@ class AetherDreadnought {
       }
     }
 
-    // Rear dreadnought engine thrusters
+    // Subtle aerodynamic pitch sway as the Dreadnought banks vertically
+    const bankTilt = this.lockedBeamY !== null ? 0 : Math.cos(this.age * 1.15) * 0.032;
+
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.rotate(bankTilt);
+
+    // Triple blazing rear main engine thrusters matching the 3 engine bells on boss_dreadnought.jpg!
     const tSpr = world.sprites.fxThrusterOrange;
-    if (tSpr) {
-      const sc = 0.85 + 0.14 * Math.sin(this.age * 36);
-      const tw = Math.round(tSpr.width * 0.5 * sc);
-      const th = Math.round(tSpr.height * 0.5 * sc);
+    if (tSpr && this.dyingTimer <= 0) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      for (const oy of [-12, 12]) {
+      for (const [oy, baseSc] of [[-17, 0.72], [0, 1.0], [17, 0.72]]) {
+        const sc = baseSc * (0.86 + 0.16 * Math.sin(this.age * 42 + oy));
+        const tw = Math.round(tSpr.width * 0.5 * sc);
+        const th = Math.round(tSpr.height * 0.5 * sc);
         ctx.save();
-        ctx.translate(rx + Math.round(sw * 0.45), ry + oy);
-        ctx.scale(-1, Math.floor(this.age * 24) % 2 === 0 ? 1 : -1);
+        ctx.translate(Math.round(sw * 0.45), oy);
+        ctx.scale(-1, Math.floor(this.age * 28 + oy) % 2 === 0 ? 1 : -1);
         ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
         ctx.restore();
       }
       ctx.restore();
     }
 
-    ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+
+    // Live crackling plasma glow inside the split-jaw bow reactor
+    if (this.dyingTimer <= 0) {
+      const pulse = 0.55 + 0.45 * Math.sin(this.age * (this.phase === 2 ? 22 : 11));
+      const r = (this.phase === 2 ? 15 : 10) * pulse;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const cg = ctx.createRadialGradient(-66, 5, 1, -66, 5, r);
+      cg.addColorStop(0, '#ffffff');
+      cg.addColorStop(0.5, this.phase === 2 ? 'rgba(0, 229, 255, 0.78)' : 'rgba(255, 155, 45, 0.65)');
+      cg.addColorStop(1, 'rgba(0, 180, 255, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(-66, 5, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
 
     // Phase 1 pre-fire turbine & lower missile-bay telegraphs
     if (this.phase === 1 && this.dyingTimer <= 0 && this.x < WIDTH - 60) {
