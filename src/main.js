@@ -55,6 +55,13 @@ window.addEventListener(
   },
   { passive: true }
 );
+window.addEventListener(
+  'click',
+  () => {
+    if (sprites) audio.init();
+  },
+  { passive: true }
+);
 
 const ui = new UiController();
 let sprites = null;
