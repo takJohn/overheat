@@ -1179,15 +1179,15 @@ class TitanStriderMidBoss {
       const targetX = 360 + Math.sin(this.age * (enraged ? 1.85 : 1.45)) * 34;
       this.x += (targetX - this.x) * Math.min(1, dt * 2.8);
 
-      const maxSalvo = enraged ? 5 : 4;
+      const maxSalvo = enraged ? 4 : 3;
       this.salvoCd -= dt;
       if (!this.salvoLocked && this.salvoCount === 0 && this.salvoCd <= 0.3) {
         this.salvoLocked = true;
         audio.playMissileLock?.();
       }
       if (this.salvoCd <= 0 && this.salvoCount < maxSalvo) {
-        this.salvoCd = enraged ? 0.36 : 0.44;
-        if (countActiveMissiles(world) < 5) {
+        this.salvoCd = enraged ? 0.42 : 0.5;
+        if (countActiveMissiles(world) < 4) {
           const mx = this.x + (this.salvoCount % 2 === 0 ? 4 : 18);
           const my = this.y - 32;
           world.enemies.push(new EnemyHomingMissile(mx, my, Math.PI + 0.55 + (this.salvoCount % 2) * 0.2));
@@ -1197,17 +1197,17 @@ class TitanStriderMidBoss {
         this.salvoCount++;
       }
 
-      // Suppressing 3-way aimed cyan burst mid-salvo so player must dodge while intercepting missiles
+      // Clean wide-gapped 3-way cyan burst mid-salvo so player weaves while intercepting missiles
       this.salvoSweepCd -= dt;
       if (this.salvoSweepCd <= 0) {
-        this.salvoSweepCd = enraged ? 0.85 : 1.05;
+        this.salvoSweepCd = enraged ? 1.1 : 1.3;
         const aim = Math.atan2(world.player.y - (this.y - 8), world.player.x - (this.x - 40));
-        for (const off of [-0.18, 0, 0.18]) {
+        for (const off of [-0.24, 0, 0.24]) {
           world.spawnEnemyBullet(
             this.x - 42,
             this.y - 8,
-            Math.cos(aim + off) * 148,
-            Math.sin(aim + off) * 148,
+            Math.cos(aim + off) * 134,
+            Math.sin(aim + off) * 134,
             'cyan',
             3.5
           );
@@ -1217,15 +1217,15 @@ class TitanStriderMidBoss {
       if (this.stateTimer <= 0) {
         this.cycleCount++;
         if (enraged || this.cycleCount % 2 === 1) {
-          const chargeDur = enraged ? 0.92 : 1.02;
+          const chargeDur = enraged ? 0.96 : 1.06;
           this.state = 'beam_charge';
           this.stateTimer = chargeDur;
           audio.playSiegeCharge?.(chargeDur);
           world.addFloatingText(this.x - 16, this.y - 42, 'SIEGE BEAM CHARGE!', '#ffaa33', 1.0);
         } else {
           this.state = 'flak';
-          this.stateTimer = 2.4;
-          this.fireCd = 0.36;
+          this.stateTimer = 2.45;
+          this.fireCd = 0.55;
           this.flakVolley = 0;
         }
       }
@@ -1238,28 +1238,21 @@ class TitanStriderMidBoss {
       }
       if (this.stateTimer <= 0) {
         this.state = 'beam_fire';
-        this.beamDuration = 1.28;
+        this.beamDuration = 1.4;
         this.stateTimer = this.beamDuration;
         this.beamSweep = 0;
         this.recoil = 7.0;
         audio.playSiegeFire?.(this.beamDuration);
         world.addShake(9.0, -1, 0);
         world.triggerFlash(0.24, '#ffd080');
-        // Upward anti-air flak fan on ignition so jumping over the beam requires weaving!
-        const enraged = this.hp < this.maxHp * 0.5;
-        const spread = enraged ? [-0.32, -0.14, 0.04, 0.22] : [-0.24, -0.04, 0.16];
-        for (const off of spread) {
-          const a = Math.PI + 0.36 + off;
-          world.spawnEnemyBullet(this.x - 18, this.y - 26, Math.cos(a) * 144, Math.sin(a) * 144, 'magenta', 3.6);
-        }
       }
     } else if (this.state === 'beam_fire') {
-      // Hold level along the Skyway Deck for 0.28s, then arc smoothly upwards (~45 deg) across the sky!
-      const elapsed = Math.max(0, (this.beamDuration || 1.28) - this.stateTimer);
-      const holdDur = 0.28;
-      const sweepDur = Math.max(0.1, (this.beamDuration || 1.28) - holdDur);
+      // Hold level along the Skyway Deck for 0.34s (jump over), then arc smoothly upwards ~45 deg (drop underneath!)
+      const elapsed = Math.max(0, (this.beamDuration || 1.4) - this.stateTimer);
+      const holdDur = 0.34;
+      const sweepDur = Math.max(0.1, (this.beamDuration || 1.4) - holdDur);
       const maxSweep = 0.78;
-      const sweepFrac = elapsed <= holdDur ? 0 : Math.pow(clamp((elapsed - holdDur) / sweepDur, 0, 1), 1.12);
+      const sweepFrac = elapsed <= holdDur ? 0 : Math.pow(clamp((elapsed - holdDur) / sweepDur, 0, 1), 1.08);
       this.beamSweep = sweepFrac * maxSweep;
 
       const muzzleX = this.x - 50;
@@ -1275,7 +1268,7 @@ class TitanStriderMidBoss {
         const proj = vx * dirX + vy * dirY;
         if (proj > 0 && proj < 520) {
           const perp = Math.abs(vx * -dirY + vy * dirX);
-          if (perp <= 15) {
+          if (perp <= 12) {
             p.takeHit(p.x, p.y, 'bullet');
           }
         }
@@ -1283,43 +1276,43 @@ class TitanStriderMidBoss {
       if (this.stateTimer <= 0) {
         this.beamSweep = 0;
         this.state = 'flak';
-        this.stateTimer = 2.4;
-        this.fireCd = 0.36;
+        this.stateTimer = 2.45;
+        this.fireCd = 0.65; // Clean landing recovery beat before flak starts
         this.flakVolley = 0;
       }
     } else if (this.state === 'flak') {
       const enraged = this.hp < this.maxHp * 0.5;
-      const targetX = 346 + Math.sin(this.age * (enraged ? 2.3 : 1.9)) * 38;
-      this.x += (targetX - this.x) * Math.min(1, dt * 3.0);
+      const targetX = 346 + Math.sin(this.age * (enraged ? 2.1 : 1.75)) * 34;
+      this.x += (targetX - this.x) * Math.min(1, dt * 2.8);
 
       this.fireCd -= dt;
       if (this.fireCd <= 0) {
-        this.fireCd = enraged ? 0.44 : 0.56;
+        this.fireCd = enraged ? 0.58 : 0.72;
         this.recoil = 3.5;
         this.flakVolley++;
         const aim = Math.atan2(world.player.y - (this.y - 12), world.player.x - (this.x - 36));
         if (this.flakVolley % 2 === 1) {
-          // 5-way fast aimed cyan spread
-          for (const off of [-0.34, -0.17, 0, 0.17, 0.34]) {
+          // 5-way wide-gapped aimed cyan spread
+          for (const off of [-0.40, -0.20, 0, 0.20, 0.40]) {
             world.spawnEnemyBullet(
               this.x - 42,
               this.y - 8,
-              Math.cos(aim + off) * 156,
-              Math.sin(aim + off) * 156,
+              Math.cos(aim + off) * 140,
+              Math.sin(aim + off) * 140,
               'cyan',
-              3.6
+              3.5
             );
           }
         } else {
-          // 6-way staggered magenta anti-air curtain
-          for (const off of [-0.42, -0.25, -0.08, 0.08, 0.25, 0.42]) {
+          // 4-way off-aim staggered magenta spread (opens center lane for rhythmic tap-dodging!)
+          for (const off of [-0.36, -0.12, 0.12, 0.36]) {
             world.spawnEnemyBullet(
               this.x - 42,
               this.y - 8,
-              Math.cos(aim + off) * 144,
-              Math.sin(aim + off) * 144,
+              Math.cos(aim + off) * 132,
+              Math.sin(aim + off) * 132,
               'magenta',
-              3.6
+              3.5
             );
           }
         }
@@ -1327,11 +1320,11 @@ class TitanStriderMidBoss {
 
       if (this.stateTimer <= 0) {
         this.state = 'salvo';
-        this.stateTimer = 2.5;
-        this.salvoCd = 0.32;
+        this.stateTimer = 2.6;
+        this.salvoCd = 0.42;
         this.salvoCount = 0;
         this.salvoLocked = false;
-        this.salvoSweepCd = 0.85;
+        this.salvoSweepCd = 1.05;
       }
     }
   }
@@ -1368,7 +1361,7 @@ class TitanStriderMidBoss {
 
     // Dorsal missile bay lock-on telegraph during salvo
     const enraged = this.hp < this.maxHp * 0.5;
-    const maxSalvo = enraged ? 5 : 4;
+    const maxSalvo = enraged ? 4 : 3;
     if (this.state === 'salvo' && this.salvoCount < maxSalvo && this.salvoCd <= 0.3) {
       const frac = 1 - clamp(this.salvoCd / 0.3, 0, 1);
       const mx = Math.round(rx + (this.salvoCount % 2 === 0 ? 4 : 18));
