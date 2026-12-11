@@ -273,6 +273,7 @@ export async function loadSprites(onProgress = null) {
     '/assets/enemy_laser_drone.jpg',
     '/assets/skyway_turret.jpg',
     '/assets/skyway_deck.jpg',
+    '/assets/enemy_missile.jpg',
   ];
 
   let loadedCount = 0;
@@ -336,6 +337,7 @@ export async function loadSprites(onProgress = null) {
     enemyLaserDroneImg,
     skywayTurretImg,
     skywayDeckImg,
+    enemyMissileImg,
   ] = await Promise.all(assetUrls.map(loadTracked));
 
   // Painted Metal Slug canyon backdrop at 2x HD (960x464) color-graded into
@@ -468,16 +470,8 @@ export async function loadSprites(onProgress = null) {
   sprites.fxEnemyHitCrosshair = makeTintedCrosshair(sprites.fxCrosshair, 44, null);
   // Electric blue-cyan Overheat wave for VX-09 Razorwing to match its cyan plasma!
   sprites.fxOverheatWaveCyan = makeTintedCrosshair(sprites.fxOverheatWave, 260, 'hue-rotate(178deg) saturate(1.45) brightness(1.12)');
-  // Crimson-tinted shootable enemy homing missile sprite (distinct from player's orange/gold missiles!)
-  if (sprites.playerMissile) {
-    const em = makeCanvas(sprites.playerMissile.width, sprites.playerMissile.height);
-    const emctx = em.getContext('2d');
-    emctx.imageSmoothingEnabled = false;
-    emctx.filter = 'hue-rotate(-32deg) saturate(1.8) brightness(1.08)';
-    emctx.drawImage(sprites.playerMissile, 0, 0);
-    emctx.filter = 'none';
-    sprites.enemyMissile = em;
-  }
+  // Dedicated shootable enemy seeker missile sprite (angular gunmetal dart + swept crimson fins + magenta plasma plume!)
+  sprites.enemyMissile = processChromaSprite(enemyMissileImg, 54, 24, true, false);
 
   // Pre-baked soft white vapor sprite (zero per-frame createRadialGradient allocations for rocket & steam trails!)
   const ws = makeCanvas(32, 32);
