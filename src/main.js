@@ -3,6 +3,7 @@ import { audio } from './audio.js';
 import { GameWorld, WIDTH, HEIGHT, MECH_ROSTER } from './entities.js';
 import { Stage1Director } from './stage1.js';
 import { Stage2Director } from './stage2.js';
+import { Stage3Director } from './stage3.js';
 import { UiController } from './ui.js';
 
 const stageFrame = document.getElementById('stage-frame');
@@ -130,14 +131,18 @@ let world = null;
 function syncStageSelectUi() {
   const b1 = document.getElementById('btn-stage-1');
   const b2 = document.getElementById('btn-stage-2');
+  const b3 = document.getElementById('btn-stage-3');
   const deployBtn = document.getElementById('btn-deploy');
   if (b1) b1.classList.toggle('active', loadoutState.stageNum === 1);
   if (b2) b2.classList.toggle('active', loadoutState.stageNum === 2);
+  if (b3) b3.classList.toggle('active', loadoutState.stageNum === 3);
   if (deployBtn) {
     deployBtn.textContent =
-      loadoutState.stageNum === 2
-        ? '▶ LAUNCH TO SKY FOUNDRY [ENTER / Z]'
-        : '▶ DROP TO SCRAPYARD EXPRESS [ENTER / Z]';
+      loadoutState.stageNum === 3
+        ? '▶ BREACH REACTOR CITADEL [ENTER / Z]'
+        : loadoutState.stageNum === 2
+          ? '▶ LAUNCH TO SKY FOUNDRY [ENTER / Z]'
+          : '▶ DROP TO SCRAPYARD EXPRESS [ENTER / Z]';
   }
 }
 
@@ -159,7 +164,7 @@ function enterLoadout() {
 function startRun(stageNum = loadoutState.stageNum, carryOver = null) {
   if (!sprites) return;
   loadoutState.stageNum = stageNum;
-  stage = stageNum === 2 ? new Stage2Director() : new Stage1Director();
+  stage = stageNum === 3 ? new Stage3Director() : stageNum === 2 ? new Stage2Director() : new Stage1Director();
   world = new GameWorld(sprites, getSelectedMech(), stageNum);
   if (carryOver) {
     world.score = carryOver.score;
@@ -172,13 +177,14 @@ function startRun(stageNum = loadoutState.stageNum, carryOver = null) {
   gameState = 'PLAYING';
   ui.setScreen('PLAYING');
   audio.setPaused(false);
-  audio.setMusicMode(stageNum === 2 ? 'stage2' : 'stage');
+  audio.setMusicMode(stageNum === 3 ? 'stage3' : stageNum === 2 ? 'stage2' : 'stage');
   audio.playConfirm();
 }
 
-function advanceToStage2() {
-  if (!world) return startRun(2);
-  startRun(2, {
+function advanceToNextStage() {
+  const nextStage = Math.min(3, (world?.stageNum || 1) + 1);
+  if (!world) return startRun(nextStage);
+  startRun(nextStage, {
     score: world.score,
     maxChain: world.maxChain,
     grazeCount: world.grazeCount,
@@ -379,9 +385,16 @@ document.getElementById('btn-stage-2')?.addEventListener('click', () => {
   audio.playSelect();
 });
 
+document.getElementById('btn-stage-3')?.addEventListener('click', () => {
+  audio.init();
+  loadoutState.stageNum = 3;
+  syncStageSelectUi();
+  audio.playSelect();
+});
+
 document.getElementById('btn-results-next')?.addEventListener('click', () => {
   audio.init();
-  if (gameState === 'RESULTS') advanceToStage2();
+  if (gameState === 'RESULTS' && world && (world.stageNum || 1) < 3) advanceToNextStage();
 });
 
 document.getElementById('btn-results-restart')?.addEventListener('click', () => {
@@ -432,6 +445,11 @@ function updateLoadout() {
     syncStageSelectUi();
     audio.playSelect();
   }
+  if (wasPressed('Digit3')) {
+    loadoutState.stageNum = 3;
+    syncStageSelectUi();
+    audio.playSelect();
+  }
 
   if (wasPressed('Enter', 'Space', 'KeyZ', 'KeyJ')) {
     startRun(loadoutState.stageNum);
@@ -453,9 +471,12 @@ function frame(now) {
     return;
   }
 
-  const carW = stage && stage.stageNum === 2
-    ? ((sprites.skywayDeck ? sprites.skywayDeck.width * 0.5 : 192) - 2)
-    : ((sprites.trainCar ? sprites.trainCar.width * 0.5 : 176) - 4);
+  const carW =
+    stage && stage.stageNum === 3
+      ? (sprites.citadelDeck ? sprites.citadelDeck.width * 0.5 : 192) - 2
+      : stage && stage.stageNum === 2
+        ? (sprites.skywayDeck ? sprites.skywayDeck.width * 0.5 : 192) - 2
+        : (sprites.trainCar ? sprites.trainCar.width * 0.5 : 176) - 4;
 
   // Render logical 480x270 game space at 2x HD (960x540) for razor-sharp sprites & round bullets
   ctx.save();
@@ -567,8 +588,8 @@ function frame(now) {
     if (resultsLockTimer > 0) {
       resultsLockTimer -= dt;
     } else if (wasPressed('Enter')) {
-      if (gameState === 'RESULTS' && world && world.stageNum === 1) {
-        advanceToStage2();
+      if (gameState === 'RESULTS' && world && (world.stageNum || 1) < 3) {
+        advanceToNextStage();
       } else {
         startRun(loadoutState.stageNum);
       }

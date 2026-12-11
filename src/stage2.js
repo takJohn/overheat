@@ -23,7 +23,7 @@ function countActiveByClass(world, Cls) {
   return n;
 }
 
-function drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, locked, age, palette) {
+export function drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, locked, age, palette) {
   const pulse = 0.55 + 0.45 * Math.sin(age * (locked ? 52 : 24));
   const laneHalf = Math.max(4, Math.round(18 - frac * 10));
   ctx.save();
@@ -73,7 +73,7 @@ function drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, locked, age, palette) {
   ctx.restore();
 }
 
-function drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, age, palette, sweepAngle = 0) {
+export function drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, age, palette, sweepAngle = 0) {
   const outerHalf = Math.max(8, beamH * 0.92);
   const beamLen = Math.max(muzzleX + 40, 520);
   ctx.save();
@@ -127,7 +127,7 @@ function drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, age, palette, sweepAng
   ctx.restore();
 }
 
-const SIEGE_AMBER_PALETTE = {
+export const SIEGE_AMBER_PALETTE = {
   clear: 'rgba(255, 80, 15, 0)',
   laneSoft: 'rgba(255, 165, 55, 0.16)',
   laneLocked: 'rgba(255, 130, 30, 0.28)',
@@ -502,7 +502,7 @@ class SpectreRibbonDrone {
 }
 
 // Regular Elite Enemy: Viper Missile-Carrier Drone (launches shootable crimson homing missiles!)
-class ViperMissileCarrier {
+export class ViperMissileCarrier {
   constructor(y = 84) {
     this.x = WIDTH + 40;
     this.y = y;
@@ -969,7 +969,7 @@ class SkywayMissileTurret {
 // SHOOTABLE ENEMY HOMING MISSILE (Intercept for Score + Heat!)
 // =========================================================
 
-class EnemyHomingMissile {
+export class EnemyHomingMissile {
   constructor(x, y, initAngle = Math.PI) {
     this.x = x;
     this.y = y;

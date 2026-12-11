@@ -274,6 +274,11 @@ export async function loadSprites(onProgress = null) {
     '/assets/skyway_turret.jpg',
     '/assets/skyway_deck.jpg',
     '/assets/enemy_missile.jpg',
+    '/assets/bg_reactor_citadel.jpg',
+    '/assets/citadel_deck.jpg',
+    '/assets/enemy_hydra_drone.jpg',
+    '/assets/boss_kraken_core.jpg',
+    '/assets/boss_valkyrie_hydra.jpg',
   ];
 
   let loadedCount = 0;
@@ -338,6 +343,11 @@ export async function loadSprites(onProgress = null) {
     skywayTurretImg,
     skywayDeckImg,
     enemyMissileImg,
+    bgReactorCitadelImg,
+    citadelDeckImg,
+    enemyHydraDroneImg,
+    bossKrakenCoreImg,
+    bossValkyrieHydraImg,
   ] = await Promise.all(assetUrls.map(loadTracked));
 
   // Painted Metal Slug canyon backdrop at 2x HD (960x464) color-graded into
@@ -360,6 +370,16 @@ export async function loadSprites(onProgress = null) {
   sctx.drawImage(bgSkyFoundryImg, 0, 0, bgSkyFoundryImg.width, bgSkyFoundryImg.height, 0, 0, 960, 540);
   sctx.filter = 'none';
   sprites.bgSkyFoundry = skyCanvas;
+
+  // Stage 3: REACTOR CITADEL cavernous dark gunmetal & molten reactor core backdrop (960x540)
+  const citCanvas = makeCanvas(960, 540);
+  const cctx = citCanvas.getContext('2d');
+  cctx.imageSmoothingEnabled = true;
+  cctx.imageSmoothingQuality = 'high';
+  cctx.filter = 'brightness(0.76) contrast(1.1)';
+  cctx.drawImage(bgReactorCitadelImg, 0, 0, bgReactorCitadelImg.width, bgReactorCitadelImg.height, 0, 0, 960, 540);
+  cctx.filter = 'none';
+  sprites.bgReactorCitadel = citCanvas;
 
   // Chroma-keyed Metal Slug sprites at exact 1:1 native pixel density for 960x540 (2x HD) gameplay
   sprites.playerMech = processChromaSprite(mechImg, 96, 88, true);
@@ -430,6 +450,12 @@ export async function loadSprites(onProgress = null) {
   sprites.enemyLaserDrone = processChromaSprite(enemyLaserDroneImg, 64, 52, true, true);
   sprites.skywayTurret = processChromaSprite(skywayTurretImg, 88, 88, true, true);
   sprites.skywayDeck = processChromaSprite(skywayDeckImg, 384, 114, true, true);
+
+  // Stage 3: REACTOR CITADEL Tentacle-Rigged Enemies & Rival Ace Boss (2x HD)
+  sprites.citadelDeck = processChromaSprite(citadelDeckImg, 384, 114, true, true);
+  sprites.enemyHydraDrone = processChromaSprite(enemyHydraDroneImg, 96, 68, true, true);
+  sprites.bossKrakenCore = processChromaSprite(bossKrakenCoreImg, 232, 174, true, true);
+  sprites.bossValkyrieHydra = processChromaSprite(bossValkyrieHydraImg, 176, 134, true, true);
 
   // Helper to slice a high-detail sprite into an independent articulated sub-part
   const slicePart = (src, x0Frac, y0Frac, x1Frac, y1Frac) => {
@@ -585,6 +611,9 @@ export async function loadSprites(onProgress = null) {
     enemyViper: makeWhiteMask(sprites.enemyViper),
     enemyLaserDrone: makeWhiteMask(sprites.enemyLaserDrone),
     skywayTurret: makeWhiteMask(sprites.skywayTurret),
+    enemyHydraDrone: makeWhiteMask(sprites.enemyHydraDrone),
+    bossKrakenCore: makeWhiteMask(sprites.bossKrakenCore),
+    bossValkyrieHydra: makeWhiteMask(sprites.bossValkyrieHydra),
   };
 
   // Articulated Shield Walker layers (legs + upper torso/shield)

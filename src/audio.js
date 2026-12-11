@@ -9,6 +9,7 @@ const BGM_TRACKS = {
   loadout: '/audio/bgm_loadout.mp3',
   stage: '/audio/bgm_stage.mp3',
   stage2: '/audio/bgm_stage2.mp3',
+  stage3: '/audio/bgm_stage3.mp3',
   midboss: '/audio/bgm_midboss.mp3',
   boss: '/audio/bgm_boss.mp3',
 };
@@ -271,7 +272,7 @@ class SoundEngine {
     bgm.load();
 
     // Background-prefetch the final boss MP3 during stage play so boss music starts with 0ms buffering delay!
-    if (mode === 'stage' || mode === 'stage2') {
+    if (mode === 'stage' || mode === 'stage2' || mode === 'stage3') {
       window.setTimeout(() => this.preloadBgm('boss'), 2000);
     }
 

@@ -1,0 +1,1449 @@
+import { PALETTE } from './sprites.js';
+import { WIDTH, HEIGHT, TRAIN_DECK_Y, clamp } from './entities.js';
+import { FloatingSupplyCrate } from './stage1.js';
+import {
+  EnemyHomingMissile,
+  ViperMissileCarrier,
+  drawSoftBeamCharge,
+  drawSoftPlasmaBeam,
+  SIEGE_AMBER_PALETTE,
+} from './stage2.js';
+import { audio } from './audio.js';
+
+// =========================================================
+// STAGE 3 HELPERS — ARTICULATED MECHANICAL TENTACLES & CAPS
+// =========================================================
+
+const HYDRA_MAGENTA_PALETTE = {
+  clear: 'rgba(255, 40, 145, 0)',
+  laneSoft: 'rgba(255, 70, 175, 0.16)',
+  laneLocked: 'rgba(255, 65, 160, 0.28)',
+  lineSoft: (a) => `rgba(255, 110, 195, ${a.toFixed(3)})`,
+  lineLocked: (a) => `rgba(255, 220, 245, ${a.toFixed(3)})`,
+  orbMid: 'rgba(255, 75, 180, 0.92)',
+  beamOuter: 'rgba(255, 45, 145, 0.34)',
+  beamMid: 'rgba(255, 120, 210, 0.86)',
+};
+
+function countActiveMissiles(world) {
+  let n = 0;
+  for (const e of world.enemies) {
+    if (!e.dead && e instanceof EnemyHomingMissile) n++;
+  }
+  return n;
+}
+
+function countActiveByClass(world, Cls) {
+  let n = 0;
+  for (const e of world.enemies) {
+    if (!e.dead && e instanceof Cls) n++;
+  }
+  return n;
+}
+
+/**
+ * Renders a living, articulated 90s Metal Slug mechanical tentacle arm
+ * (dark charcoal gunmetal links, crimson armor collars, 1px dark outlines,
+ * and a glowing magenta/amber plasma claw emitter at the tip).
+ * Returns the tip coordinates { x, y } so projectiles erupt from the exact claw!
+ */
+function computeTentaclePoints(baseX, baseY, segments, segLen, baseAngle, waveAmp, waveFreq, phase) {
+  const pts = [{ x: baseX, y: baseY }];
+  let x = baseX;
+  let y = baseY;
+  for (let i = 1; i <= segments; i++) {
+    const frac = i / segments;
+    const bend = Math.sin(phase - frac * waveFreq) * waveAmp * (0.45 + frac * 0.85);
+    const ang = baseAngle + bend;
+    x += Math.cos(ang) * segLen;
+    y += Math.sin(ang) * segLen;
+    pts.push({ x, y, ang, frac });
+  }
+  return pts;
+}
+
+function drawMechanicalTentacle(ctx, pts, baseRadius = 5.2, glowIntensity = 0.75, glowColor = 'magenta') {
+  if (!pts || pts.length < 2) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Dark 1px armored cable spine
+  ctx.strokeStyle = '#14161e';
+  ctx.lineWidth = baseRadius * 1.45;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.stroke();
+
+  // Articulated gunmetal & crimson joint segments
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i];
+    const r = Math.max(2.3, baseRadius * (1 - p.frac * 0.42));
+    const isCrimsonBand = i % 3 === 0;
+
+    // 1px dark rim
+    ctx.fillStyle = '#111319';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r + 1.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Gunmetal or matte crimson armor collar
+    ctx.fillStyle = isCrimsonBand ? '#9e2e36' : '#4a505c';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Top-left metallic highlight
+    ctx.fillStyle = isCrimsonBand ? '#cf5258' : '#7d8696';
+    ctx.beginPath();
+    ctx.arc(p.x - r * 0.25, p.y - r * 0.28, Math.max(1, r * 0.42), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Glowing plasma claw-emitter at the tentacle tip
+  const tip = pts[pts.length - 1];
+  const tipR = 5.5 + glowIntensity * 4.5;
+  ctx.globalCompositeOperation = 'lighter';
+  const g = ctx.createRadialGradient(tip.x, tip.y, 1, tip.x, tip.y, tipR);
+  g.addColorStop(0, '#ffffff');
+  if (glowColor === 'amber') {
+    g.addColorStop(0.45, `rgba(255, 165, 55, ${(0.85 * glowIntensity).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(255, 80, 15, 0)');
+  } else {
+    g.addColorStop(0.45, `rgba(255, 65, 175, ${(0.88 * glowIntensity).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(255, 30, 130, 0)');
+  }
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(tip.x, tip.y, tipR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// =========================================================
+// STAGE 3 ENEMIES — TENTACLE-RIGGED REACTOR CITADEL FORCES
+// =========================================================
+
+// 1. Hydra Sentinel Drone: armored mechanical squid-sentinel firing curling plasma tendril bursts!
+class HydraSentinelDrone {
+  constructor(x, y, swoopDir = 1) {
+    this.x = x;
+    this.y = y;
+    this.baseY = y;
+    this.swoopDir = swoopDir;
+    this.hp = 44;
+    this.maxHp = 44;
+    this.radius = 13;
+    this.age = 0;
+    this.fireCd = 0.75 + Math.random() * 0.45;
+    this.burstLeft = 0;
+    this.burstStep = 0;
+    this.burstCd = 0;
+    this.hitFlash = 0;
+    this.vy = 0;
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 17 + r && Math.abs(y - this.y) <= 12 + r;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.08;
+    this.x += 2.2;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 14, false);
+      world.registerKill(this.x, this.y, 300);
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+
+    const prevY = this.y;
+    const spd = this.x > 330 ? 142 : this.x > 180 ? 86 : 155;
+    this.x -= spd * dt;
+    this.y = clamp(this.baseY + Math.sin(this.age * 3.1) * 34 * this.swoopDir, 34, TRAIN_DECK_Y - 30);
+    this.vy = (this.y - prevY) / Math.max(0.001, dt);
+
+    // Fires a curling 3-orb plasma whip-tendril from its front cyan/magenta plasma nozzle!
+    this.fireCd -= dt;
+    if (this.fireCd <= 0 && this.burstLeft === 0 && this.x > world.player.x + 40 && this.x < WIDTH - 22) {
+      this.fireCd = 1.65;
+      this.burstLeft = 3;
+      this.burstStep = 0;
+      this.burstCd = 0;
+    }
+
+    if (this.burstLeft > 0) {
+      this.burstCd -= dt;
+      if (this.burstCd <= 0) {
+        const aim = Math.atan2(world.player.y - this.y, world.player.x - (this.x - 16));
+        const whipOff = Math.sin(this.burstStep * 1.1) * 0.16 * this.swoopDir;
+        const spdB = 132 + this.burstStep * 6;
+        world.spawnEnemyBullet(
+          this.x - 18,
+          this.y + 3,
+          Math.cos(aim + whipOff) * spdB,
+          Math.sin(aim + whipOff) * spdB,
+          this.burstStep === 1 ? 'cyan' : 'magenta',
+          3.4
+        );
+        this.burstStep++;
+        this.burstLeft--;
+        this.burstCd = 0.09;
+      }
+    }
+
+    if (this.x < -42) this.dead = true;
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.enemyHydraDrone;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const pitch = clamp(-this.vy * 0.0022, -0.28, 0.28);
+
+    ctx.save();
+    ctx.translate(Math.round(this.x), Math.round(this.y));
+    ctx.rotate(pitch);
+
+    // Subtle magenta muzzle pulse while whipping plasma burst
+    if (this.burstLeft > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const mg = ctx.createRadialGradient(-sw * 0.44, 3, 1, -sw * 0.44, 3, 9);
+      mg.addColorStop(0, '#ffffff');
+      mg.addColorStop(0.5, 'rgba(255, 70, 190, 0.88)');
+      mg.addColorStop(1, 'rgba(255, 30, 130, 0)');
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.arc(-sw * 0.44, 3, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.enemyHydraDrone || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+// 2. Orbital Hydra Ferris-Wheel Drone: drops in from the ceiling in a spinning tentacle-drone ring!
+class HydraWheelDrone {
+  constructor(hub, slotIndex, totalSlots) {
+    this.hub = hub;
+    this.slotIndex = slotIndex;
+    this.baseAngle = (slotIndex / totalSlots) * Math.PI * 2;
+    this.x = hub.x + Math.cos(this.baseAngle) * hub.radius;
+    this.y = hub.y + Math.sin(this.baseAngle) * hub.radius;
+    this.hp = 30;
+    this.maxHp = 30;
+    this.radius = 12;
+    this.age = 0;
+    this.vy = 0;
+    this.fireCd = 0.55;
+    this.hitFlash = 0;
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 15 + r && Math.abs(y - this.y) <= 11 + r;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.08;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 13, false);
+      this.hub.aliveCount--;
+      if (this.hub.aliveCount <= 0 && !this.hub.bonusAwarded) {
+        this.hub.bonusAwarded = true;
+        world.registerKill(this.x, this.y, 1500, 'HYDRA RING WIPE +1500');
+        audio.playPickup();
+      } else {
+        world.registerKill(this.x, this.y, 260);
+      }
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+
+    if (this.hub.lastTick !== world.stageTime) {
+      this.hub.lastTick = world.stageTime;
+      this.hub.age += dt;
+      if (this.hub.globalFireCd > 0) this.hub.globalFireCd -= dt;
+
+      if (this.hub.age < 1.3) {
+        const p = clamp(this.hub.age / 1.3, 0, 1);
+        const ease = 1 - Math.pow(1 - p, 3);
+        this.hub.x = this.hub.startX + (this.hub.targetX - this.hub.startX) * ease;
+        this.hub.y = this.hub.startY + (this.hub.targetY - this.hub.startY) * ease;
+        this.hub.angle += this.hub.spinSpeed * 1.15 * dt;
+      } else if (this.hub.age < 6.6) {
+        const holdT = this.hub.age - 1.3;
+        this.hub.x -= 15 * dt;
+        this.hub.y = this.hub.targetY + Math.sin(holdT * 1.45) * 12;
+        this.hub.angle += this.hub.spinSpeed * dt;
+      } else {
+        this.hub.x -= 140 * dt;
+        this.hub.y -= 16 * dt;
+        this.hub.angle += this.hub.spinSpeed * 1.35 * dt;
+      }
+    }
+
+    const prevY = this.y;
+    const ang = this.baseAngle + this.hub.angle;
+    this.x = this.hub.x + Math.cos(ang) * this.hub.radius;
+    this.y = this.hub.y + Math.sin(ang) * this.hub.radius;
+    this.vy = (this.y - prevY) / Math.max(0.001, dt);
+
+    if (this.fireCd > 0) this.fireCd -= dt;
+    if (
+      this.hub.age > 1.0 &&
+      this.hub.age < 6.4 &&
+      this.fireCd <= 0 &&
+      this.hub.globalFireCd <= 0 &&
+      Math.cos(ang) < -0.82 &&
+      this.y > 20 &&
+      this.y < TRAIN_DECK_Y - 18 &&
+      this.x > world.player.x + 36 &&
+      this.x < WIDTH - 18
+    ) {
+      this.fireCd = 1.5;
+      this.hub.globalFireCd = 0.42;
+      const aim = Math.atan2(world.player.y - this.y, world.player.x - this.x);
+      world.spawnEnemyBullet(
+        this.x - 16,
+        this.y + 3,
+        Math.cos(aim) * 142,
+        Math.sin(aim) * 142,
+        this.slotIndex % 2 === 0 ? 'magenta' : 'cyan',
+        3.4
+      );
+    }
+
+    if (this.hub.age > 6.6 && this.x < -46) this.dead = true;
+  }
+
+  render(ctx, world) {
+    if (this.y < -30) return;
+    const spr = world.sprites.enemyHydraDrone;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const pitch = clamp(-this.vy * 0.002, -0.28, 0.28);
+
+    ctx.save();
+    ctx.translate(Math.round(this.x), Math.round(this.y));
+    ctx.rotate(pitch);
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.enemyHydraDrone || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+// 3. Conduit Tentacle Serpent: R-Type style articulated mechanical tentacle snaking out of the reactor wall!
+class ConduitTentacleSerpent {
+  constructor(yBase = 96, amp = 34) {
+    this.x = WIDTH + 30;
+    this.y = yBase;
+    this.baseY = yBase;
+    this.amp = amp;
+    this.hp = 92;
+    this.maxHp = 92;
+    this.radius = 15;
+    this.age = 0;
+    this.fireCd = 0.85;
+    this.hitFlash = 0;
+    this.trail = [];
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    if (Math.hypot(x - this.x, y - this.y) <= 13 + r) return true;
+    // Allow hitting the trailing armored segments too
+    for (let i = 0; i < this.trail.length; i += 2) {
+      const seg = this.trail[i];
+      if (Math.hypot(x - seg.x, y - seg.y) <= 7 + r) return true;
+    }
+    return false;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.07;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 16, true);
+      for (let i = 0; i < this.trail.length; i += 3) {
+        world.spawnExplosion(this.trail[i].x, this.trail[i].y, 9, false);
+      }
+      world.registerKill(this.x, this.y, 650, 'TENDRIL SEVERED');
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+
+    // Weaves smoothly across the arena like a mechanical sentinel tentacle
+    this.x -= 96 * dt;
+    this.y = clamp(this.baseY + Math.sin(this.age * 3.4) * this.amp, 32, TRAIN_DECK_Y - 26);
+
+    // Maintain 8 articulated trailing segments spaced behind the head
+    const pts = [{ x: this.x, y: this.y, frac: 1 }];
+    for (let i = 1; i <= 8; i++) {
+      const tBack = this.age - i * 0.11;
+      const sx = this.x + i * 11;
+      const sy = clamp(this.baseY + Math.sin(tBack * 3.4) * this.amp, 28, TRAIN_DECK_Y - 22);
+      pts.push({ x: sx, y: sy, frac: 1 - i / 9 });
+    }
+    this.trail = pts;
+
+    this.fireCd -= dt;
+    if (this.fireCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 38) {
+      this.fireCd = 1.25;
+      const aim = Math.atan2(world.player.y - this.y, world.player.x - this.x);
+      for (const off of [-0.14, 0.14]) {
+        world.spawnEnemyBullet(
+          this.x - 8,
+          this.y,
+          Math.cos(aim + off) * 136,
+          Math.sin(aim + off) * 136,
+          'magenta',
+          3.4
+        );
+      }
+    }
+
+    if (this.x < -120) this.dead = true;
+  }
+
+  render(ctx) {
+    if (this.trail.length < 2) return;
+    // Draw from tail to head so the glowing plasma emitter claw leads!
+    const reversed = [];
+    for (let i = this.trail.length - 1; i >= 0; i--) {
+      reversed.push({
+        x: this.trail[i].x,
+        y: this.trail[i].y,
+        frac: (this.trail.length - 1 - i) / Math.max(1, this.trail.length - 1),
+      });
+    }
+    drawMechanicalTentacle(ctx, reversed, 6.4, this.hitFlash > 0 ? 1.35 : 0.9, 'magenta');
+  }
+}
+
+// 4. Citadel Whip-Turret: bolted onto the Gantry Deck with an articulated whip-tentacle + homing missiles!
+class CitadelWhipTurret {
+  constructor(x) {
+    this.x = x;
+    this.y = TRAIN_DECK_Y - 18;
+    this.hp = 148;
+    this.maxHp = 148;
+    this.radius = 20;
+    this.age = 0;
+    this.whipCd = 1.35;
+    this.missileCd = 2.6;
+    this.lockPlayed = false;
+    this.recoil = 0;
+    this.hitFlash = 0;
+    this.dead = false;
+    this.tentacleTip = { x: x - 18, y: TRAIN_DECK_Y - 48 };
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 20 + r && Math.abs(y - this.y) <= 19 + r;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.08;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 20, true, true);
+      world.registerKill(this.x, this.y, 620, 'WHIP TURRET DOWN');
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
+
+    const spd = this.x > 345 ? 76 : this.x > 165 ? 32 : 58;
+    this.x -= spd * dt;
+
+    // Update live mechanical whip-tentacle tip position
+    const pts = computeTentaclePoints(this.x, this.y - 16, 6, 7.5, -Math.PI * 0.62, 0.45, 2.6, this.age * 4.5);
+    this.tentaclePts = pts;
+    this.tentacleTip = pts[pts.length - 1];
+
+    // Lash sweeping magenta plasma tendril arc from the animated tentacle claw!
+    this.whipCd -= dt;
+    if (this.whipCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 28) {
+      this.whipCd = 1.65;
+      const tip = this.tentacleTip;
+      const aim = Math.atan2(world.player.y - tip.y, world.player.x - tip.x);
+      for (const off of [-0.22, 0, 0.22]) {
+        world.spawnEnemyBullet(
+          tip.x,
+          tip.y,
+          Math.cos(aim + off) * 130,
+          Math.sin(aim + off) * 130,
+          'magenta',
+          3.4
+        );
+      }
+    }
+
+    // Launch shootable homing seeker missile from its lower launcher pod
+    this.missileCd -= dt;
+    if (!this.lockPlayed && this.missileCd <= 0.35 && this.x < WIDTH - 24 && countActiveMissiles(world) < 3) {
+      this.lockPlayed = true;
+      audio.playMissileLock?.();
+    }
+    if (this.missileCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 36) {
+      this.missileCd = 3.1;
+      this.lockPlayed = false;
+      if (countActiveMissiles(world) < 3) {
+        this.recoil = 3.5;
+        world.enemies.push(new EnemyHomingMissile(this.x - 10, this.y - 8, Math.PI + 0.55));
+        world.spawnSmoke(this.x - 10, this.y - 8, -18, -22, 3.8, true);
+        audio.playMissileLaunch();
+      }
+    }
+
+    if (this.x < -38) this.dead = true;
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.skywayTurret;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const rx = Math.round(this.x + this.recoil);
+    const dx = Math.round(rx - sw / 2);
+    const dy = Math.round(TRAIN_DECK_Y - sh + 2);
+
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(rx, TRAIN_DECK_Y, 20, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Animated mechanical whip-tentacle rising from top housing
+    if (this.tentaclePts) {
+      drawMechanicalTentacle(ctx, this.tentaclePts, 4.4, this.whipCd < 0.3 ? 1.25 : 0.75, 'magenta');
+    }
+
+    ctx.drawImage(spr, dx, dy, sw, sh);
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.skywayTurret || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, dx, dy, sw, sh);
+      ctx.restore();
+    }
+  }
+}
+
+// =========================================================
+// STAGE 3 MID-BOSS: KRAKEN-09 SIEGE OCTOPOD
+// Industrial bio-mechanical octopod with live whipping tentacles,
+// curling bullet-tendril waves, and a sweeping core plasma beam!
+// =========================================================
+
+class Kraken09MidBoss {
+  constructor() {
+    this.name = 'MID-BOSS: KRAKEN-09';
+    this.x = WIDTH + 84;
+    this.y = 122;
+    this.hp = 2850;
+    this.maxHp = 2850;
+    this.radius = 44;
+    this.age = 0;
+    this.hitFlash = 0;
+    this.dead = false;
+
+    this.state = 'enter'; // 'enter' | 'whip' | 'lash' | 'beam_charge' | 'beam_fire'
+    this.stateTimer = 1.3;
+    this.whipCd = 0.18;
+    this.whipTick = 0;
+    this.lashCd = 0.45;
+    this.lashCount = 0;
+    this.lashLocked = false;
+    this.beamDuration = 1.25;
+    this.beamSweep = 0;
+    this.recoil = 0;
+    this.cycleCount = 0;
+    this.enragedAnnounced = false;
+    this.liveTentacles = [];
+  }
+
+  getHpRatio() {
+    return clamp(this.hp / this.maxHp, 0, 1);
+  }
+
+  getHudHealthRatio() {
+    return this.getHpRatio();
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 48 + r && Math.abs(y - this.y) <= 38 + r;
+  }
+
+  takeDamage(dmg, world) {
+    if (this.dead) return;
+    this.hp -= dmg;
+    this.hitFlash = 0.07;
+    if (this.hp <= 0) {
+      this.dead = true;
+      audio.playArmorBreak();
+      world.triggerHitstop(3);
+      world.triggerFlash(0.4, '#ff80d0');
+      world.spawnExplosion(this.x, this.y, 28, true, false);
+      world.spawnExplosion(this.x - 24, this.y + 18, 16, false, false);
+      world.cancelEnemyBullets(85);
+      for (const e of world.enemies) {
+        if (e instanceof EnemyHomingMissile && !e.dead) {
+          e.dead = true;
+          world.spawnExplosion(e.x, e.y, 8, false);
+        }
+      }
+      world.registerKill(this.x, this.y - 16, 9000, 'KRAKEN-09 DESTROYED!');
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
+
+    const enraged = this.hp < this.maxHp * 0.5;
+    if (enraged && !this.enragedAnnounced) {
+      this.enragedAnnounced = true;
+      world.addFloatingText(this.x - 16, this.y - 46, 'KRAKEN OVERDRIVE!', '#ff5ec4', 1.15);
+    }
+
+    if (this.hp < this.maxHp * 0.45 && Math.random() < 0.38) {
+      world.spawnSmoke(this.x + 14, this.y - 18, -42, -16, 5.2);
+    }
+
+    // Animate 2 extra live whipping mechanical tentacles attached to Kraken-09's upper/lower sockets
+    const whipAmp = this.state === 'whip' ? 0.52 : this.state === 'lash' ? 0.65 : 0.28;
+    const whipSpd = this.state === 'whip' ? 5.2 : 3.4;
+    this.liveTentacles = [
+      computeTentaclePoints(this.x - 16, this.y - 24, 7, 10.5, Math.PI + 0.34, whipAmp, 2.9, this.age * whipSpd),
+      computeTentaclePoints(this.x - 12, this.y + 28, 7, 10.5, Math.PI - 0.32, whipAmp, 2.9, this.age * whipSpd + Math.PI),
+    ];
+
+    this.stateTimer -= dt;
+
+    if (this.state === 'enter') {
+      this.x += (366 - this.x) * Math.min(1, dt * 3.0);
+      this.y += (120 - this.y) * Math.min(1, dt * 2.5);
+      if (this.stateTimer <= 0) {
+        this.state = 'whip';
+        this.stateTimer = 3.0;
+        this.whipCd = 0.22;
+        this.whipTick = 0;
+      }
+    } else if (this.state === 'whip') {
+      // Hovering figure-8 sway while whipping 2 curling plasma bullet-tentacles from the live claw tips!
+      const tx = 362 + Math.sin(this.age * 1.3) * 20;
+      const ty = 118 + Math.sin(this.age * 1.8) * 26;
+      this.x += (tx - this.x) * Math.min(1, dt * 2.6);
+      this.y += (ty - this.y) * Math.min(1, dt * 2.6);
+
+      this.whipCd -= dt;
+      if (this.whipCd <= 0) {
+        this.whipCd = enraged ? 0.21 : 0.25;
+        this.whipTick++;
+        const wave = Math.sin(this.whipTick * 0.48) * 0.56;
+        const spd = enraged ? 132 : 122;
+        for (let k = 0; k < 2; k++) {
+          const pts = this.liveTentacles[k];
+          const tip = pts[pts.length - 1];
+          const baseAng = Math.PI + (k === 0 ? 0.16 : -0.16) + (k === 0 ? wave : -wave);
+          world.spawnEnemyBullet(
+            tip.x,
+            tip.y,
+            Math.cos(baseAng) * spd,
+            Math.sin(baseAng) * spd,
+            k === 0 ? 'magenta' : 'cyan',
+            3.5
+          );
+        }
+      }
+
+      if (this.stateTimer <= 0) {
+        this.cycleCount++;
+        if (enraged || this.cycleCount % 2 === 1) {
+          const chargeDur = enraged ? 0.96 : 1.05;
+          this.state = 'beam_charge';
+          this.stateTimer = chargeDur;
+          audio.playSiegeCharge?.(chargeDur);
+          world.addFloatingText(this.x - 18, this.y - 44, 'CORE PLASMA BEAM!', '#ff70cc', 1.0);
+        } else {
+          this.state = 'lash';
+          this.stateTimer = 2.6;
+          this.lashCd = 0.45;
+          this.lashCount = 0;
+          this.lashLocked = false;
+        }
+      }
+    } else if (this.state === 'beam_charge') {
+      // Lock altitude while charging central cannon mouth so dodging is fair!
+      this.x += (380 - this.x) * Math.min(1, dt * 3.8);
+      if (this.stateTimer <= 0) {
+        this.state = 'beam_fire';
+        this.beamDuration = 1.25;
+        this.stateTimer = this.beamDuration;
+        this.beamSweep = 0;
+        this.recoil = 6.5;
+        audio.playSiegeFire?.(this.beamDuration);
+        world.addShake(8.5, -1, 0);
+        world.triggerFlash(0.22, '#ff99dc');
+      }
+    } else if (this.state === 'beam_fire') {
+      // Sweeps gently from -18 deg to +24 deg across mid-arena so player weaves around the arc
+      const elapsed = Math.max(0, this.beamDuration - this.stateTimer);
+      const frac = clamp(elapsed / this.beamDuration, 0, 1);
+      const sweepDir = this.cycleCount % 4 < 2 ? 1 : -1;
+      this.beamSweep = (-0.28 + frac * 0.62) * sweepDir;
+
+      const muzzleX = this.x - 24;
+      const muzzleY = this.y - 4;
+      const beamAng = Math.PI + this.beamSweep;
+      const dirX = Math.cos(beamAng);
+      const dirY = Math.sin(beamAng);
+
+      const p = world.player;
+      if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
+        const vx = p.x - muzzleX;
+        const vy = p.y - muzzleY;
+        const proj = vx * dirX + vy * dirY;
+        if (proj > 0 && proj < 520) {
+          const perp = Math.abs(vx * -dirY + vy * dirX);
+          if (perp <= 13) p.takeHit(p.x, p.y, 'bullet');
+        }
+      }
+
+      if (this.stateTimer <= 0) {
+        this.beamSweep = 0;
+        this.state = 'lash';
+        this.stateTimer = 2.6;
+        this.lashCd = 0.55;
+        this.lashCount = 0;
+        this.lashLocked = false;
+      }
+    } else if (this.state === 'lash') {
+      const tx = 354 + Math.sin(this.age * 1.8) * 26;
+      const ty = 114 + Math.cos(this.age * 1.5) * 24;
+      this.x += (tx - this.x) * Math.min(1, dt * 2.8);
+      this.y += (ty - this.y) * Math.min(1, dt * 2.8);
+
+      this.lashCd -= dt;
+      if (!this.lashLocked && this.lashCount === 0 && this.lashCd <= 0.32) {
+        this.lashLocked = true;
+        audio.playMissileLock?.();
+      }
+      if (this.lashCd <= 0) {
+        this.lashCd = enraged ? 0.68 : 0.82;
+        this.lashCount++;
+        // Alternating wide 5-way claw plasma spread + shootable homing seeker missiles!
+        const tip = this.liveTentacles[this.lashCount % 2][this.liveTentacles[0].length - 1];
+        const aim = Math.atan2(world.player.y - tip.y, world.player.x - tip.x);
+        for (const off of [-0.36, -0.18, 0, 0.18, 0.36]) {
+          world.spawnEnemyBullet(tip.x, tip.y, Math.cos(aim + off) * 134, Math.sin(aim + off) * 134, 'magenta', 3.5);
+        }
+        if (this.lashCount <= (enraged ? 3 : 2) && countActiveMissiles(world) < 4) {
+          world.enemies.push(new EnemyHomingMissile(this.x - 10, this.y - 26, Math.PI + 0.55));
+          world.spawnSmoke(this.x - 10, this.y - 26, -20, -22, 4.0, true);
+          audio.playMissileLaunch();
+        }
+      }
+
+      if (this.stateTimer <= 0) {
+        this.state = 'whip';
+        this.stateTimer = 3.0;
+        this.whipCd = 0.24;
+        this.whipTick = 0;
+      }
+    }
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.bossKrakenCore;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const rx = Math.round(this.x + this.recoil);
+    const ry = Math.round(this.y);
+    const muzzleX = rx - 24;
+    const muzzleY = ry - 4;
+
+    // Draw live animated whipping tentacles behind the hull
+    for (const pts of this.liveTentacles) {
+      drawMechanicalTentacle(ctx, pts, 5.2, this.state === 'whip' ? 1.15 : 0.8, 'magenta');
+    }
+
+    // Central plasma cannon telegraph / sweeping beam
+    if (this.state === 'beam_charge') {
+      const frac = 1 - clamp(this.stateTimer / 1.05, 0, 1);
+      drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, this.stateTimer <= 0.4, this.age, HYDRA_MAGENTA_PALETTE);
+    } else if (this.state === 'beam_fire') {
+      const ratio = clamp(this.stateTimer / this.beamDuration, 0, 1);
+      const beamH = Math.max(6, Math.round(24 * Math.min(1, ratio * 4.0) * (0.92 + 0.1 * Math.sin(this.age * 55))));
+      drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, this.age, HYDRA_MAGENTA_PALETTE, this.beamSweep);
+    }
+
+    ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.bossKrakenCore || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.8;
+      ctx.drawImage(wm, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+      ctx.restore();
+    }
+  }
+}
+
+// =========================================================
+// STAGE 3 FINAL BOSS DUEL: VALKYRIE-X HYDRA (Rival Ace Mecha!)
+// High-speed aerial mech-vs-mech duel with twin-rail plasma rifle,
+// live animated backpack whip-tentacles, curling tendril curtains,
+// and an Overdrive Rival Rail-Laser Beam!
+// =========================================================
+
+class ValkyrieXHydraBoss {
+  constructor() {
+    this.name = 'FINAL BOSS: VALKYRIE-X HYDRA';
+    this.x = WIDTH + 80;
+    this.y = 112;
+    this.targetX = 368;
+    this.targetY = 112;
+    this.hp = 3800;
+    this.maxHp = 3800;
+    this.radius = 34;
+    this.age = 0;
+    this.hitFlash = 0;
+    this.phase = 1;
+    this.dyingTimer = 0;
+    this.dyingBlastCd = 0;
+    this.dead = false;
+
+    this.state = 'enter'; // 'enter' | 'rifle_dash' | 'tentacle_whip' | 'beam_charge' | 'beam_fire'
+    this.stateTimer = 1.4;
+    this.rifleCd = 0.35;
+    this.rifleBurst = 0;
+    this.whipCd = 0.18;
+    this.whipStep = 0;
+    this.dashCd = 1.6;
+    this.recoil = 0;
+    this.muzzleFlash = 0;
+    this.beamDuration = 1.05;
+    this.lockedBeamY = null;
+    this.afterimages = [];
+    this.afterimageCd = 0;
+    this.liveTentacles = [];
+  }
+
+  getHpRatio() {
+    return clamp(this.hp / this.maxHp, 0, 1);
+  }
+
+  getHudHealthRatio() {
+    return this.getHpRatio();
+  }
+
+  hitTest(x, y, r) {
+    if (this.dyingTimer > 0) return false;
+    return Math.abs(x - this.x) <= 34 + r && Math.abs(y - this.y) <= 30 + r;
+  }
+
+  takeDamage(dmg, world) {
+    if (this.dead || this.dyingTimer > 0) return;
+    this.hp -= dmg;
+    this.hitFlash = 0.07;
+
+    if (this.phase === 1 && this.hp <= this.maxHp * 0.5) {
+      this.phase = 2;
+      audio.playArmorBreak();
+      world.triggerHitstop(3);
+      world.triggerFlash(0.45, '#ff8040');
+      world.cancelEnemyBullets(60);
+      world.showBanner('VALKYRIE OVERDRIVE!', 'HYDRA TENTACLES & RAIL-LASER UNLEASHED!', 2.6);
+      this.state = 'beam_charge';
+      this.stateTimer = 1.02;
+      this.lockedBeamY = clamp(world.player.y, 52, TRAIN_DECK_Y - 34);
+      audio.playSiegeCharge?.(1.02);
+    }
+
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.dyingTimer = 2.0;
+      this.dyingBlastCd = 0.08;
+      world.enemyBullets.length = 0;
+      for (const e of world.enemies) {
+        if (e instanceof EnemyHomingMissile && !e.dead) {
+          e.dead = true;
+          world.spawnExplosion(e.x, e.y, 8, false);
+        }
+      }
+      world.triggerHitstop(3);
+      world.triggerFlash(0.45, '#ffffff');
+      audio.playArmorBreak();
+      world.showBanner('VALKYRIE-X DOWN!', 'REACTOR CITADEL LIBERATED!', 2.8);
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 18);
+    if (this.muzzleFlash > 0) this.muzzleFlash -= dt;
+
+    for (let i = this.afterimages.length - 1; i >= 0; i--) {
+      this.afterimages[i].life -= dt;
+      if (this.afterimages[i].life <= 0) this.afterimages.splice(i, 1);
+    }
+
+    if (this.dyingTimer > 0) {
+      this.dyingTimer -= dt;
+      this.y += 12 * dt;
+      this.dyingBlastCd -= dt;
+      if (this.dyingBlastCd <= 0) {
+        this.dyingBlastCd = 0.2;
+        world.spawnExplosion(
+          this.x + (Math.random() - 0.5) * 76,
+          this.y + (Math.random() - 0.5) * 56,
+          13,
+          false
+        );
+      }
+      if (this.dyingTimer <= 0) {
+        this.dead = true;
+        world.cancelEnemyBullets(100);
+        world.spawnExplosion(this.x, this.y, 30, true);
+        world.registerKill(this.x, this.y, 25000, 'ACE DUEL WON!');
+        world.clearTime = world.stageTime;
+        world.victoryDelay = 1.8;
+        world.player.invulnTimer = Math.max(world.player.invulnTimer, 2.2);
+      }
+      return;
+    }
+
+    // Update 2 live animated mechanical whip-tentacles sprouting from Valkyrie-X's backpack!
+    const isWhip = this.state === 'tentacle_whip';
+    const amp = isWhip ? (this.phase === 2 ? 0.65 : 0.52) : 0.30;
+    const freq = isWhip ? 5.6 : 3.6;
+    this.liveTentacles = [
+      computeTentaclePoints(this.x + 16, this.y - 14, 7, 9.5, -Math.PI * 0.72, amp, 3.0, this.age * freq),
+      computeTentaclePoints(this.x + 14, this.y + 8, 7, 9.5, Math.PI * 0.78, amp, 3.0, this.age * freq + Math.PI),
+    ];
+
+    // Thruster afterimages during high-speed rival dashes
+    this.afterimageCd -= dt;
+    const distToTarget = Math.hypot(this.targetX - this.x, this.targetY - this.y);
+    if (distToTarget > 18 && this.afterimageCd <= 0) {
+      this.afterimageCd = 0.055;
+      this.afterimages.push({ x: this.x, y: this.y, life: 0.24, maxLife: 0.24 });
+    }
+
+    // Smooth agile rival ace flight movement
+    const moveSpd = this.state === 'beam_charge' || this.state === 'beam_fire' ? 7.5 : this.phase === 2 ? 4.8 : 3.8;
+    this.x += (this.targetX - this.x) * Math.min(1, dt * moveSpd);
+    this.y += (this.targetY - this.y) * Math.min(1, dt * moveSpd);
+
+    this.stateTimer -= dt;
+
+    if (this.state === 'enter') {
+      this.targetX = 368;
+      this.targetY = 112;
+      if (this.stateTimer <= 0) {
+        this.state = 'rifle_dash';
+        this.stateTimer = 3.2;
+        this.rifleCd = 0.35;
+        this.dashCd = 1.25;
+      }
+    } else if (this.state === 'rifle_dash') {
+      // Athletic mech-vs-mech aerial repositioning + twin-rail rifle bursts + seeker missile
+      this.dashCd -= dt;
+      if (this.dashCd <= 0) {
+        this.dashCd = this.phase === 2 ? 1.15 : 1.45;
+        this.targetX = 335 + Math.random() * 62;
+        this.targetY = clamp(world.player.y + (Math.random() < 0.5 ? -44 : 44), 48, TRAIN_DECK_Y - 38);
+        if (countActiveMissiles(world) < 2) {
+          audio.playMissileLock?.();
+          world.enemies.push(new EnemyHomingMissile(this.x + 12, this.y - 16, Math.PI + 0.55));
+          audio.playMissileLaunch();
+        }
+      }
+
+      this.rifleCd -= dt;
+      if (this.rifleCd <= 0) {
+        this.rifleCd = this.phase === 2 ? 0.58 : 0.72;
+        this.recoil = 4.2;
+        this.muzzleFlash = 0.11;
+        const rx = this.x - 42;
+        const ry = this.y - 1;
+        const aim = Math.atan2(world.player.y - ry, world.player.x - rx);
+        // Twin-rail rifle fires crisp 3-shot aimed tracer bursts!
+        for (const off of [-0.16, 0, 0.16]) {
+          world.spawnEnemyBullet(rx, ry, Math.cos(aim + off) * 148, Math.sin(aim + off) * 148, 'tracer', 3.5);
+        }
+      }
+
+      if (this.stateTimer <= 0) {
+        this.state = 'tentacle_whip';
+        this.stateTimer = this.phase === 2 ? 3.2 : 2.9;
+        this.whipCd = 0.2;
+        this.whipStep = 0;
+        this.targetX = 374;
+        this.targetY = 114;
+      }
+    } else if (this.state === 'tentacle_whip') {
+      // Hover mid-arena while her 2 animated backpack tentacles lash curling plasma-tendril ribbons!
+      this.targetY = 114 + Math.sin(this.age * 1.6) * 28;
+      this.whipCd -= dt;
+      if (this.whipCd <= 0) {
+        this.whipCd = this.phase === 2 ? 0.18 : 0.22;
+        this.whipStep++;
+        const wave = Math.sin(this.whipStep * 0.44) * 0.68;
+        const spd = this.phase === 2 ? 132 : 122;
+        for (let k = 0; k < 2; k++) {
+          const pts = this.liveTentacles[k];
+          const tip = pts[pts.length - 1];
+          // Symmetric curling tentacle ribbons with a clean weave corridor down the center & flanks!
+          const ang = Math.PI + (k === 0 ? 0.22 + wave : -0.22 - wave);
+          world.spawnEnemyBullet(
+            tip.x,
+            tip.y,
+            Math.cos(ang) * spd,
+            Math.sin(ang) * spd,
+            k === 0 ? 'magenta' : 'cyan',
+            3.5
+          );
+        }
+      }
+
+      if (this.stateTimer <= 0) {
+        if (this.phase === 2) {
+          this.state = 'beam_charge';
+          this.stateTimer = 0.98;
+          this.lockedBeamY = clamp(world.player.y, 48, TRAIN_DECK_Y - 32);
+          this.targetX = 386;
+          this.targetY = this.lockedBeamY;
+          audio.playSiegeCharge?.(0.98);
+          world.addFloatingText(this.x - 24, this.y - 36, 'RAIL-LASER DUEL!', '#ffaa33', 1.0);
+        } else {
+          this.state = 'rifle_dash';
+          this.stateTimer = 3.2;
+          this.rifleCd = 0.45;
+          this.dashCd = 0.35;
+        }
+      }
+    } else if (this.state === 'beam_charge') {
+      this.targetX = 386;
+      if (this.lockedBeamY !== null) this.targetY = this.lockedBeamY;
+      if (this.stateTimer <= 0) {
+        this.state = 'beam_fire';
+        this.beamDuration = 0.95;
+        this.stateTimer = this.beamDuration;
+        this.recoil = 7.0;
+        audio.playSiegeFire?.(this.beamDuration);
+        world.addShake(9.0, -1, 0);
+        world.triggerFlash(0.24, '#ffd080');
+      }
+    } else if (this.state === 'beam_fire') {
+      const muzzleX = this.x - 42;
+      const muzzleY = this.y - 1;
+      const p = world.player;
+      if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
+        if (p.x < muzzleX && Math.abs(p.y - muzzleY) <= 15) {
+          p.takeHit(p.x, muzzleY, 'bullet');
+        }
+      }
+      if (this.stateTimer <= 0) {
+        this.lockedBeamY = null;
+        this.state = 'rifle_dash';
+        this.stateTimer = 3.0;
+        this.rifleCd = 0.5;
+        this.dashCd = 0.4;
+      }
+    }
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.bossValkyrieHydra;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const rx = Math.round(this.x + this.recoil);
+    const ry = Math.round(this.y);
+    const muzzleX = rx - 42;
+    const muzzleY = ry - 1;
+
+    // Rival jet-dash afterimages
+    for (const a of this.afterimages) {
+      const alpha = (a.life / a.maxLife) * 0.42;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(spr, Math.round(a.x - sw / 2), Math.round(a.y - sh / 2), sw, sh);
+      ctx.restore();
+    }
+
+    // Live animated backpack mechanical whip-tentacles!
+    for (const pts of this.liveTentacles) {
+      drawMechanicalTentacle(ctx, pts, 4.4, this.state === 'tentacle_whip' ? 1.25 : 0.85, 'magenta');
+    }
+
+    // Phase 2 Rival Charged Rail-Laser Telegraph / Beam from twin-rail rifle muzzle
+    if (this.state === 'beam_charge') {
+      const frac = 1 - clamp(this.stateTimer / 1.0, 0, 1);
+      drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, this.stateTimer <= 0.38, this.age, SIEGE_AMBER_PALETTE);
+    } else if (this.state === 'beam_fire') {
+      const ratio = clamp(this.stateTimer / this.beamDuration, 0, 1);
+      const beamH = Math.max(6, Math.round(24 * Math.min(1, ratio * 4.0) * (0.92 + 0.1 * Math.sin(this.age * 55))));
+      drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, this.age, SIEGE_AMBER_PALETTE, 0);
+    }
+
+    // Overdrive aura ring in Phase 2
+    if (this.phase === 2 && this.dyingTimer <= 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const aura = ctx.createRadialGradient(rx, ry, 6, rx, ry, 42);
+      aura.addColorStop(0, 'rgba(255, 160, 60, 0.28)');
+      aura.addColorStop(0.55, 'rgba(255, 60, 130, 0.16)');
+      aura.addColorStop(1, 'rgba(255, 40, 100, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+
+    // Twin-rail rifle muzzle flash
+    if (this.muzzleFlash > 0) {
+      const mf = world.sprites.fxMuzzleFlash;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = clamp(this.muzzleFlash / 0.11, 0, 1);
+      ctx.translate(muzzleX, muzzleY);
+      ctx.scale(-1, 1);
+      if (mf) {
+        const fw = mf.width * 0.42;
+        const fh = mf.height * 0.42;
+        ctx.drawImage(mf, -4, -fh / 2, fw, fh);
+      }
+      ctx.restore();
+    }
+
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.bossValkyrieHydra || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.8;
+      ctx.drawImage(wm, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+      ctx.restore();
+    }
+  }
+}
+
+// =========================================================
+// STAGE 3 DIRECTOR: "REACTOR CITADEL"
+// =========================================================
+
+export class Stage3Director {
+  constructor() {
+    this.stageNum = 3;
+    this.stageTitle = 'STAGE 3 · REACTOR CITADEL';
+    this.scrollFar = 0;
+    this.scrollMid = 0;
+    this.scrollTrain = 0;
+
+    this.phase = 0;
+    this.waveTimer = 1.4;
+    this.turretTimer = 5.4;
+    this.supplyTimer = 13.5;
+    this.firstWheelSpawned = false;
+    this.wheelSpinToggle = 1;
+    this.krakenSpawned = false;
+    this.krakenDefeated = false;
+    this.valkyrieSpawned = false;
+    this.sectionName = 'CONDUIT BREACH';
+  }
+
+  spawnHydraWheel(world, count = 6, targetX = 352, targetY = 108, radius = 48) {
+    const spinDir = this.wheelSpinToggle;
+    this.wheelSpinToggle *= -1;
+    const hub = {
+      startX: targetX + 44,
+      startY: -radius - 26,
+      x: targetX + 44,
+      y: -radius - 26,
+      targetX,
+      targetY,
+      radius,
+      angle: 0,
+      spinSpeed: spinDir * 2.0,
+      age: 0,
+      lastTick: -1,
+      globalFireCd: 0.44,
+      aliveCount: count,
+      bonusAwarded: false,
+    };
+    for (let i = 0; i < count; i++) {
+      world.enemies.push(new HydraWheelDrone(hub, i, count));
+    }
+  }
+
+  update(dt, world) {
+    this.scrollFar = (this.scrollFar + 22 * dt) % (WIDTH * 2);
+    this.scrollMid = (this.scrollMid + 110 * dt) % 220;
+    const deckW = (world && world.sprites && world.sprites.citadelDeck ? world.sprites.citadelDeck.width * 0.5 : 190) - 2;
+    this.scrollTrain = (this.scrollTrain + 245 * dt) % deckW;
+
+    if (world.stageClear || world.gameOver) return;
+
+    // Periodic Floating Supply Crates
+    this.supplyTimer -= dt;
+    if (this.supplyTimer <= 0) {
+      this.supplyTimer = 14.5 + Math.random() * 3.5;
+      const needHp = world.player.hp <= 3;
+      const needPwr = world.player.weaponLevel < 3;
+      const dropType = needHp && (!needPwr || Math.random() < 0.7) ? 'health' : needPwr ? 'power' : 'health';
+      world.enemies.push(new FloatingSupplyCrate(WIDTH + 22, 54 + Math.random() * 124, dropType));
+    }
+
+    const t = world.stageTime;
+
+    // PHASE 1: 0:00–0:38 (CONDUIT BREACH)
+    if (t < 38) {
+      if (this.phase !== 1) {
+        this.phase = 1;
+        this.sectionName = 'CONDUIT BREACH';
+        world.showBanner('STAGE 3: REACTOR CITADEL', 'SECTOR 1 // CONDUIT BREACH', 2.8);
+      }
+      if (t < 36.0) {
+        this.waveTimer -= dt;
+        if (this.waveTimer <= 0) {
+          this.waveTimer = 2.6;
+          const roll = Math.random();
+          const serpents = countActiveByClass(world, ConduitTentacleSerpent);
+          const wheels = countActiveByClass(world, HydraWheelDrone);
+          const vipers = countActiveByClass(world, ViperMissileCarrier);
+          if (!this.firstWheelSpawned && t >= 10.0 && wheels === 0) {
+            this.firstWheelSpawned = true;
+            this.waveTimer = 3.2;
+            this.spawnHydraWheel(world, 6, 354, 108, 48);
+          } else if (t > 6 && roll < 0.34 && serpents < 2) {
+            world.enemies.push(new ConduitTentacleSerpent(62 + Math.random() * 88, 28 + Math.random() * 16));
+          } else if (t > 16 && roll < 0.56 && vipers < 1) {
+            world.enemies.push(new ViperMissileCarrier(62 + Math.random() * 64));
+          } else if (t > 18 && roll < 0.74 && wheels === 0) {
+            this.waveTimer = 3.1;
+            this.spawnHydraWheel(world, 5, 346 + Math.random() * 24, 96 + Math.random() * 24, 46);
+          } else {
+            const yBase = 54 + Math.random() * 100;
+            const dir = yBase < TRAIN_DECK_Y * 0.5 ? 1 : -1;
+            for (let i = 0; i < 3; i++) {
+              world.enemies.push(new HydraSentinelDrone(WIDTH + 20 + i * 32, clamp(yBase + (i - 1) * 22, 38, TRAIN_DECK_Y - 30), dir));
+            }
+          }
+        }
+        this.turretTimer -= dt;
+        if (this.turretTimer <= 0) {
+          this.turretTimer = 6.8 + Math.random() * 2.0;
+          if (countActiveByClass(world, CitadelWhipTurret) < 1) {
+            world.enemies.push(new CitadelWhipTurret(WIDTH + 28));
+          }
+        }
+      }
+      return;
+    }
+
+    // PHASE 2: 0:38–1:12 (TENDRIL CORRIDOR)
+    if (t < 72) {
+      if (this.phase !== 2) {
+        this.phase = 2;
+        this.sectionName = 'TENDRIL CORRIDOR';
+        world.showBanner('SECTOR 2 // TENDRIL CORRIDOR', 'SEVER CONDUIT TENTACLES!', 2.5);
+      }
+      if (t < 69.0) {
+        this.waveTimer -= dt;
+        if (this.waveTimer <= 0) {
+          this.waveTimer = 2.45;
+          const roll = Math.random();
+          const serpents = countActiveByClass(world, ConduitTentacleSerpent);
+          const wheels = countActiveByClass(world, HydraWheelDrone);
+          const vipers = countActiveByClass(world, ViperMissileCarrier);
+          if (roll < 0.30 && wheels === 0) {
+            this.waveTimer = 3.0;
+            this.spawnHydraWheel(world, 6, 348 + Math.random() * 24, 102 + Math.random() * 22, 50);
+          } else if (roll < 0.62 && serpents < 2) {
+            world.enemies.push(new ConduitTentacleSerpent(54 + Math.random() * 44, 30));
+            world.enemies.push(new ConduitTentacleSerpent(132 + Math.random() * 28, 24));
+          } else if (roll < 0.80 && vipers < 2) {
+            world.enemies.push(new ViperMissileCarrier(56 + Math.random() * 72));
+          } else {
+            const yBase = 52 + Math.random() * 98;
+            for (let i = 0; i < 4; i++) {
+              world.enemies.push(new HydraSentinelDrone(WIDTH + 20 + i * 28, clamp(yBase + (i - 1.5) * 18, 36, TRAIN_DECK_Y - 30), i % 2 === 0 ? 1 : -1));
+            }
+          }
+        }
+        this.turretTimer -= dt;
+        if (this.turretTimer <= 0) {
+          this.turretTimer = 6.2 + Math.random() * 2.0;
+          if (countActiveByClass(world, CitadelWhipTurret) < 2) {
+            world.enemies.push(new CitadelWhipTurret(WIDTH + 28));
+          }
+        }
+      }
+      return;
+    }
+
+    // PHASE 3: MID-BOSS — KRAKEN-09 SIEGE OCTOPOD
+    if (!this.krakenDefeated) {
+      if (this.phase !== 3) {
+        this.phase = 3;
+        this.sectionName = 'KRAKEN INTERCEPT';
+        audio.playMidBossWarning();
+        world.showBanner('WARNING // KRAKEN-09', 'WEAVE THROUGH TENTACLE RIBBONS!', 2.8);
+      }
+      if (!this.krakenSpawned) {
+        this.krakenSpawned = true;
+        const mb = new Kraken09MidBoss();
+        world.enemies.push(mb);
+        world.activeBoss = mb;
+      } else if (!world.activeBoss || world.activeBoss.dead) {
+        this.krakenDefeated = true;
+        world.activeBoss = null;
+        world.stageTime = Math.max(world.stageTime, 102);
+      }
+      return;
+    }
+
+    // PHASE 4: 1:42–2:08 (INNER REACTOR APPROACH)
+    if (t < 128) {
+      if (this.phase !== 4) {
+        this.phase = 4;
+        this.sectionName = 'INNER REACTOR';
+        this.waveTimer = 2.0;
+        world.showBanner('SECTOR 4 // INNER REACTOR', 'FINAL DUEL INBOUND — HOLD FAST!', 2.5);
+      }
+      if (t < 125.0) {
+        this.waveTimer -= dt;
+        if (this.waveTimer <= 0) {
+          this.waveTimer = 2.3;
+          const roll = Math.random();
+          const serpents = countActiveByClass(world, ConduitTentacleSerpent);
+          const wheels = countActiveByClass(world, HydraWheelDrone);
+          const turrets = countActiveByClass(world, CitadelWhipTurret);
+          if (roll < 0.30 && wheels === 0) {
+            this.waveTimer = 2.9;
+            this.spawnHydraWheel(world, 6, 344 + Math.random() * 24, 100 + Math.random() * 22, 50);
+          } else if (roll < 0.62 && serpents < 2) {
+            world.enemies.push(new ConduitTentacleSerpent(60 + Math.random() * 88, 34));
+            if (turrets < 2) world.enemies.push(new CitadelWhipTurret(WIDTH + 34));
+          } else {
+            for (let i = 0; i < 4; i++) {
+              world.enemies.push(new HydraSentinelDrone(WIDTH + 20 + i * 26, 46 + i * 36, i % 2 === 0 ? 1 : -1));
+            }
+          }
+        }
+      }
+      return;
+    }
+
+    // PHASE 5: FINAL BOSS DUEL — VALKYRIE-X HYDRA
+    if (this.phase !== 5) {
+      this.phase = 5;
+      this.sectionName = 'RIVAL ACE DUEL';
+      audio.setMusicMode('boss');
+      audio.playMidBossWarning();
+      world.showBanner('WARNING // VALKYRIE-X HYDRA', 'RIVAL ACE MECHA DUEL!', 3.0);
+    }
+    if (!this.valkyrieSpawned) {
+      this.valkyrieSpawned = true;
+      const boss = new ValkyrieXHydraBoss();
+      world.enemies.push(boss);
+      world.activeBoss = boss;
+    }
+  }
+
+  renderBackground(ctx, world) {
+    // 1. Hand-Drawn Stage 3 Cavernous Reactor Citadel Backdrop (seamless mirror-scroll!)
+    if (world.sprites && world.sprites.bgReactorCitadel) {
+      const bg = world.sprites.bgReactorCitadel;
+      const off = Math.floor(this.scrollFar) % (WIDTH * 2);
+      const drawMirrored = (xPos, mirrored) => {
+        if (xPos + WIDTH < 0 || xPos > WIDTH) return;
+        ctx.save();
+        if (mirrored) {
+          ctx.translate(xPos + WIDTH, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(bg, 0, 0, WIDTH, HEIGHT);
+        } else {
+          ctx.drawImage(bg, xPos, 0, WIDTH, HEIGHT);
+        }
+        ctx.restore();
+      };
+      drawMirrored(-off, false);
+      drawMirrored(WIDTH - off, true);
+      drawMirrored(WIDTH * 2 - off, false);
+    } else {
+      ctx.fillStyle = '#120d16';
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    }
+
+    // 2. Subtle pulsing molten reactor underglow rising from the abyss below the gantry
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const glowGrad = ctx.createLinearGradient(0, TRAIN_DECK_Y - 24, 0, HEIGHT);
+    glowGrad.addColorStop(0, 'rgba(255, 70, 20, 0)');
+    glowGrad.addColorStop(0.6, 'rgba(255, 80, 25, 0.14)');
+    glowGrad.addColorStop(1, 'rgba(255, 110, 35, 0.24)');
+    ctx.fillStyle = glowGrad;
+    ctx.fillRect(0, TRAIN_DECK_Y - 24, WIDTH, HEIGHT - (TRAIN_DECK_Y - 24));
+    ctx.restore();
+
+    // 3. Grounded Reactor Citadel Gantry Deck along TRAIN_DECK_Y!
+    if (world.sprites && world.sprites.citadelDeck) {
+      const deck = world.sprites.citadelDeck;
+      const dw = deck.width * 0.5;
+      const dh = deck.height * 0.5;
+      const step = Math.max(64, dw - 2);
+      const scroll = Math.floor(this.scrollTrain) % step;
+      const dy = Math.round(TRAIN_DECK_Y - 4);
+      for (let x = -scroll - step; x < WIDTH + step; x += step) {
+        ctx.drawImage(deck, Math.round(x), dy, Math.round(dw), Math.round(dh));
+      }
+    }
+  }
+}

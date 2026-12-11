@@ -488,19 +488,25 @@ export class UiController {
           ? 'WEAKPOINT: REAR YELLOW FUEL TANK'
           : world.activeBoss.name.includes('TITAN')
             ? 'JUMP OVER, THEN DUCK UNDER SWEEPING BEAM!'
-            : world.activeBoss.name.includes('DREADNOUGHT')
-              ? world.activeBoss.phase === 1
-                ? 'PHASE 1 · DESTROY WING TURBINES'
-                : 'PHASE 2 · DESTROY TWIN BOW CORES'
-              : world.activeBoss.phase === 1
-                ? 'PHASE 1 · SHEAR OFF WEAPON MOUNTS'
-                : 'PHASE 2 · DESTROY EXPOSED REACTOR CORE';
+            : world.activeBoss.name.includes('KRAKEN')
+              ? 'WEAVE TENTACLE RIBBONS & CORE PLASMA BEAM!'
+              : world.activeBoss.name.includes('VALKYRIE')
+                ? world.activeBoss.phase === 1
+                  ? 'PHASE 1 · RIVAL ACE DUEL — DODGE HYDRA WHIPS'
+                  : 'PHASE 2 · OVERDRIVE — DODGE RAIL-LASER DUEL!'
+                : world.activeBoss.name.includes('DREADNOUGHT')
+                  ? world.activeBoss.phase === 1
+                    ? 'PHASE 1 · DESTROY WING TURBINES'
+                    : 'PHASE 2 · DESTROY TWIN BOW CORES'
+                  : world.activeBoss.phase === 1
+                    ? 'PHASE 1 · SHEAR OFF WEAPON MOUNTS'
+                    : 'PHASE 2 · DESTROY EXPOSED REACTOR CORE';
     } else {
       this.elCenterBox.classList.remove('boss-mode');
       this.elProgressFill.classList.remove('boss-hp');
       this.elSectorName.textContent = stage.sectionName;
       this.elStageTime.textContent = formatTime(world.stageTime);
-      const totalDur = stage.stageNum === 2 ? 140 : 165;
+      const totalDur = stage.stageNum === 3 ? 132 : stage.stageNum === 2 ? 140 : 165;
       const pct = clamp((world.stageTime / totalDur) * 100, 0, 100);
       this.elProgressFill.style.width = `${pct.toFixed(1)}%`;
       this.elSectorSub.textContent = stage.stageTitle || 'STAGE 1 · SCRAPYARD EXPRESS';
@@ -544,23 +550,36 @@ export class UiController {
   }
 
   showResults(world, isGameOver) {
-    const isStage1Clear = !isGameOver && (world.stageNum || 1) === 1;
+    const stageNum = world.stageNum || 1;
+    const hasNextStage = !isGameOver && stageNum < 3;
     this.elResultsCard.classList.toggle('gameover', isGameOver);
     this.elResultsHeader.textContent = isGameOver
       ? 'MECH DESTROYED // SORTIE FAILED'
-      : world.stageNum === 2
-        ? 'STAGE 2 CLEAR // SKY FOUNDRY CONQUERED!'
-        : 'STAGE 1 CLEAR // SCRAPYARD EXPRESS';
+      : stageNum === 3
+        ? 'ALL STAGES CLEAR // REACTOR CITADEL LIBERATED!'
+        : stageNum === 2
+          ? 'STAGE 2 CLEAR // SKY FOUNDRY CONQUERED!'
+          : 'STAGE 1 CLEAR // SCRAPYARD EXPRESS';
 
     const elNextBtn = document.getElementById('btn-results-next');
     const elRestartBtn = document.getElementById('btn-results-restart');
     const elFooter = document.getElementById('results-footer');
-    if (elNextBtn) elNextBtn.classList.toggle('hidden', !isStage1Clear);
-    if (elRestartBtn) elRestartBtn.classList.toggle('primary', !isStage1Clear);
+    if (elNextBtn) {
+      elNextBtn.classList.toggle('hidden', !hasNextStage);
+      if (stageNum === 1) {
+        elNextBtn.textContent = '▶ STAGE 2: SKY FOUNDRY [ENTER]';
+      } else if (stageNum === 2) {
+        elNextBtn.textContent = '▶ STAGE 3: REACTOR CITADEL [ENTER]';
+      }
+    }
+    if (elRestartBtn) elRestartBtn.classList.toggle('primary', !hasNextStage);
     if (elFooter) {
-      elFooter.innerHTML = isStage1Clear
-        ? 'PRESS [ENTER] FOR STAGE 2: SKY FOUNDRY · [R] RETRY STAGE 1<span>PRESS [L] TO CHANGE MECH</span>'
-        : 'PRESS [R] OR [ENTER] FOR INSTANT RESTART<span>PRESS [L] TO CHANGE MECH</span>';
+      elFooter.innerHTML =
+        stageNum === 1 && hasNextStage
+          ? 'PRESS [ENTER] FOR STAGE 2: SKY FOUNDRY · [R] RETRY STAGE 1<span>PRESS [L] TO CHANGE MECH</span>'
+          : stageNum === 2 && hasNextStage
+            ? 'PRESS [ENTER] FOR STAGE 3: REACTOR CITADEL · [R] RETRY STAGE 2<span>PRESS [L] TO CHANGE MECH</span>'
+            : 'PRESS [R] OR [ENTER] FOR INSTANT RESTART<span>PRESS [L] TO CHANGE MECH</span>';
     }
 
     const stats = [
