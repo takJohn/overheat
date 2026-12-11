@@ -1064,6 +1064,69 @@ class CeilingSeekerPod {
 // curling bullet-tendril waves, and a sweeping core plasma beam!
 // =========================================================
 
+// 16-bit Neo-Geo raster-strip wave displacement for Kraken-09's 4 hand-drawn tentacles (0 at dome sockets, fluid wave at claws!)
+function krakenTentacleWaveY(u, age, isWhip) {
+  if (u >= 0.64) return 0;
+  const t = clamp((0.64 - u) / 0.64, 0, 1);
+  const amp = (isWhip ? 8.5 : 4.8) * Math.pow(t, 1.45);
+  const freq = isWhip ? 7.4 : 3.6;
+  return Math.sin(age * freq - t * 4.4) * amp;
+}
+
+// Helper to draw Kraken-09 (or its white hit-flash mask) with seamless animated raster-strip tentacles
+function drawKrakenAnimated(ctx, img, sw, sh, age, isWhip) {
+  const srcW = img.width;
+  const srcH = img.height;
+  const splitU = 0.28; // Left of cannon muzzle (tentacles only)
+  const anchorU = 0.64; // Rear underside socket anchor
+  const domeCutV = 0.58; // Below cannon & visor (lower tentacles)
+  const x0 = -sw / 2;
+  const y0 = -sh / 2;
+  const stripPx = 2; // 2 logical px strips (4 native px) for silky 60fps Neo-Geo wave
+
+  // 1. Rigid right dome (u >= anchorU, full height) + rigid upper dome/cannon (splitU <= u < anchorU, v < domeCutV)
+  const sxAnchor = Math.floor(srcW * anchorU);
+  const dxAnchor = x0 + sw * anchorU;
+  ctx.drawImage(img, sxAnchor, 0, srcW - sxAnchor, srcH, dxAnchor, y0, sw * (1 - anchorU), sh);
+
+  const sxSplit = Math.floor(srcW * splitU);
+  const syCut = Math.floor(srcH * domeCutV);
+  const dxSplit = x0 + sw * splitU;
+  ctx.drawImage(img, sxSplit, 0, sxAnchor - sxSplit, syCut, dxSplit, y0, sw * (anchorU - splitU), sh * domeCutV);
+
+  // 2. Waving lower tentacle arms (splitU <= u < anchorU, v >= domeCutV)
+  const midStartX = sw * splitU;
+  const midEndX = sw * anchorU;
+  for (let lx = midStartX; lx < midEndX; lx += stripPx) {
+    const w = Math.min(stripPx, midEndX - lx);
+    const u = (lx + w * 0.5) / sw;
+    const dy = krakenTentacleWaveY(u, age, isWhip);
+    const sx = (lx / sw) * srcW;
+    const sStripW = (w / sw) * srcW;
+    ctx.drawImage(
+      img,
+      sx,
+      syCut,
+      sStripW,
+      srcH - syCut,
+      x0 + lx,
+      y0 + sh * domeCutV + dy,
+      w + 0.4,
+      sh * (1 - domeCutV)
+    );
+  }
+
+  // 3. Waving front tentacle claws & forearms (0 <= u < splitU, full height)
+  for (let lx = 0; lx < midStartX; lx += stripPx) {
+    const w = Math.min(stripPx, midStartX - lx);
+    const u = (lx + w * 0.5) / sw;
+    const dy = krakenTentacleWaveY(u, age, isWhip);
+    const sx = (lx / sw) * srcW;
+    const sStripW = (w / sw) * srcW;
+    ctx.drawImage(img, sx, 0, sStripW, srcH, x0 + lx, y0 + dy, w + 0.4, sh);
+  }
+}
+
 class Kraken09MidBoss {
   constructor() {
     this.name = 'MID-BOSS: KRAKEN-09';
@@ -1144,12 +1207,13 @@ class Kraken09MidBoss {
       world.spawnSmoke(this.x + 14, this.y - 18, -42, -16, 5.2);
     }
 
-    // Exact hand-drawn magenta plasma claw coordinates on boss_kraken_core.jpg (zero mismatched overlay tentacles!)
+    // Exact hand-drawn magenta plasma claw coordinates on boss_kraken_core.jpg, synced to live raster-strip tentacle wave!
+    const isWhip = this.state === 'whip' || this.state === 'lash';
     this.clawTips = [
-      { x: this.x - 44, y: this.y - 4 },
-      { x: this.x - 36, y: this.y + 11 },
-      { x: this.x - 40, y: this.y + 23 },
-      { x: this.x - 20, y: this.y + 30 },
+      { x: this.x - 44, y: this.y - 4 + krakenTentacleWaveY(0.08, this.age, isWhip), ox: -44, oy: -4, u: 0.08 },
+      { x: this.x - 36, y: this.y + 11 + krakenTentacleWaveY(0.14, this.age, isWhip), ox: -36, oy: 11, u: 0.14 },
+      { x: this.x - 40, y: this.y + 23 + krakenTentacleWaveY(0.11, this.age, isWhip), ox: -40, oy: 23, u: 0.11 },
+      { x: this.x - 20, y: this.y + 30 + krakenTentacleWaveY(0.32, this.age, isWhip), ox: -20, oy: 30, u: 0.32 },
     ];
 
     this.stateTimer -= dt;
@@ -1307,49 +1371,15 @@ class Kraken09MidBoss {
       drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, this.age, HYDRA_MAGENTA_PALETTE, this.beamSweep);
     }
 
-    // Articulated Kraken-09 animation: whipping lower tentacle cluster + breathing/recoiling armored dome!
-    const parts = world.sprites.krakenParts;
+    // Fluid 16-bit Neo-Geo raster-strip tentacle wave animation + subtle breathing dome!
+    const isWhip = this.state === 'whip' || this.state === 'lash';
     const breathe = Math.sin(this.age * 4.5);
-    const sway = this.state === 'beam_fire' ? this.beamSweep * 0.25 : Math.sin(this.age * 2.4) * 0.055;
+    const sway = this.state === 'beam_fire' ? this.beamSweep * 0.25 : Math.sin(this.age * 2.4) * 0.04;
     ctx.save();
-    ctx.translate(rx, ry);
+    ctx.translate(rx, Math.round(ry + breathe * 1.4));
     ctx.rotate(sway);
 
-    if (parts) {
-      const isWhip = this.state === 'whip' || this.state === 'lash';
-      const tentWhip = Math.sin(this.age * (isWhip ? 8.5 : 4.2)) * (isWhip ? 0.14 : 0.065);
-      const tentFlex = 1 + Math.cos(this.age * (isWhip ? 7.2 : 3.6)) * (isWhip ? 0.08 : 0.035);
-
-      // 1. Independently whipping & flexing 4-tentacle lower cluster
-      ctx.save();
-      ctx.translate(-sw * 0.1, sh * 0.06);
-      ctx.rotate(tentWhip);
-      ctx.scale(tentFlex, 1 / Math.sqrt(tentFlex));
-      ctx.drawImage(
-        parts.tentacles,
-        Math.round(-sw * 0.40),
-        Math.round(-sh * 0.20),
-        parts.tentacles.width * 0.5,
-        parts.tentacles.height * 0.5
-      );
-      ctx.restore();
-
-      // 2. Breathing, recoiling upper octopod dome + smokestacks
-      ctx.save();
-      ctx.translate(0, Math.round(breathe * 2.2));
-      ctx.scale(1 + breathe * 0.025, 1 - breathe * 0.025);
-      ctx.drawImage(
-        parts.dome,
-        Math.round(-sw * 0.26),
-        Math.round(-sh * 0.5),
-        parts.dome.width * 0.5,
-        parts.dome.height * 0.5
-      );
-      ctx.restore();
-    } else {
-      ctx.scale(1 + breathe * 0.028, 1 - breathe * 0.025);
-      ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
-    }
+    drawKrakenAnimated(ctx, spr, sw, sh, this.age, isWhip);
 
     // Glowing amber cyclops visor flare (intensifies during beam charge!)
     ctx.save();
@@ -1369,15 +1399,17 @@ class Kraken09MidBoss {
       const wm = world.sprites.whiteMasks?.bossKrakenCore || spr;
       ctx.save();
       ctx.globalAlpha = 0.8;
-      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      drawKrakenAnimated(ctx, wm, sw, sh, this.age, isWhip);
       ctx.restore();
     }
-    // Pulsing plasma glow right inside the 4 hand-drawn tentacle claws when whipping/lashing
-    if (this.state === 'whip' || this.state === 'lash') {
+    // Pulsing plasma glow synced to all 4 waving hand-drawn tentacle claws when whipping/lashing
+    if (isWhip) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       const pulse = 0.65 + 0.35 * Math.sin(this.age * 22);
-      for (const [cx, cy] of [[-44, -4], [-36, 11], [-40, 23], [-20, 30]]) {
+      for (const tip of this.clawTips) {
+        const cx = tip.ox;
+        const cy = tip.oy + krakenTentacleWaveY(tip.u, this.age, true);
         const cg = ctx.createRadialGradient(cx, cy, 1, cx, cy, 8 * pulse);
         cg.addColorStop(0, '#ffffff');
         cg.addColorStop(0.5, 'rgba(255, 70, 195, 0.85)');
@@ -1401,8 +1433,18 @@ class Kraken09MidBoss {
 // Hydra Core Wall's 4 giant magenta claws fire curling tendril waves!
 // =========================================================
 
+// 16-bit Neo-Geo raster-strip wave displacement for the Hydra Core Wall's 4 giant tentacles (0 at wall socket, fluid wave at claws!)
+function hydraWallWaveY(u, isLower, time, firing) {
+  if (u >= 0.50) return 0;
+  const t = clamp((0.50 - u) / 0.50, 0, 1);
+  const amp = (firing ? 10.5 : 6.0) * Math.pow(t, 1.35);
+  const freq = firing ? 6.8 : 3.2;
+  const phase = isLower ? 2.15 : 0.0;
+  return Math.sin(time * freq - t * 3.8 + phase) * amp;
+}
+
 // Shared pixel-aligned layout for the right-anchored Hydra Core Wall (704x396 native -> 632x396 tight-cropped)
-function computeHydraWallLayout(world, progress) {
+function computeHydraWallLayout(world, progress, time = 0, firing = false) {
   const spr = world && world.sprites ? world.sprites.bossHydraWall : null;
   if (!spr || progress <= 0) return null;
   const wallW = spr.width * 0.5;
@@ -1413,13 +1455,56 @@ function computeHydraWallLayout(world, progress) {
   const wallX = targetX + (1 - ease) * (wallW + 24);
   const wallY = Math.round(20 + (TRAIN_DECK_Y - 18 - wallH) * 0.5);
   const claws = [
-    { x: wallX + wallW * 0.223, y: wallY + wallH * 0.155 }, // Top claw
-    { x: wallX + wallW * 0.067, y: wallY + wallH * 0.355 }, // Upper-mid claw
-    { x: wallX + wallW * 0.162, y: wallY + wallH * 0.650 }, // Lower-mid claw
-    { x: wallX + wallW * 0.240, y: wallY + wallH * 0.875 }, // Bottom claw
+    { x: wallX + wallW * 0.223, y: wallY + wallH * 0.155 + hydraWallWaveY(0.223, false, time, firing) }, // Top claw
+    { x: wallX + wallW * 0.067, y: wallY + wallH * 0.355 + hydraWallWaveY(0.067, false, time, firing) }, // Upper-mid claw
+    { x: wallX + wallW * 0.162, y: wallY + wallH * 0.650 + hydraWallWaveY(0.162, true, time, firing) }, // Lower-mid claw
+    { x: wallX + wallW * 0.240, y: wallY + wallH * 0.875 + hydraWallWaveY(0.240, true, time, firing) }, // Bottom claw
   ];
   const core = { x: wallX + wallW * 0.670, y: wallY + wallH * 0.505 };
   return { spr, wallX, wallY, wallW, wallH, claws, core, ease };
+}
+
+// Helper to draw the Hydra Core Wall with rigid reactor bulkhead (u >= 0.50) & fluidly undulating upper/lower tentacle pairs!
+function drawHydraWallAnimated(ctx, wall, time, firing) {
+  const img = wall.spr;
+  const srcW = img.width;
+  const srcH = img.height;
+  const anchorU = 0.50;
+  const halfH = srcH * 0.5;
+  const logicalHalfH = wall.wallH * 0.5;
+  const wx = Math.round(wall.wallX);
+  const wy = Math.round(wall.wallY);
+  const stripPx = 2;
+
+  // 1. Rigid bolted armored reactor bulkhead & molten core eye (u >= 0.50)
+  const sxAnchor = Math.floor(srcW * anchorU);
+  ctx.drawImage(
+    img,
+    sxAnchor,
+    0,
+    srcW - sxAnchor,
+    srcH,
+    wx + wall.wallW * anchorU,
+    wy,
+    wall.wallW * (1 - anchorU),
+    wall.wallH
+  );
+
+  // 2. Undulating upper tentacle pair (v < 0.50) & counter-phased lower tentacle pair (v >= 0.50)
+  const tentEndX = wall.wallW * anchorU;
+  for (let lx = 0; lx < tentEndX; lx += stripPx) {
+    const w = Math.min(stripPx, tentEndX - lx);
+    const u = (lx + w * 0.5) / wall.wallW;
+    const sx = (lx / wall.wallW) * srcW;
+    const sStripW = (w / wall.wallW) * srcW;
+    const dyTop = hydraWallWaveY(u, false, time, firing);
+    const dyBot = hydraWallWaveY(u, true, time, firing);
+
+    // Upper pair
+    ctx.drawImage(img, sx, 0, sStripW, halfH, wx + lx, wy + dyTop, w + 0.4, logicalHalfH);
+    // Lower pair
+    ctx.drawImage(img, sx, halfH, sStripW, srcH - halfH, wx + lx, wy + logicalHalfH + dyBot, w + 0.4, logicalHalfH);
+  }
 }
 
 class ValkyrieXHydraBoss {
@@ -1822,7 +1907,7 @@ export class Stage3Director {
   }
 
   getHydraWallLayout(world) {
-    return computeHydraWallLayout(world, this.hydraWallProgress);
+    return computeHydraWallLayout(world, this.hydraWallProgress, this.hydraWallTime, this.hydraWallFiring);
   }
 
   spawnHydraWheel(world, count = 6, targetX = 352, targetY = 108, radius = 48) {
@@ -2088,13 +2173,7 @@ export class Stage3Director {
     // Drawn BEFORE the floor & ceiling gantries so its armored bulkhead tucks seamlessly into the chamber framing!
     const wall = this.getHydraWallLayout(world);
     if (wall) {
-      ctx.drawImage(
-        wall.spr,
-        Math.round(wall.wallX),
-        Math.round(wall.wallY),
-        Math.round(wall.wallW),
-        Math.round(wall.wallH)
-      );
+      drawHydraWallAnimated(ctx, wall, this.hydraWallTime, this.hydraWallFiring);
 
       // Pulsing molten amber-magenta reactor core eye glow
       ctx.save();
