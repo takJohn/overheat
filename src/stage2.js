@@ -2295,8 +2295,8 @@ export class Stage2Director {
     if (this.phase !== 5) {
       this.phase = 5;
       this.sectionName = 'SKY FORTRESS';
-      audio.playWarning();
       audio.setMusicMode('boss');
+      audio.playMidBossWarning();
       world.showBanner('WARNING // SKY FORTRESS', 'AETHER DREADNOUGHT APPROACHING', 3.0);
     }
     if (!this.dreadnoughtSpawned) {

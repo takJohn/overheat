@@ -2213,7 +2213,7 @@ export class Stage1Director {
       this.phase = 5;
       this.sectionName = 'BOSS: LEVIATHAN';
       audio.setMusicMode('boss');
-      audio.playWarning();
+      audio.playMidBossWarning();
       world.showBanner('WARNING // IRONCLAD LEVIATHAN', 'SHEAR OFF WEAPON MOUNTS TO EXPOSE CORE', 3.0);
     }
 
