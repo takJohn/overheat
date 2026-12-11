@@ -17,3 +17,7 @@ description: Enforce weapon-to-projectile matching, hardpoint alignment, and 90s
 3. **90s Neo-Geo / Metal Slug Pixel-Art Cohesion:**
    - Keep all new sprites cohesive with the weathered dark gunmetal charcoal steel, matte crimson-red armor plates, yellow/black caution stripes, glowing amber optics, and crisp 1px dark outlines aesthetic.
    - Avoid harsh procedural `fillRect` or hard-edged oval shapes for VFX, beams, or scorch marks — use hand-drawn pixel-art sprites or soft feathered radial/linear gradients.
+
+4. **Native Resolution Only — Never Upscale Sprites:**
+   - Never upscale a sprite in `processChromaSprite` or `drawImage` above its native source pixel dimensions (which causes blurry interpolation).
+   - Always export source assets in `public/assets/` at or above their 2x HD canvas dimensions so sprites are drawn at crisp 1:1 native pixel density (or downscaled cleanly, never upscaled).
