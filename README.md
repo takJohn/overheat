@@ -31,6 +31,23 @@ Battle across **3 distinct stages** — a speeding armored freight train (**Scra
 | **`Esc`** or **`P`** | Pause Menu (Resume, Restart, Change Mech, Toggle Music / CRT) |
 | **`M`** | Toggle Music Mute |
 | **`V`** *(while paused)* | Toggle CRT Scanlines (`ON` / `OFF`) |
+| **`1`** / **`2`** / **`3`** *(in Hangar)* | Jump directly to Stage 1, Stage 2, or Stage 3 |
+
+### Mobile & Touch Controls
+
+Touchscreens are auto-detected — desktop stays clutter-free while phones/tablets get a safe-area-aware landscape HUD:
+- **Left side (drag anywhere):** Smooth relative drag-to-fly movement.
+- **Right cluster (multi-touch):** Dedicated **FIRE**, **SHOULDER** (Missile / Rail / Mortar), **OVERHEAT** (flashes when `100%` ready), and **PAUSE** buttons.
+
+---
+
+## Highlights & Arcade Systems
+
+- **Native 2x HD Pixel Art & 16-Bit Animation:** Hand-drawn 90s *Metal Slug* / *R-Type* inspired sprites rendered at crisp native density (zero upscaling), articulated mech/boss rigs, and classic Neo-Geo raster-strip wave deformation for live undulating tentacles.
+- **Weapon-to-Projectile Cohesion:** Every enemy weapon visibly matches what it fires — ballistic guns kick with recoil, muzzle flashes, and ejecting brass casings; plasma emitters swell with pre-fire charge glows; missile pods eject rockets straight along their physical tube rails before igniting boosters; and enemy homing missiles can be shot down mid-air for `INTERCEPT` bonuses.
+- **Destructible Boss Parts & Multi-Stage Climax:** Shear off Leviathan's Gatling & Missile Pod, Dreadnought's weapon batteries, *R-Type* Mechanical Serpent segments, and the Hydra Core Wall's 4 waving claws (which physically shear off as spinning debris, leaving smoking/sparking stumps and triggering Desperate Meltdown).
+- **Dynamic Arcade Audio:** Dedicated metal/synth tracks for all 3 stages plus Hangar & Title, air-raid siren boss warnings with automatic BGM ducking, pre-warmed stage transitions, and a pre-decoded 0ms Web Audio final boss drop — all optimized to compact 96kbps AAC (`.m4a`).
+- **Local High Scores & Grade Ranks:** Tracks your top sorties (`S`–`F` rank, max chain, grazes, part breaks, clear time) in `localStorage`.
 
 ---
 
