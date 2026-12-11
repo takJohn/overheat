@@ -73,13 +73,16 @@ function drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, locked, age, palette) {
   ctx.restore();
 }
 
-function drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, age, palette) {
+function drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, age, palette, sweepAngle = 0) {
   const outerHalf = Math.max(8, beamH * 0.92);
+  const beamLen = Math.max(muzzleX + 40, 520);
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
+  ctx.translate(muzzleX, muzzleY);
+  if (sweepAngle !== 0) ctx.rotate(sweepAngle);
 
   // Feathered vertical plasma gradient across the beam lane (zero harsh box edges)
-  const bg = ctx.createLinearGradient(0, muzzleY - outerHalf, 0, muzzleY + outerHalf);
+  const bg = ctx.createLinearGradient(0, -outerHalf, 0, outerHalf);
   bg.addColorStop(0, palette.clear);
   bg.addColorStop(0.22, palette.beamOuter);
   bg.addColorStop(0.42, palette.beamMid);
@@ -88,7 +91,7 @@ function drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, age, palette) {
   bg.addColorStop(0.78, palette.beamOuter);
   bg.addColorStop(1, palette.clear);
   ctx.fillStyle = bg;
-  ctx.fillRect(0, Math.round(muzzleY - outerHalf), muzzleX, Math.round(outerHalf * 2));
+  ctx.fillRect(-beamLen, Math.round(-outerHalf), beamLen, Math.round(outerHalf * 2));
 
   // Rippling arcade plasma core wave + energy rings traveling leftward
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
@@ -96,9 +99,9 @@ function drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, age, palette) {
   ctx.lineCap = 'round';
   ctx.beginPath();
   const amp = Math.max(1.2, beamH * 0.12);
-  for (let x = muzzleX; x >= 0; x -= 18) {
-    const wy = muzzleY + Math.sin(x * 0.065 + age * 46) * amp;
-    if (x === muzzleX) ctx.moveTo(x, wy);
+  for (let x = 0; x >= -beamLen; x -= 18) {
+    const wy = Math.sin(x * 0.065 + age * 46) * amp;
+    if (x === 0) ctx.moveTo(x, wy);
     else ctx.lineTo(x, wy);
   }
   ctx.stroke();
@@ -106,20 +109,20 @@ function drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, age, palette) {
   const ringPhase = (age * 460) % 56;
   ctx.strokeStyle = palette.beamMid;
   ctx.lineWidth = 1.6;
-  for (let rx = muzzleX - ringPhase; rx > 8; rx -= 56) {
+  for (let rx = -ringPhase; rx > -beamLen; rx -= 56) {
     ctx.beginPath();
-    ctx.ellipse(rx, muzzleY, 3.2, Math.max(4, beamH * 0.44), 0, 0, Math.PI * 2);
+    ctx.ellipse(rx, 0, 3.2, Math.max(4, beamH * 0.44), 0, 0, Math.PI * 2);
     ctx.stroke();
   }
 
   // Blazing radial muzzle corona
-  const fg = ctx.createRadialGradient(muzzleX, muzzleY, 2, muzzleX, muzzleY, 30);
+  const fg = ctx.createRadialGradient(0, 0, 2, 0, 0, 30);
   fg.addColorStop(0, '#ffffff');
   fg.addColorStop(0.42, palette.orbMid);
   fg.addColorStop(1, palette.clear);
   ctx.fillStyle = fg;
   ctx.beginPath();
-  ctx.arc(muzzleX, muzzleY, 30, 0, Math.PI * 2);
+  ctx.arc(0, 0, 30, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
@@ -1235,9 +1238,11 @@ class TitanStriderMidBoss {
       }
       if (this.stateTimer <= 0) {
         this.state = 'beam_fire';
-        this.stateTimer = 0.9;
+        this.beamDuration = 1.28;
+        this.stateTimer = this.beamDuration;
+        this.beamSweep = 0;
         this.recoil = 7.0;
-        audio.playSiegeFire?.(0.9);
+        audio.playSiegeFire?.(this.beamDuration);
         world.addShake(9.0, -1, 0);
         world.triggerFlash(0.24, '#ffd080');
         // Upward anti-air flak fan on ignition so jumping over the beam requires weaving!
@@ -1249,14 +1254,34 @@ class TitanStriderMidBoss {
         }
       }
     } else if (this.state === 'beam_fire') {
-      const beamY = this.y + 4;
+      // Hold level along the Skyway Deck for 0.28s, then arc smoothly upwards (~45 deg) across the sky!
+      const elapsed = Math.max(0, (this.beamDuration || 1.28) - this.stateTimer);
+      const holdDur = 0.28;
+      const sweepDur = Math.max(0.1, (this.beamDuration || 1.28) - holdDur);
+      const maxSweep = 0.78;
+      const sweepFrac = elapsed <= holdDur ? 0 : Math.pow(clamp((elapsed - holdDur) / sweepDur, 0, 1), 1.12);
+      this.beamSweep = sweepFrac * maxSweep;
+
+      const muzzleX = this.x - 50;
+      const muzzleY = this.y + 4;
+      const beamAng = Math.PI + this.beamSweep;
+      const dirX = Math.cos(beamAng);
+      const dirY = Math.sin(beamAng);
+
       const p = world.player;
       if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
-        if (p.x < this.x - 42 && Math.abs(p.y - beamY) <= 17) {
-          p.takeHit(p.x, beamY, 'bullet');
+        const vx = p.x - muzzleX;
+        const vy = p.y - muzzleY;
+        const proj = vx * dirX + vy * dirY;
+        if (proj > 0 && proj < 520) {
+          const perp = Math.abs(vx * -dirY + vy * dirX);
+          if (perp <= 15) {
+            p.takeHit(p.x, p.y, 'bullet');
+          }
         }
       }
       if (this.stateTimer <= 0) {
+        this.beamSweep = 0;
         this.state = 'flak';
         this.stateTimer = 2.4;
         this.fireCd = 0.36;
@@ -1334,9 +1359,9 @@ class TitanStriderMidBoss {
       const locked = this.stateTimer <= 0.42;
       drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, locked, this.age, SIEGE_AMBER_PALETTE);
     } else if (this.state === 'beam_fire') {
-      const ratio = clamp(this.stateTimer / 0.9, 0, 1);
-      const beamH = Math.max(6, Math.round(26 * Math.min(1, ratio * 3.5) * (0.92 + 0.1 * Math.sin(this.age * 55))));
-      drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, this.age, SIEGE_AMBER_PALETTE);
+      const ratio = clamp(this.stateTimer / (this.beamDuration || 1.28), 0, 1);
+      const beamH = Math.max(6, Math.round(26 * Math.min(1, ratio * 4.2) * (0.92 + 0.1 * Math.sin(this.age * 55))));
+      drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, this.age, SIEGE_AMBER_PALETTE, this.beamSweep || 0);
     }
 
     ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);

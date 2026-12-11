@@ -487,7 +487,7 @@ export class UiController {
         world.activeBoss.name.includes('KILN')
           ? 'WEAKPOINT: REAR YELLOW FUEL TANK'
           : world.activeBoss.name.includes('TITAN')
-            ? 'JUMP OVER SIEGE BEAM & SHOOT DOWN MISSILES!'
+            ? 'JUMP OVER, THEN DUCK UNDER SWEEPING BEAM!'
             : world.activeBoss.name.includes('DREADNOUGHT')
               ? world.activeBoss.phase === 1
                 ? 'PHASE 1 · DESTROY WING TURBINES'
