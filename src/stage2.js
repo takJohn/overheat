@@ -2759,24 +2759,29 @@ export class Stage2Director {
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
     }
 
-    // 2. Subtle high-altitude twilight contrast veil + storm lightning flashes
-    ctx.fillStyle = 'rgba(12, 14, 34, 0.24)';
+    // 2. Subtle early-dawn atmospheric grading (cool pre-dawn top for HUD contrast + warm sunrise horizon)
+    const skyVeil = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+    skyVeil.addColorStop(0, 'rgba(20, 18, 46, 0.30)');
+    skyVeil.addColorStop(0.35, 'rgba(32, 18, 38, 0.08)');
+    skyVeil.addColorStop(0.65, 'rgba(255, 155, 95, 0.06)');
+    skyVeil.addColorStop(1, 'rgba(28, 16, 30, 0.14)');
+    ctx.fillStyle = skyVeil;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
     if (this.stormFlash > 0.01) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = `rgba(180, 220, 255, ${this.stormFlash.toFixed(3)})`;
+      ctx.fillStyle = `rgba(255, 225, 195, ${this.stormFlash.toFixed(3)})`;
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
       ctx.restore();
     }
 
-    // 3. Soft high-altitude wind wisps rushing across the open sky (zero per-frame gradients!)
+    // 3. Soft high-altitude dawn wind wisps rushing across the open sky (zero per-frame gradients!)
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
     ctx.lineWidth = 1.1;
-    ctx.strokeStyle = 'rgba(200, 225, 255, 0.14)';
+    ctx.strokeStyle = 'rgba(255, 224, 195, 0.16)';
     const wt = performance.now() * 0.001;
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {

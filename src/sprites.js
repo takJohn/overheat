@@ -377,14 +377,27 @@ export async function loadSprites(onProgress = null) {
   bctx.filter = 'none';
   sprites.bgCanyon = bgCanvas;
 
-  // Stage 2: SKY FOUNDRY full-height stormy sunset/indigo cloudscape backdrop (960x540)
+  // Stage 2: SKY FOUNDRY full-height early-dawn cloudscape backdrop (960x540)
+  // Warm rose-gold sunrise horizon under a cool pre-dawn violet zenith (keeps bullets & dark gunmetal silhouettes super crisp!)
   const skyCanvas = makeCanvas(960, 540);
   const sctx = skyCanvas.getContext('2d');
   sctx.imageSmoothingEnabled = true;
   sctx.imageSmoothingQuality = 'high';
-  sctx.filter = 'brightness(0.84) contrast(1.08)';
+  sctx.filter = 'brightness(0.92) saturate(1.2) contrast(1.06)';
   sctx.drawImage(bgSkyFoundryImg, 0, 0, bgSkyFoundryImg.width, bgSkyFoundryImg.height, 0, 0, 960, 540);
   sctx.filter = 'none';
+  // Bake a soft golden-rose dawn horizon glow right into the backdrop (zero per-frame gradient overhead!)
+  sctx.save();
+  sctx.globalCompositeOperation = 'screen';
+  const dawnGrad = sctx.createLinearGradient(0, 0, 0, 540);
+  dawnGrad.addColorStop(0.0, 'rgba(30, 22, 65, 0.0)');
+  dawnGrad.addColorStop(0.30, 'rgba(190, 95, 115, 0.14)');
+  dawnGrad.addColorStop(0.52, 'rgba(255, 165, 95, 0.30)');
+  dawnGrad.addColorStop(0.68, 'rgba(255, 195, 120, 0.18)');
+  dawnGrad.addColorStop(1.0, 'rgba(140, 85, 105, 0.06)');
+  sctx.fillStyle = dawnGrad;
+  sctx.fillRect(0, 0, 960, 540);
+  sctx.restore();
   sprites.bgSkyFoundry = skyCanvas;
 
   // Stage 3: REACTOR CITADEL cavernous dark gunmetal & molten reactor core backdrop (960x540)
