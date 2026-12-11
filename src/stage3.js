@@ -41,6 +41,120 @@ function countActiveByClass(world, Cls) {
 }
 
 /**
+ * Transforms a local hardpoint (lx, ly) into world space given an anchor (ax, ay),
+ * rotation angle, and optional scale (sx, sy).
+ */
+function transformHardpoint(ax, ay, lx, ly, rot = 0, sx = 1, sy = 1) {
+  const slx = lx * sx;
+  const sly = ly * sy;
+  if (rot === 0) return { x: ax + slx, y: ay + sly };
+  const c = Math.cos(rot);
+  const s = Math.sin(rot);
+  return {
+    x: ax + slx * c - sly * s,
+    y: ay + slx * s + sly * c,
+  };
+}
+
+/**
+ * Soft feathered radial plasma charge & discharge flare (90s Neo-Geo additive glow,
+ * zero hard-edged ovals or fillRects).
+ */
+function drawPlasmaMuzzleFlare(ctx, x, y, chargeFrac, flashFrac, color = 'magenta', baseRad = 5) {
+  const c = clamp(chargeFrac, 0, 1);
+  const f = clamp(flashFrac, 0, 1);
+  if (c <= 0 && f <= 0) return;
+
+  const isCyan = color === 'cyan';
+  const isAmber = color === 'amber';
+  const isCrimson = color === 'crimson';
+  const midRgb = isCyan
+    ? '60, 235, 255'
+    : isAmber
+      ? '255, 175, 55'
+      : isCrimson
+        ? '255, 75, 120'
+        : '255, 70, 195';
+  const outerRgb = isCyan
+    ? '0, 145, 255'
+    : isAmber
+      ? '255, 80, 15'
+      : isCrimson
+        ? '220, 25, 80'
+        : '255, 25, 130';
+
+  const intensity = Math.max(c * 0.78, f);
+  const rad = baseRad + c * (baseRad * 0.75) + f * (baseRad * 1.45);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  const g = ctx.createRadialGradient(x, y, 0.8, x, y, rad);
+  g.addColorStop(0, `rgba(255, 255, 255, ${(0.72 + intensity * 0.28).toFixed(3)})`);
+  g.addColorStop(0.42, `rgba(${midRgb}, ${(0.88 * intensity).toFixed(3)})`);
+  g.addColorStop(1, `rgba(${outerRgb}, 0)`);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, rad, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp feathered cross-star discharge rays on actual shot release
+  if (f > 0.05) {
+    const rayLen = rad * (1.2 + f * 0.55);
+    const rayW = Math.max(1.2, baseRad * 0.34 * f);
+    for (const ang of [0, Math.PI * 0.5, Math.PI * 0.25, -Math.PI * 0.25]) {
+      const len = ang === 0 || ang === Math.PI * 0.5 ? rayLen : rayLen * 0.65;
+      const dx = Math.cos(ang) * len;
+      const dy = Math.sin(ang) * len;
+      const rg = ctx.createLinearGradient(x - dx, y - dy, x + dx, y + dy);
+      rg.addColorStop(0, `rgba(${outerRgb}, 0)`);
+      rg.addColorStop(0.5, `rgba(255, 255, 255, ${(0.78 * f).toFixed(3)})`);
+      rg.addColorStop(1, `rgba(${outerRgb}, 0)`);
+      ctx.strokeStyle = rg;
+      ctx.lineWidth = rayW;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x - dx, y - dy);
+      ctx.lineTo(x + dx, y + dy);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Soft feathered ballistic muzzle flash using fxMuzzleFlash sprite + warm amber bloom.
+ */
+function drawBallisticMuzzleFlash(ctx, world, x, y, flashFrac, scale = 0.38) {
+  const f = clamp(flashFrac, 0, 1);
+  if (f <= 0) return;
+  const mf = world?.sprites?.fxMuzzleFlash;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.translate(x, y);
+
+  // Soft amber core bloom
+  const rad = 6 + f * 8;
+  const bg = ctx.createRadialGradient(0, 0, 0.8, 0, 0, rad);
+  bg.addColorStop(0, `rgba(255, 255, 235, ${(0.85 * f).toFixed(3)})`);
+  bg.addColorStop(0.45, `rgba(255, 175, 55, ${(0.75 * f).toFixed(3)})`);
+  bg.addColorStop(1, 'rgba(255, 95, 15, 0)');
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.arc(0, 0, rad, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (mf) {
+    ctx.globalAlpha = f;
+    ctx.scale(-1, 1);
+    const fw = mf.width * scale;
+    const fh = mf.height * scale;
+    ctx.drawImage(mf, -4, -fh / 2, fw, fh);
+  }
+  ctx.restore();
+}
+
+/**
  * Renders a living, articulated 90s Metal Slug mechanical tentacle arm
  * (dark charcoal gunmetal links, crimson armor collars, 1px dark outlines,
  * and a glowing magenta/amber plasma claw emitter at the tip).
@@ -193,9 +307,20 @@ class HydraSentinelDrone {
     this.burstLeft = 0;
     this.burstStep = 0;
     this.burstCd = 0;
+    this.recoil = 0;
+    this.muzzleFlash = 0;
+    this.lastShotColor = 'magenta';
     this.hitFlash = 0;
     this.vy = 0;
     this.dead = false;
+  }
+
+  getMuzzleLocal(world) {
+    const parts = world?.sprites?.hydraParts;
+    if (parts) return { lx: -parts.body.width * 0.5 * 0.64, ly: 3.5 };
+    const spr = world?.sprites?.enemyHydraDrone;
+    if (spr) return { lx: -spr.width * 0.5 * 0.44, ly: 3.5 };
+    return { lx: -18, ly: 3.5 };
   }
 
   hitTest(x, y, r) {
@@ -216,6 +341,8 @@ class HydraSentinelDrone {
   update(dt, world) {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 18);
+    if (this.muzzleFlash > 0) this.muzzleFlash -= dt;
 
     const prevY = this.y;
     const spd = this.x > 330 ? 142 : this.x > 180 ? 86 : 155;
@@ -235,15 +362,25 @@ class HydraSentinelDrone {
     if (this.burstLeft > 0) {
       this.burstCd -= dt;
       if (this.burstCd <= 0) {
-        const aim = Math.atan2(world.player.y - this.y, world.player.x - (this.x - 16));
+        const pitch = clamp(-this.vy * 0.0022, -0.28, 0.28);
+        const swim = Math.sin(this.age * 8.5);
+        const sx = 1 + swim * 0.05;
+        const sy = 1 - swim * 0.04;
+        const { lx, ly } = this.getMuzzleLocal(world);
+        const muzzle = transformHardpoint(this.x + this.recoil, this.y, lx, ly, pitch, sx, sy);
+        const aim = Math.atan2(world.player.y - muzzle.y, world.player.x - muzzle.x);
         const whipOff = Math.sin(this.burstStep * 1.1) * 0.16 * this.swoopDir;
         const spdB = 132 + this.burstStep * 6;
+        const shotColor = this.burstStep === 1 ? 'cyan' : 'magenta';
+        this.lastShotColor = shotColor;
+        this.muzzleFlash = 0.095;
+        this.recoil = 2.6;
         world.spawnEnemyBullet(
-          this.x - 18,
-          this.y + 3,
+          muzzle.x,
+          muzzle.y,
           Math.cos(aim + whipOff) * spdB,
           Math.sin(aim + whipOff) * spdB,
-          this.burstStep === 1 ? 'cyan' : 'magenta',
+          shotColor,
           3.4
         );
         this.burstStep++;
@@ -266,9 +403,18 @@ class HydraSentinelDrone {
     const swim = Math.sin(this.age * 8.5);
     const sx = 1 + swim * 0.05;
     const sy = 1 - swim * 0.04;
+    const { lx, ly } = this.getMuzzleLocal(world);
+    const canTelegraph = this.x < WIDTH - 12 && this.x > world.player.x + 30;
+    const chargeFrac =
+      this.burstLeft > 0
+        ? 0.72
+        : canTelegraph && this.fireCd > 0 && this.fireCd <= 0.36
+          ? 1 - clamp(this.fireCd / 0.36, 0, 1)
+          : 0;
+    const flashFrac = this.muzzleFlash > 0 ? clamp(this.muzzleFlash / 0.095, 0, 1) : 0;
 
     ctx.save();
-    ctx.translate(Math.round(this.x), Math.round(this.y));
+    ctx.translate(Math.round(this.x + this.recoil), Math.round(this.y));
     ctx.rotate(pitch);
     ctx.scale(sx, sy);
 
@@ -295,21 +441,6 @@ class HydraSentinelDrone {
         drawMechanicalTentacle(ctx, pts, 2.3, 0, 'magenta');
       }
 
-      // Subtle magenta muzzle pulse while whipping plasma burst
-      if (this.burstLeft > 0) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        const mg = ctx.createRadialGradient(-bw * 0.56, 3, 1, -bw * 0.56, 3, 9);
-        mg.addColorStop(0, '#ffffff');
-        mg.addColorStop(0.5, 'rgba(255, 70, 190, 0.88)');
-        mg.addColorStop(1, 'rgba(255, 30, 130, 0)');
-        ctx.fillStyle = mg;
-        ctx.beginPath();
-        ctx.arc(-bw * 0.56, 3, 9, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
       ctx.drawImage(parts.body, Math.round(-bw * 0.68), Math.round(-bh / 2), bw, bh);
       if (this.hitFlash > 0) {
         ctx.save();
@@ -327,6 +458,17 @@ class HydraSentinelDrone {
         ctx.restore();
       }
     }
+
+    // Pre-fire plasma charge swell & bright per-shot discharge flash right at the front nozzle
+    drawPlasmaMuzzleFlare(
+      ctx,
+      lx,
+      ly,
+      chargeFrac,
+      flashFrac,
+      flashFrac > 0 ? this.lastShotColor : 'magenta',
+      4.5
+    );
     ctx.restore();
   }
 }
@@ -345,8 +487,18 @@ class HydraWheelDrone {
     this.age = 0;
     this.vy = 0;
     this.fireCd = 0.55;
+    this.recoil = 0;
+    this.muzzleFlash = 0;
     this.hitFlash = 0;
     this.dead = false;
+  }
+
+  getMuzzleLocal(world) {
+    const parts = world?.sprites?.hydraParts;
+    if (parts) return { lx: -parts.body.width * 0.5 * 0.64, ly: 3.5 };
+    const spr = world?.sprites?.enemyHydraDrone;
+    if (spr) return { lx: -spr.width * 0.5 * 0.44, ly: 3.5 };
+    return { lx: -18, ly: 3.5 };
   }
 
   hitTest(x, y, r) {
@@ -373,6 +525,8 @@ class HydraWheelDrone {
   update(dt, world) {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 18);
+    if (this.muzzleFlash > 0) this.muzzleFlash -= dt;
 
     if (this.hub.lastTick !== world.stageTime) {
       this.hub.lastTick = world.stageTime;
@@ -417,10 +571,15 @@ class HydraWheelDrone {
     ) {
       this.fireCd = 1.5;
       this.hub.globalFireCd = 0.42;
-      const aim = Math.atan2(world.player.y - this.y, world.player.x - this.x);
+      this.recoil = 2.8;
+      this.muzzleFlash = 0.14;
+      const pitch = clamp(-this.vy * 0.002, -0.28, 0.28);
+      const { lx, ly } = this.getMuzzleLocal(world);
+      const muzzle = transformHardpoint(this.x + this.recoil, this.y, lx, ly, pitch);
+      const aim = Math.atan2(world.player.y - muzzle.y, world.player.x - muzzle.x);
       world.spawnEnemyBullet(
-        this.x - 16,
-        this.y + 3,
+        muzzle.x,
+        muzzle.y,
         Math.cos(aim) * 142,
         Math.sin(aim) * 142,
         this.slotIndex % 2 === 0 ? 'magenta' : 'cyan',
@@ -439,9 +598,23 @@ class HydraWheelDrone {
     const sw = spr.width * 0.5;
     const sh = spr.height * 0.5;
     const pitch = clamp(-this.vy * 0.002, -0.28, 0.28);
+    const { lx, ly } = this.getMuzzleLocal(world);
+    const shotColor = this.slotIndex % 2 === 0 ? 'magenta' : 'cyan';
+    const ang = this.baseAngle + this.hub.angle;
+    const inArc =
+      this.hub.age > 0.85 &&
+      this.hub.age < 6.4 &&
+      this.fireCd <= 0.35 &&
+      Math.cos(ang) < -0.45 &&
+      this.y > 20 &&
+      this.y < TRAIN_DECK_Y - 18 &&
+      this.x > world.player.x + 30 &&
+      this.x < WIDTH - 14;
+    const chargeFrac = inArc ? clamp((-Math.cos(ang) - 0.45) / 0.42, 0, 1) : 0;
+    const flashFrac = this.muzzleFlash > 0 ? clamp(this.muzzleFlash / 0.14, 0, 1) : 0;
 
     ctx.save();
-    ctx.translate(Math.round(this.x), Math.round(this.y));
+    ctx.translate(Math.round(this.x + this.recoil), Math.round(this.y));
     ctx.rotate(pitch);
 
     if (parts) {
@@ -474,6 +647,8 @@ class HydraWheelDrone {
         ctx.restore();
       }
     }
+
+    drawPlasmaMuzzleFlare(ctx, lx, ly, chargeFrac, flashFrac, shotColor, 4.4);
     ctx.restore();
   }
 }
@@ -498,7 +673,14 @@ class ConduitTentacleSerpent {
     this.radius = 16;
     this.age = 0;
     this.fireCd = 0.9;
+    this.headRecoil = 0;
+    this.mouthFlash = 0;
     this.dead = false;
+  }
+
+  getHeadAngle() {
+    const refNext = this.segments.length > 0 ? this.segments[0] : { x: this.x + 16, y: this.y };
+    return clamp(Math.atan2(refNext.y - this.y, refNext.x - this.x), -0.45, 0.45);
   }
 
   hitTest(x, y, r) {
@@ -565,6 +747,8 @@ class ConduitTentacleSerpent {
   update(dt, world) {
     this.age += dt;
     if (this.headFlash > 0) this.headFlash -= dt;
+    if (this.headRecoil > 0) this.headRecoil = Math.max(0, this.headRecoil - dt * 18);
+    if (this.mouthFlash > 0) this.mouthFlash -= dt;
 
     // Steady R-Type sinusoidal weave across the arena so player can systematically shatter each vertebra!
     this.x -= 74 * dt;
@@ -581,11 +765,15 @@ class ConduitTentacleSerpent {
     this.fireCd -= dt;
     if (this.fireCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 38) {
       this.fireCd = 1.3;
-      const aim = Math.atan2(world.player.y - this.y, world.player.x - this.x);
+      this.headRecoil = 3.4;
+      this.mouthFlash = 0.16;
+      const headAng = this.getHeadAngle();
+      const jaw = transformHardpoint(this.x + this.headRecoil, this.y, -13, 3.5, headAng);
+      const aim = Math.atan2(world.player.y - jaw.y, world.player.x - jaw.x);
       for (const off of [-0.14, 0.14]) {
         world.spawnEnemyBullet(
-          this.x - 14,
-          this.y + 3,
+          jaw.x,
+          jaw.y,
           Math.cos(aim + off) * 136,
           Math.sin(aim + off) * 136,
           'magenta',
@@ -643,18 +831,23 @@ class ConduitTentacleSerpent {
     }
 
     // Draw fierce armored mechanical dragon head leading the remaining chain!
-    const refNext = this.segments.length > 0 ? this.segments[0] : { x: this.x + 16, y: this.y };
-    const headAng = clamp(Math.atan2(refNext.y - this.y, refNext.x - this.x), -0.45, 0.45);
+    const headAng = this.getHeadAngle();
     const hw = headSpr.width * 0.5;
     const hh = headSpr.height * 0.5;
+    const canCharge = this.x < WIDTH - 14 && this.x > world.player.x + 30;
+    const chargeFrac = canCharge && this.fireCd > 0 && this.fireCd <= 0.4 ? 1 - clamp(this.fireCd / 0.4, 0, 1) : 0;
+    const flashFrac = this.mouthFlash > 0 ? clamp(this.mouthFlash / 0.16, 0, 1) : 0;
+
     ctx.save();
-    ctx.translate(Math.round(this.x), Math.round(this.y));
+    ctx.translate(Math.round(this.x + this.headRecoil), Math.round(this.y));
     ctx.rotate(headAng);
     ctx.drawImage(headSpr, Math.round(-hw / 2), Math.round(-hh / 2), hw, hh);
     if (this.headFlash > 0) {
       ctx.globalAlpha = 0.85;
       ctx.drawImage(headWm, Math.round(-hw / 2), Math.round(-hh / 2), hw, hh);
     }
+    // Plasma throat charge swell & open-jaw discharge flash synced to the dragon's mouth!
+    drawPlasmaMuzzleFlare(ctx, -11.5, 3.5, chargeFrac, flashFrac, 'magenta', 5.2);
     ctx.restore();
   }
 }
@@ -673,8 +866,14 @@ class CitadelWhipTurret {
     this.lockPlayed = false;
     this.recoil = 0;
     this.plasmaFlash = 0;
+    this.missileFlash = 0;
     this.hitFlash = 0;
     this.dead = false;
+  }
+
+  getSpriteSize(world) {
+    const spr = world?.sprites?.citadelTurret || world?.sprites?.skywayTurret;
+    return spr ? { sw: spr.width * 0.5, sh: spr.height * 0.5 } : { sw: 48, sh: 48 };
   }
 
   hitTest(x, y, r) {
@@ -696,23 +895,25 @@ class CitadelWhipTurret {
     if (this.hitFlash > 0) this.hitFlash -= dt;
     if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
     if (this.plasmaFlash > 0) this.plasmaFlash -= dt;
+    if (this.missileFlash > 0) this.missileFlash -= dt;
 
     const spd = this.x > 345 ? 76 : this.x > 165 ? 32 : 58;
     this.x -= spd * dt;
+
+    const { sh } = this.getSpriteSize(world);
 
     // Angled upper twin-prong plasma cannon fires 3-shot upward magenta arc!
     this.whipCd -= dt;
     if (this.whipCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 28) {
       this.whipCd = 1.6;
       this.recoil = 3.2;
-      this.plasmaFlash = 0.16;
-      const mx = this.x - 18;
-      const my = this.y - 16;
-      const aim = Math.atan2(world.player.y - my, world.player.x - mx);
+      this.plasmaFlash = 0.18;
+      const muzzle = transformHardpoint(this.x + this.recoil, TRAIN_DECK_Y, -18, -sh + 14, this.recoil * 0.018);
+      const aim = Math.atan2(world.player.y - muzzle.y, world.player.x - muzzle.x);
       for (const off of [-0.22, 0, 0.22]) {
         world.spawnEnemyBullet(
-          mx,
-          my,
+          muzzle.x,
+          muzzle.y,
           Math.cos(aim + off) * 132,
           Math.sin(aim + off) * 132,
           'magenta',
@@ -723,7 +924,7 @@ class CitadelWhipTurret {
 
     // Lower 4-tube armored missile pod fires shootable enemy seeker missiles!
     this.missileCd -= dt;
-    if (!this.lockPlayed && this.missileCd <= 0.35 && this.x < WIDTH - 24 && countActiveMissiles(world) < 3) {
+    if (!this.lockPlayed && this.missileCd <= 0.36 && this.x < WIDTH - 24 && countActiveMissiles(world) < 3) {
       this.lockPlayed = true;
       audio.playMissileLock?.();
     }
@@ -732,8 +933,11 @@ class CitadelWhipTurret {
       this.lockPlayed = false;
       if (countActiveMissiles(world) < 3) {
         this.recoil = 3.6;
-        world.enemies.push(new EnemyHomingMissile(this.x - 14, this.y + 4, Math.PI + 0.45));
-        world.spawnSmoke(this.x - 14, this.y + 4, -18, -14, 3.8, true);
+        this.missileFlash = 0.18;
+        const pod = transformHardpoint(this.x + this.recoil, TRAIN_DECK_Y, -14, -12.5, this.recoil * 0.018);
+        world.enemies.push(new EnemyHomingMissile(pod.x, pod.y, Math.PI + 0.45));
+        world.spawnSmoke(pod.x, pod.y, -18, -14, 3.8, true);
+        world.spawnSmoke(pod.x + 2, pod.y + 1, -10, -8, 2.8, false);
         audio.playMissileLaunch();
       }
     }
@@ -747,8 +951,6 @@ class CitadelWhipTurret {
     const sw = spr.width * 0.5;
     const sh = spr.height * 0.5;
     const rx = Math.round(this.x + this.recoil);
-    const dx = Math.round(rx - sw / 2);
-    const dy = Math.round(TRAIN_DECK_Y - sh + 2);
 
     ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
     ctx.beginPath();
@@ -762,22 +964,47 @@ class CitadelWhipTurret {
     ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh + 2), sw, sh);
 
     // Crackling magenta plasma charge/muzzle flash inside the angled twin-prong emitter!
-    if (this.plasmaFlash > 0 || this.whipCd < 0.28) {
-      const frac = this.plasmaFlash > 0 ? clamp(this.plasmaFlash / 0.16, 0, 1) : 1 - clamp(this.whipCd / 0.28, 0, 1);
+    const canPlasmaCharge = this.x < WIDTH - 14 && this.x > world.player.x + 24;
+    const pCharge =
+      canPlasmaCharge && this.whipCd > 0 && this.whipCd <= 0.34 ? 1 - clamp(this.whipCd / 0.34, 0, 1) : 0;
+    const pFlash = this.plasmaFlash > 0 ? clamp(this.plasmaFlash / 0.18, 0, 1) : 0;
+    if (pCharge > 0 || pFlash > 0) {
       const px = -18;
       const py = -sh + 14;
-      const rad = 6 + frac * 9;
+      drawPlasmaMuzzleFlare(ctx, px, py, pCharge, pFlash, 'magenta', 5.5);
+      // Subtle twin-prong plasma filament crackle while charging/discharging
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const pg = ctx.createRadialGradient(px, py, 1, px, py, rad);
-      pg.addColorStop(0, '#ffffff');
-      pg.addColorStop(0.45, 'rgba(255, 70, 200, 0.92)');
-      pg.addColorStop(1, 'rgba(255, 30, 140, 0)');
-      ctx.fillStyle = pg;
+      const arcAlpha = Math.max(pCharge * 0.65, pFlash * 0.9);
+      ctx.strokeStyle = `rgba(255, 190, 245, ${arcAlpha.toFixed(3)})`;
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(px, py, rad, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(px - 2, py - 4);
+      ctx.lineTo(px + Math.sin(this.age * 48) * 2.2, py);
+      ctx.lineTo(px + 2, py + 4);
+      ctx.stroke();
       ctx.restore();
+    }
+
+    // Lower 4-tube missile bay lock-on telegraph & launch flash!
+    const canMissileLock =
+      this.missileCd > 0 && this.missileCd <= 0.36 && this.x < WIDTH - 18 && countActiveMissiles(world) < 3;
+    const mCharge = canMissileLock ? 1 - clamp(this.missileCd / 0.36, 0, 1) : 0;
+    const mFlash = this.missileFlash > 0 ? clamp(this.missileFlash / 0.18, 0, 1) : 0;
+    if (mCharge > 0 || mFlash > 0) {
+      const mx = -14;
+      const my = -12.5;
+      drawPlasmaMuzzleFlare(ctx, mx, my, mCharge * 0.7, mFlash, mFlash > 0 ? 'amber' : 'crimson', 4.5);
+      if (mCharge > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = `rgba(255, 95, 140, ${(0.45 + mCharge * 0.5).toFixed(3)})`;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(mx, my, 9.5 - mCharge * 4.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     if (this.hitFlash > 0) {
@@ -806,8 +1033,18 @@ class MaelstromDiscCarrier {
     this.volleyToggle = 0;
     this.recoil = 0;
     this.discFlash = 0;
+    this.gunFlash = 0;
     this.hitFlash = 0;
     this.dead = false;
+  }
+
+  getBankTilt() {
+    return Math.cos(this.age * 1.95) * 0.075 + this.recoil * 0.022;
+  }
+
+  getSpriteSize(world) {
+    const spr = world?.sprites?.enemyMaelstrom;
+    return spr ? { sw: spr.width * 0.5, sh: spr.height * 0.5 } : { sw: 66, sh: 43 };
   }
 
   hitTest(x, y, r) {
@@ -829,6 +1066,7 @@ class MaelstromDiscCarrier {
     if (this.hitFlash > 0) this.hitFlash -= dt;
     if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
     if (this.discFlash > 0) this.discFlash -= dt;
+    if (this.gunFlash > 0) this.gunFlash -= dt;
 
     if (this.hp < this.maxHp * 0.45 && Math.random() < 0.28) {
       world.spawnSmoke(this.x + 12, this.y - 4, -36, -14, 4.4);
@@ -844,21 +1082,22 @@ class MaelstromDiscCarrier {
     }
     this.y = clamp(this.baseY + Math.sin(this.age * 1.95) * 18, 44, TRAIN_DECK_Y - 50);
 
+    const { sw, sh } = this.getSpriteSize(world);
+
     // Front magnetic plasma ring launches rapidly spinning oval plasma discs!
     this.discCd -= dt;
     if (this.discCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 36) {
       this.discCd = 1.65;
-      this.recoil = 4.2;
-      this.discFlash = 0.18;
+      this.recoil = 4.6;
+      this.discFlash = 0.2;
       this.volleyToggle++;
-      const mx = this.x - 28;
-      const my = this.y + 1;
-      const aim = Math.atan2(world.player.y - my, world.player.x - mx);
+      const ring = transformHardpoint(this.x + this.recoil, this.y, -sw * 0.38, 1, this.getBankTilt());
+      const aim = Math.atan2(world.player.y - ring.y, world.player.x - ring.x);
       const spread = this.volleyToggle % 2 === 1 ? [-0.24, 0, 0.24] : [-0.14, 0.14];
       for (const off of spread) {
         world.spawnEnemyBullet(
-          mx,
-          my,
+          ring.x,
+          ring.y,
           Math.cos(aim + off) * 134,
           Math.sin(aim + off) * 134,
           'spinner',
@@ -871,22 +1110,27 @@ class MaelstromDiscCarrier {
     this.gunCd -= dt;
     if (this.gunCd <= 0 && this.x < WIDTH - 24 && this.x > world.player.x + 42) {
       this.gunCd = 2.25;
-      const gx = this.x - 16;
-      const gy = this.y + 14;
-      const aim = Math.atan2(world.player.y - gy, world.player.x - gx);
+      this.gunFlash = 0.12;
+      this.recoil = Math.max(this.recoil, 1.8);
+      const tilt = this.getBankTilt();
+      const gun = transformHardpoint(this.x + this.recoil, this.y, -sw * 0.24, sh * 0.23, tilt);
+      const breach = transformHardpoint(this.x + this.recoil, this.y, -sw * 0.08, sh * 0.23, tilt);
+      const aim = Math.atan2(world.player.y - gun.y, world.player.x - gun.x);
       for (const off of [-0.1, 0.1]) {
-        world.spawnEnemyBullet(gx, gy, Math.cos(aim + off) * 138, Math.sin(aim + off) * 138, 'tracer', 3.4);
+        world.spawnEnemyBullet(gun.x, gun.y, Math.cos(aim + off) * 138, Math.sin(aim + off) * 138, 'tracer', 3.4);
       }
       if (world.casings) {
-        world.casings.push({
-          x: gx + 10,
-          y: gy,
-          vx: 28 + Math.random() * 20,
-          vy: -42 - Math.random() * 18,
-          rot: Math.random() * 6,
-          vrot: 10 + Math.random() * 6,
-          life: 0.7,
-        });
+        for (let k = 0; k < 2; k++) {
+          world.casings.push({
+            x: breach.x,
+            y: breach.y,
+            vx: 26 + Math.random() * 24,
+            vy: -38 - Math.random() * 20,
+            rot: Math.random() * 6,
+            vrot: 10 + Math.random() * 6,
+            life: 0.7,
+          });
+        }
       }
     }
 
@@ -900,7 +1144,7 @@ class MaelstromDiscCarrier {
     const sh = spr.height * 0.5;
     const rx = Math.round(this.x + this.recoil);
     const ry = Math.round(this.y);
-    const bankTilt = Math.cos(this.age * 1.95) * 0.075 + this.recoil * 0.022;
+    const bankTilt = this.getBankTilt();
 
     ctx.save();
     ctx.translate(rx, ry);
@@ -922,21 +1166,62 @@ class MaelstromDiscCarrier {
 
     ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
 
-    // Front magnetic ring charge / launch flash
-    if (this.discFlash > 0 || this.discCd < 0.32) {
-      const frac = this.discFlash > 0 ? clamp(this.discFlash / 0.18, 0, 1) : 1 - clamp(this.discCd / 0.32, 0, 1);
-      const rad = 7 + frac * 9;
+    // Front magnetic ring spin-up charge & cyan release arc flash!
+    const canDiscCharge = this.x < WIDTH - 14 && this.x > world.player.x + 30;
+    const discCharge =
+      canDiscCharge && this.discCd > 0 && this.discCd <= 0.42 ? 1 - clamp(this.discCd / 0.42, 0, 1) : 0;
+    const discFlashFrac = this.discFlash > 0 ? clamp(this.discFlash / 0.2, 0, 1) : 0;
+    if (discCharge > 0 || discFlashFrac > 0) {
+      const ringX = -sw * 0.38;
+      const ringY = 1;
+      drawPlasmaMuzzleFlare(ctx, ringX, ringY, discCharge, discFlashFrac, 'cyan', 6.2);
+
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const dg = ctx.createRadialGradient(-sw * 0.4, 1, 1, -sw * 0.4, 1, rad);
-      dg.addColorStop(0, '#ffffff');
-      dg.addColorStop(0.5, 'rgba(0, 229, 255, 0.92)');
-      dg.addColorStop(1, 'rgba(0, 160, 255, 0)');
-      ctx.fillStyle = dg;
-      ctx.beginPath();
-      ctx.arc(-sw * 0.4, 1, rad, 0, Math.PI * 2);
-      ctx.fill();
+      // Rotating magnetic ring spin-up arcs around the C-clamp emitter
+      if (discCharge > 0) {
+        const spin = this.age * (10 + discCharge * 18);
+        const arcR = 9.5 - discCharge * 2.0;
+        ctx.strokeStyle = `rgba(110, 245, 255, ${(0.45 + discCharge * 0.5).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        for (let i = 0; i < 3; i++) {
+          const a0 = spin + i * ((Math.PI * 2) / 3);
+          ctx.beginPath();
+          ctx.arc(ringX, ringY, arcR, a0, a0 + 0.95);
+          ctx.stroke();
+        }
+        // Spinning foreshortened plasma disc core forming inside the magnetic clamp
+        ctx.save();
+        ctx.translate(ringX, ringY);
+        ctx.rotate(spin * 1.4);
+        ctx.scale(1, 0.42);
+        const coreR = 3.5 + discCharge * 4.5;
+        const cg = ctx.createRadialGradient(0, 0, 0.5, 0, 0, coreR);
+        cg.addColorStop(0, '#ffffff');
+        cg.addColorStop(0.55, `rgba(95, 245, 255, ${(0.85 * discCharge).toFixed(3)})`);
+        cg.addColorStop(1, 'rgba(0, 175, 255, 0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Expanding cyan magnetic release shock ring on disc launch
+      if (discFlashFrac > 0) {
+        const exp = 1 - discFlashFrac;
+        ctx.strokeStyle = `rgba(170, 252, 255, ${(discFlashFrac * 0.92).toFixed(3)})`;
+        ctx.lineWidth = 1.2 + discFlashFrac * 1.6;
+        ctx.beginPath();
+        ctx.arc(ringX, ringY, 6 + exp * 13, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
+    }
+
+    // Lower belly autocannon ballistic muzzle flash!
+    if (this.gunFlash > 0) {
+      drawBallisticMuzzleFlash(ctx, world, -sw * 0.24, sh * 0.23, clamp(this.gunFlash / 0.12, 0, 1), 0.34);
     }
 
     if (this.hitFlash > 0) {
@@ -962,8 +1247,21 @@ class CeilingSeekerPod {
     this.missileCd = 1.45;
     this.lockPlayed = false;
     this.recoil = 0;
+    this.launchFlash = 0;
+    this.tubeIdx = 0;
+    this.lastTubeIdx = 0;
     this.hitFlash = 0;
     this.dead = false;
+  }
+
+  getTubeLocal(world, idx) {
+    const spr = world?.sprites?.citadelCeilingPod;
+    const sh = spr ? spr.height * 0.5 : 40;
+    const step = idx % 4;
+    return {
+      lx: -18 + step * 1.6,
+      ly: sh * 0.56 + step * 2.8,
+    };
   }
 
   hitTest(x, y, r) {
@@ -984,6 +1282,7 @@ class CeilingSeekerPod {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
     if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
+    if (this.launchFlash > 0) this.launchFlash -= dt;
 
     const spd = this.x > 345 ? 78 : this.x > 155 ? 36 : 62;
     this.x -= spd * dt;
@@ -999,10 +1298,14 @@ class CeilingSeekerPod {
       this.lockPlayed = false;
       if (countActiveMissiles(world) < 4) {
         this.recoil = 4.2;
-        const mx = this.x - 16;
-        const my = this.y + 10;
-        world.enemies.push(new EnemyHomingMissile(mx, my, Math.PI - 0.56));
-        world.spawnSmoke(mx, my, -16, 18, 3.8, true);
+        this.launchFlash = 0.18;
+        this.lastTubeIdx = this.tubeIdx;
+        const { lx, ly } = this.getTubeLocal(world, this.tubeIdx);
+        this.tubeIdx = (this.tubeIdx + 1) % 4;
+        const tube = transformHardpoint(this.x + this.recoil, 18, lx, ly, -this.recoil * 0.02);
+        world.enemies.push(new EnemyHomingMissile(tube.x, tube.y, Math.PI - 0.56));
+        world.spawnSmoke(tube.x, tube.y, -16, 18, 3.8, true);
+        world.spawnSmoke(tube.x + 3, tube.y - 2, -8, 10, 3.0, false);
         audio.playMissileLaunch();
       }
     }
@@ -1025,26 +1328,26 @@ class CeilingSeekerPod {
     ctx.drawImage(spr, Math.round(-sw / 2), 0, sw, sh);
 
     // Crimson lock-on pulse right on the downward-angled 4-tube missile bay
-    if (this.missileCd <= 0.36 && this.x < WIDTH - 16) {
+    const canLock = this.missileCd > 0 && this.missileCd <= 0.36 && this.x < WIDTH - 16 && countActiveMissiles(world) < 4;
+    if (canLock) {
       const frac = 1 - clamp(this.missileCd / 0.36, 0, 1);
-      const mx = -16;
-      const my = Math.round(sh * 0.68);
+      const { lx, ly } = this.getTubeLocal(world, this.tubeIdx);
+      drawPlasmaMuzzleFlare(ctx, lx, ly, frac * 0.85, 0, 'crimson', 5.0);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.strokeStyle = `rgba(255, 80, 140, ${(0.5 + frac * 0.5).toFixed(3)})`;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(mx, my, 11 - frac * 5, 0, Math.PI * 2);
+      ctx.arc(lx, ly, 11 - frac * 5.5, 0, Math.PI * 2);
       ctx.stroke();
-      const mg = ctx.createRadialGradient(mx, my, 1, mx, my, 8);
-      mg.addColorStop(0, '#ffffff');
-      mg.addColorStop(0.5, 'rgba(255, 70, 145, 0.88)');
-      mg.addColorStop(1, 'rgba(255, 35, 110, 0)');
-      ctx.fillStyle = mg;
-      ctx.beginPath();
-      ctx.arc(mx, my, 8, 0, Math.PI * 2);
-      ctx.fill();
       ctx.restore();
+    }
+
+    // Bright amber-crimson launch flash right from the firing tube
+    if (this.launchFlash > 0) {
+      const flashFrac = clamp(this.launchFlash / 0.18, 0, 1);
+      const { lx, ly } = this.getTubeLocal(world, this.lastTubeIdx);
+      drawPlasmaMuzzleFlare(ctx, lx, ly, 0, flashFrac, 'amber', 5.8);
     }
 
     if (this.hitFlash > 0) {
@@ -1152,6 +1455,22 @@ class Kraken09MidBoss {
     this.cycleCount = 0;
     this.enragedAnnounced = false;
     this.liveTentacles = [];
+    this.clawFlash = [0, 0, 0, 0];
+    this.clawColor = ['magenta', 'magenta', 'magenta', 'magenta'];
+    this.missileFlash = 0;
+  }
+
+  getPose() {
+    return {
+      rx: this.x + this.recoil,
+      ry: this.y + Math.sin(this.age * 4.5) * 1.4,
+      sway: this.state === 'beam_fire' ? this.beamSweep * 0.25 : Math.sin(this.age * 2.4) * 0.04,
+    };
+  }
+
+  getHardpoint(ox, oy) {
+    const pose = this.getPose();
+    return transformHardpoint(pose.rx, pose.ry, ox, oy, pose.sway);
   }
 
   getHpRatio() {
@@ -1192,6 +1511,10 @@ class Kraken09MidBoss {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
     if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
+    if (this.missileFlash > 0) this.missileFlash -= dt;
+    for (let i = 0; i < 4; i++) {
+      if (this.clawFlash[i] > 0) this.clawFlash[i] = Math.max(0, this.clawFlash[i] - dt);
+    }
 
     const enraged = this.hp < this.maxHp * 0.5;
     if (enraged && !this.enragedAnnounced) {
@@ -1207,14 +1530,19 @@ class Kraken09MidBoss {
       world.spawnSmoke(this.x + 14, this.y - 18, -42, -16, 5.2);
     }
 
-    // Exact hand-drawn magenta plasma claw coordinates on boss_kraken_core.jpg, synced to live raster-strip tentacle wave!
+    // Exact hand-drawn magenta plasma claw coordinates on boss_kraken_core.jpg, synced to live raster-strip tentacle wave + pose!
     const isWhip = this.state === 'whip' || this.state === 'lash';
-    this.clawTips = [
-      { x: this.x - 44, y: this.y - 4 + krakenTentacleWaveY(0.08, this.age, isWhip), ox: -44, oy: -4, u: 0.08 },
-      { x: this.x - 36, y: this.y + 11 + krakenTentacleWaveY(0.14, this.age, isWhip), ox: -36, oy: 11, u: 0.14 },
-      { x: this.x - 40, y: this.y + 23 + krakenTentacleWaveY(0.11, this.age, isWhip), ox: -40, oy: 23, u: 0.11 },
-      { x: this.x - 20, y: this.y + 30 + krakenTentacleWaveY(0.32, this.age, isWhip), ox: -20, oy: 30, u: 0.32 },
+    const rawClaws = [
+      { ox: -44, oy: -4, u: 0.08 },
+      { ox: -36, oy: 11, u: 0.14 },
+      { ox: -40, oy: 23, u: 0.11 },
+      { ox: -20, oy: 30, u: 0.32 },
     ];
+    this.clawTips = rawClaws.map((c) => {
+      const localY = c.oy + krakenTentacleWaveY(c.u, this.age, isWhip);
+      const wp = this.getHardpoint(c.ox, localY);
+      return { x: wp.x, y: wp.y, ox: c.ox, oy: c.oy, localY, u: c.u };
+    });
 
     this.stateTimer -= dt;
 
@@ -1241,14 +1569,18 @@ class Kraken09MidBoss {
         const wave = Math.sin(this.whipTick * 0.48) * 0.56;
         const spd = enraged ? 132 : 122;
         for (let k = 0; k < 2; k++) {
-          const tip = this.clawTips[k === 0 ? 0 : 2];
+          const clawIdx = k === 0 ? 0 : 2;
+          const tip = this.clawTips[clawIdx];
+          const shotColor = k === 0 ? 'magenta' : 'cyan';
+          this.clawFlash[clawIdx] = 0.14;
+          this.clawColor[clawIdx] = shotColor;
           const baseAng = Math.PI + (k === 0 ? 0.16 : -0.16) + (k === 0 ? wave : -wave);
           world.spawnEnemyBullet(
             tip.x,
             tip.y,
             Math.cos(baseAng) * spd,
             Math.sin(baseAng) * spd,
-            k === 0 ? 'magenta' : 'cyan',
+            shotColor,
             3.5
           );
         }
@@ -1290,8 +1622,9 @@ class Kraken09MidBoss {
       const sweepDir = this.cycleCount % 4 < 2 ? 1 : -1;
       this.beamSweep = (-0.28 + frac * 0.62) * sweepDir;
 
-      const muzzleX = this.x - 24;
-      const muzzleY = this.y - 4;
+      const muzzle = this.getHardpoint(-24, -4);
+      const muzzleX = muzzle.x;
+      const muzzleY = muzzle.y;
       const beamAng = Math.PI + this.beamSweep;
       const dirX = Math.cos(beamAng);
       const dirY = Math.sin(beamAng);
@@ -1330,14 +1663,19 @@ class Kraken09MidBoss {
         this.lashCd = enraged ? 0.68 : 0.82;
         this.lashCount++;
         // Alternating wide 5-way claw plasma spread from its 4 hand-drawn magenta claws + homing seekers!
-        const tip = this.clawTips[this.lashCount % this.clawTips.length];
+        const clawIdx = this.lashCount % this.clawTips.length;
+        const tip = this.clawTips[clawIdx];
+        this.clawFlash[clawIdx] = 0.18;
+        this.clawColor[clawIdx] = 'magenta';
         const aim = Math.atan2(world.player.y - tip.y, world.player.x - tip.x);
         for (const off of [-0.36, -0.18, 0, 0.18, 0.36]) {
           world.spawnEnemyBullet(tip.x, tip.y, Math.cos(aim + off) * 134, Math.sin(aim + off) * 134, 'magenta', 3.5);
         }
         if (this.lashCount <= (enraged ? 3 : 2) && countActiveMissiles(world) < 4) {
-          world.enemies.push(new EnemyHomingMissile(this.x - 10, this.y - 26, Math.PI + 0.55));
-          world.spawnSmoke(this.x - 10, this.y - 26, -20, -22, 4.0, true);
+          this.missileFlash = 0.18;
+          const pod = this.getHardpoint(-10, -26);
+          world.enemies.push(new EnemyHomingMissile(pod.x, pod.y, Math.PI + 0.55));
+          world.spawnSmoke(pod.x, pod.y, -20, -22, 4.0, true);
           audio.playMissileLaunch();
         }
       }
@@ -1356,10 +1694,12 @@ class Kraken09MidBoss {
     if (!spr) return;
     const sw = spr.width * 0.5;
     const sh = spr.height * 0.5;
-    const rx = Math.round(this.x + this.recoil);
-    const ry = Math.round(this.y);
-    const muzzleX = rx - 24;
-    const muzzleY = ry - 4;
+    const pose = this.getPose();
+    const rx = Math.round(pose.rx);
+    const ry = Math.round(pose.ry);
+    const muzzle = this.getHardpoint(-24, -4);
+    const muzzleX = muzzle.x;
+    const muzzleY = muzzle.y;
 
     // Central plasma cannon telegraph / sweeping beam
     if (this.state === 'beam_charge') {
@@ -1373,11 +1713,9 @@ class Kraken09MidBoss {
 
     // Fluid 16-bit Neo-Geo raster-strip tentacle wave animation + subtle breathing dome!
     const isWhip = this.state === 'whip' || this.state === 'lash';
-    const breathe = Math.sin(this.age * 4.5);
-    const sway = this.state === 'beam_fire' ? this.beamSweep * 0.25 : Math.sin(this.age * 2.4) * 0.04;
     ctx.save();
-    ctx.translate(rx, Math.round(ry + breathe * 1.4));
-    ctx.rotate(sway);
+    ctx.translate(rx, ry);
+    ctx.rotate(pose.sway);
 
     drawKrakenAnimated(ctx, spr, sw, sh, this.age, isWhip);
 
@@ -1402,24 +1740,39 @@ class Kraken09MidBoss {
       drawKrakenAnimated(ctx, wm, sw, sh, this.age, isWhip);
       ctx.restore();
     }
-    // Pulsing plasma glow synced to all 4 waving hand-drawn tentacle claws when whipping/lashing
-    if (isWhip) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const pulse = 0.65 + 0.35 * Math.sin(this.age * 22);
-      for (const tip of this.clawTips) {
-        const cx = tip.ox;
-        const cy = tip.oy + krakenTentacleWaveY(tip.u, this.age, true);
-        const cg = ctx.createRadialGradient(cx, cy, 1, cx, cy, 8 * pulse);
-        cg.addColorStop(0, '#ffffff');
-        cg.addColorStop(0.5, 'rgba(255, 70, 195, 0.85)');
-        cg.addColorStop(1, 'rgba(255, 30, 130, 0)');
-        ctx.fillStyle = cg;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 8 * pulse, 0, Math.PI * 2);
-        ctx.fill();
+
+    // Per-claw pre-fire plasma charge swell & bright discharge flash synced to exact waving claws!
+    if (this.clawTips && this.clawTips.length === 4) {
+      const nextLashIdx = (this.lashCount + 1) % 4;
+      const lashCharge =
+        this.state === 'lash' && this.lashCd > 0 && this.lashCd <= 0.32 ? 1 - clamp(this.lashCd / 0.32, 0, 1) : 0;
+      for (let i = 0; i < 4; i++) {
+        const tip = this.clawTips[i];
+        const cy = tip.oy + krakenTentacleWaveY(tip.u, this.age, isWhip);
+        const flashFrac = this.clawFlash[i] > 0 ? clamp(this.clawFlash[i] / 0.18, 0, 1) : 0;
+        let chargeFrac = 0;
+        let color = this.clawColor[i] || 'magenta';
+        if (this.state === 'whip' && (i === 0 || i === 2)) {
+          chargeFrac = 0.42 + 0.2 * Math.sin(this.age * 20 + i);
+          if (flashFrac <= 0) color = i === 0 ? 'magenta' : 'cyan';
+        } else if (this.state === 'lash' && i === nextLashIdx && lashCharge > 0) {
+          chargeFrac = lashCharge;
+          if (flashFrac <= 0) color = 'magenta';
+        } else if (isWhip) {
+          chargeFrac = 0.22 + 0.12 * Math.sin(this.age * 16 + i);
+        }
+        drawPlasmaMuzzleFlare(ctx, tip.ox, cy, chargeFrac, flashFrac, color, 5.4);
       }
-      ctx.restore();
+    }
+
+    // Dorsal seeker launcher lock-on glint & launch flash
+    const dorsalLock =
+      this.state === 'lash' && this.lashCount === 0 && this.lashCd > 0 && this.lashCd <= 0.32
+        ? 1 - clamp(this.lashCd / 0.32, 0, 1)
+        : 0;
+    const mFlash = this.missileFlash > 0 ? clamp(this.missileFlash / 0.18, 0, 1) : 0;
+    if (dorsalLock > 0 || mFlash > 0) {
+      drawPlasmaMuzzleFlare(ctx, -10, -26, dorsalLock * 0.75, mFlash, mFlash > 0 ? 'amber' : 'crimson', 5.0);
     }
     ctx.restore();
   }
@@ -1534,10 +1887,25 @@ class ValkyrieXHydraBoss {
     this.dashCd = 1.5;
     this.recoil = 0;
     this.muzzleFlash = 0;
+    this.missileFlash = 0;
     this.beamDuration = 1.05;
     this.lockedBeamY = null;
     this.afterimages = [];
     this.afterimageCd = 0;
+  }
+
+  getPose() {
+    const dyVel = this.targetY - this.y;
+    return {
+      rx: this.x + this.recoil,
+      ry: this.y + Math.sin(this.age * 6.0) * 1.8,
+      bankTilt: clamp(dyVel * 0.0042, -0.2, 0.2) + this.recoil * 0.012,
+    };
+  }
+
+  getHardpoint(ox, oy) {
+    const pose = this.getPose();
+    return transformHardpoint(pose.rx, pose.ry, ox, oy, pose.bankTilt);
   }
 
   getHpRatio() {
@@ -1594,6 +1962,7 @@ class ValkyrieXHydraBoss {
     if (this.hitFlash > 0) this.hitFlash -= dt;
     if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 18);
     if (this.muzzleFlash > 0) this.muzzleFlash -= dt;
+    if (this.missileFlash > 0) this.missileFlash -= dt;
 
     for (let i = this.afterimages.length - 1; i >= 0; i--) {
       this.afterimages[i].life -= dt;
@@ -1662,8 +2031,12 @@ class ValkyrieXHydraBoss {
         this.targetX = 272 + Math.random() * 64;
         this.targetY = clamp(world.player.y + (Math.random() < 0.5 ? -44 : 44), 52, TRAIN_DECK_Y - 38);
         if (countActiveMissiles(world) < 2) {
+          this.missileFlash = 0.18;
+          const pod = this.getHardpoint(14, -19);
           audio.playMissileLock?.();
-          world.enemies.push(new EnemyHomingMissile(this.x + 12, this.y - 20, Math.PI + 0.55));
+          world.enemies.push(new EnemyHomingMissile(pod.x, pod.y, Math.PI + 0.55));
+          world.spawnSmoke(pod.x, pod.y, -14, -22, 4.0, true);
+          world.spawnSmoke(pod.x + 2, pod.y - 2, -8, -14, 3.0, false);
           audio.playMissileLaunch();
         }
       }
@@ -1671,14 +2044,35 @@ class ValkyrieXHydraBoss {
       this.rifleCd -= dt;
       if (this.rifleCd <= 0) {
         this.rifleCd = this.phase === 2 ? 0.58 : 0.72;
-        this.recoil = 4.2;
-        this.muzzleFlash = 0.11;
-        const rx = this.x - 40;
-        const ry = this.y + 4;
-        const aim = Math.atan2(world.player.y - ry, world.player.x - rx);
-        // Twin-rail rifle fires crisp 3-shot aimed tracer bursts!
+        this.recoil = 4.6;
+        this.muzzleFlash = 0.12;
+        const muzzle = this.getHardpoint(-40, 4);
+        const breach = this.getHardpoint(-12, 4);
+        const aim = Math.atan2(world.player.y - muzzle.y, world.player.x - muzzle.x);
+        // Twin-rail rifle fires crisp 3-shot aimed tracer bursts + ejects brass casings!
         for (const off of [-0.16, 0, 0.16]) {
-          world.spawnEnemyBullet(rx, ry, Math.cos(aim + off) * 148, Math.sin(aim + off) * 148, 'tracer', 3.5);
+          world.spawnEnemyBullet(
+            muzzle.x,
+            muzzle.y,
+            Math.cos(aim + off) * 148,
+            Math.sin(aim + off) * 148,
+            'tracer',
+            3.5
+          );
+        }
+        world.spawnSparks(muzzle.x, muzzle.y, 3, PALETTE.y3, -75, (Math.random() - 0.5) * 35);
+        if (world.casings) {
+          for (let k = 0; k < 3; k++) {
+            world.casings.push({
+              x: breach.x,
+              y: breach.y,
+              vx: 28 + Math.random() * 26,
+              vy: -44 - Math.random() * 24,
+              rot: Math.random() * 6,
+              vrot: 11 + Math.random() * 7,
+              life: 0.72,
+            });
+          }
         }
       }
 
@@ -1705,14 +2099,17 @@ class ValkyrieXHydraBoss {
           // Alternate between outer pair (claws 0 & 3) and inner pair (claws 1 & 2) for readable weaving lanes!
           const pair = this.whipStep % 2 === 0 ? [0, 3] : [1, 2];
           for (let k = 0; k < 2; k++) {
-            const tip = wall.claws[pair[k]];
+            const clawIdx = pair[k];
+            const tip = wall.claws[clawIdx];
+            const shotColor = k === 0 ? 'magenta' : 'cyan';
+            this.director?.triggerHydraClawFlash?.(clawIdx, shotColor, 0.16);
             const ang = Math.PI + (k === 0 ? 0.16 + wave : -0.16 - wave);
             world.spawnEnemyBullet(
               tip.x,
               tip.y,
               Math.cos(ang) * spd,
               Math.sin(ang) * spd,
-              k === 0 ? 'magenta' : 'cyan',
+              shotColor,
               3.5
             );
           }
@@ -1748,8 +2145,9 @@ class ValkyrieXHydraBoss {
         world.triggerFlash(0.24, '#ffd080');
       }
     } else if (this.state === 'beam_fire') {
-      const muzzleX = this.x - 40;
-      const muzzleY = this.y + 4;
+      const muzzle = this.getHardpoint(-40, 4);
+      const muzzleX = muzzle.x;
+      const muzzleY = muzzle.y;
       const p = world.player;
       if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
         if (p.x < muzzleX && Math.abs(p.y - muzzleY) <= 15) {
@@ -1771,10 +2169,12 @@ class ValkyrieXHydraBoss {
     if (!spr) return;
     const sw = spr.width * 0.5;
     const sh = spr.height * 0.5;
-    const rx = Math.round(this.x + this.recoil);
-    const ry = Math.round(this.y);
-    const muzzleX = rx - 40;
-    const muzzleY = ry + 4;
+    const pose = this.getPose();
+    const rx = Math.round(pose.rx);
+    const ry = Math.round(pose.ry);
+    const muzzle = this.getHardpoint(-40, 4);
+    const muzzleX = muzzle.x;
+    const muzzleY = muzzle.y;
 
     // Rival jet-dash afterimages
     for (const a of this.afterimages) {
@@ -1812,12 +2212,9 @@ class ValkyrieXHydraBoss {
     }
 
     // Clean whole-sprite piloted Valkyrie-X rendering (zero slice masking seams!) with banking, hover bob & dual thrusters
-    const dyVel = this.targetY - this.y;
-    const bankTilt = clamp(dyVel * 0.0042, -0.20, 0.20) + this.recoil * 0.012;
-    const hoverBob = Math.sin(this.age * 6.0) * 1.8;
     ctx.save();
-    ctx.translate(rx, Math.round(ry + hoverBob));
-    ctx.rotate(bankTilt);
+    ctx.translate(rx, ry);
+    ctx.rotate(pose.bankTilt);
 
     // Dual animated jetpack thruster flames aligned to her twin rear thruster bells
     const tSpr = world.sprites.fxThrusterOrange;
@@ -1845,23 +2242,17 @@ class ValkyrieXHydraBoss {
       ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
       ctx.restore();
     }
-    ctx.restore();
 
-    // Twin-rail rifle muzzle flash
+    // Twin-rail rifle ballistic muzzle flash aligned to the exact rotated barrel tip!
     if (this.muzzleFlash > 0) {
-      const mf = world.sprites.fxMuzzleFlash;
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = clamp(this.muzzleFlash / 0.11, 0, 1);
-      ctx.translate(muzzleX, muzzleY);
-      ctx.scale(-1, 1);
-      if (mf) {
-        const fw = mf.width * 0.42;
-        const fh = mf.height * 0.42;
-        ctx.drawImage(mf, -4, -fh / 2, fw, fh);
-      }
-      ctx.restore();
+      drawBallisticMuzzleFlash(ctx, world, -40, 4, clamp(this.muzzleFlash / 0.12, 0, 1), 0.44);
     }
+
+    // Shoulder seeker missile pod launch flash!
+    if (this.missileFlash > 0) {
+      drawPlasmaMuzzleFlare(ctx, 14, -19, 0, clamp(this.missileFlash / 0.18, 0, 1), 'amber', 5.2);
+    }
+    ctx.restore();
   }
 }
 
@@ -2056,14 +2447,17 @@ class HydraCoreWallBoss {
           const spd = enraged ? 132 : 122;
           const pair = this.whipStep % 2 === 0 ? [0, 3] : [1, 2];
           for (let k = 0; k < 2; k++) {
-            const tip = wall.claws[pair[k]];
+            const clawIdx = pair[k];
+            const tip = wall.claws[clawIdx];
+            const shotColor = k === 0 ? 'magenta' : 'cyan';
+            this.director?.triggerHydraClawFlash?.(clawIdx, shotColor, 0.16);
             const ang = Math.PI + (k === 0 ? 0.16 + wave : -0.16 - wave);
             world.spawnEnemyBullet(
               tip.x,
               tip.y,
               Math.cos(ang) * spd,
               Math.sin(ang) * spd,
-              k === 0 ? 'magenta' : 'cyan',
+              shotColor,
               3.5
             );
           }
@@ -2088,20 +2482,34 @@ class HydraCoreWallBoss {
     } else if (this.state === 'seeker_salvo') {
       if (this.director) this.director.hydraWallFiring = true;
       this.salvoCd -= dt;
+      if (this.salvoCd > 0 && this.salvoCd <= 0.34 && wall && wall.claws.length === 4) {
+        const chargeFrac = 1 - clamp(this.salvoCd / 0.34, 0, 1);
+        const nextInnerIdx = (this.salvoCount + 1) % 2 === 0 ? 1 : 2;
+        const nextOuterIdx = (this.salvoCount + 1) % 2 === 0 ? 0 : 3;
+        this.director?.setHydraClawCharge?.(nextInnerIdx, chargeFrac, 'cyan');
+        if (countActiveMissiles(world) < 3) {
+          this.director?.setHydraClawCharge?.(nextOuterIdx, chargeFrac * 0.85, 'crimson');
+        }
+      }
       if (this.salvoCd <= 0 && wall && wall.claws.length === 4) {
         this.salvoCd = enraged ? 0.72 : 0.88;
         this.salvoCount++;
         // Inner claws fire aimed 3-way rotating oval plasma discs ('spinner')
-        const innerTip = wall.claws[this.salvoCount % 2 === 0 ? 1 : 2];
+        const innerIdx = this.salvoCount % 2 === 0 ? 1 : 2;
+        const innerTip = wall.claws[innerIdx];
+        this.director?.triggerHydraClawFlash?.(innerIdx, 'cyan', 0.2);
         const aim = Math.atan2(world.player.y - innerTip.y, world.player.x - innerTip.x);
         for (const off of [-0.26, 0, 0.26]) {
           world.spawnEnemyBullet(innerTip.x, innerTip.y, Math.cos(aim + off) * 124, Math.sin(aim + off) * 124, 'spinner', 4.0);
         }
         // Outer claws launch shootable crimson homing seekers (capped at 3 active!)
         if (countActiveMissiles(world) < 3) {
-          const outerTip = wall.claws[this.salvoCount % 2 === 0 ? 0 : 3];
+          const outerIdx = this.salvoCount % 2 === 0 ? 0 : 3;
+          const outerTip = wall.claws[outerIdx];
+          this.director?.triggerHydraClawFlash?.(outerIdx, 'amber', 0.2);
           audio.playMissileLock?.();
-          world.enemies.push(new EnemyHomingMissile(outerTip.x, outerTip.y, Math.PI + (this.salvoCount % 2 === 0 ? 0.35 : -0.35)));
+          world.enemies.push(new EnemyHomingMissile(outerTip.x, outerTip.y, Math.PI + (outerIdx === 0 ? 0.35 : -0.35)));
+          world.spawnSmoke(outerTip.x, outerTip.y, -22, outerIdx === 0 ? -16 : 16, 4.2, true);
           audio.playMissileLaunch();
         }
       }
@@ -2264,6 +2672,9 @@ export class Stage3Director {
     this.hydraWallProgress = 0;
     this.hydraWallFiring = false;
     this.hydraWallTime = 0;
+    this.hydraClawFlash = [0, 0, 0, 0];
+    this.hydraClawCharge = [0, 0, 0, 0];
+    this.hydraClawColor = ['magenta', 'magenta', 'magenta', 'magenta'];
 
     this.phase = 0;
     this.waveTimer = 1.4;
@@ -2281,6 +2692,18 @@ export class Stage3Director {
 
   getHydraWallLayout(world) {
     return computeHydraWallLayout(world, this.hydraWallProgress, this.hydraWallTime, this.hydraWallFiring);
+  }
+
+  triggerHydraClawFlash(idx, color = 'magenta', dur = 0.18) {
+    if (idx < 0 || idx > 3) return;
+    this.hydraClawFlash[idx] = Math.max(this.hydraClawFlash[idx], dur);
+    this.hydraClawColor[idx] = color;
+  }
+
+  setHydraClawCharge(idx, frac, color = 'magenta') {
+    if (idx < 0 || idx > 3) return;
+    this.hydraClawCharge[idx] = Math.max(this.hydraClawCharge[idx], clamp(frac, 0, 1));
+    if (this.hydraClawFlash[idx] <= 0) this.hydraClawColor[idx] = color;
   }
 
   onValkyrieDefeated(world) {
@@ -2316,6 +2739,10 @@ export class Stage3Director {
 
   update(dt, world) {
     this.hydraWallTime += dt;
+    for (let i = 0; i < 4; i++) {
+      if (this.hydraClawFlash[i] > 0) this.hydraClawFlash[i] = Math.max(0, this.hydraClawFlash[i] - dt);
+      if (this.hydraClawCharge[i] > 0) this.hydraClawCharge[i] = Math.max(0, this.hydraClawCharge[i] - dt * 5.0);
+    }
     // In Phase 5 (Final Boss Chamber), smoothly brake the entire corridor to a dead stop & slide in the Hydra Core Wall!
     if (this.phase === 5) {
       this.scrollScale = Math.max(0, this.scrollScale - dt * 0.68);
@@ -2573,18 +3000,15 @@ export class Stage3Director {
       ctx.arc(wall.core.x, wall.core.y, coreRad, 0, Math.PI * 2);
       ctx.fill();
 
-      // Bright magenta plasma flares on all 4 Hydra Core claws when firing tendril waves!
-      if (this.hydraWallFiring) {
-        const clawPulse = 0.65 + 0.35 * Math.sin(this.hydraWallTime * 24);
-        for (const claw of wall.claws) {
-          const clg = ctx.createRadialGradient(claw.x, claw.y, 1, claw.x, claw.y, 11 * clawPulse);
-          clg.addColorStop(0, '#ffffff');
-          clg.addColorStop(0.45, 'rgba(255, 70, 205, 0.88)');
-          clg.addColorStop(1, 'rgba(255, 20, 130, 0)');
-          ctx.fillStyle = clg;
-          ctx.beginPath();
-          ctx.arc(claw.x, claw.y, 11 * clawPulse, 0, Math.PI * 2);
-          ctx.fill();
+      // Per-claw plasma charge swell & discharge flashes synced to all 4 waving Hydra Core claws!
+      const clawHum = this.hydraWallFiring ? 0.38 + 0.2 * Math.sin(this.hydraWallTime * 22) : 0;
+      for (let i = 0; i < wall.claws.length; i++) {
+        const claw = wall.claws[i];
+        const flashFrac = this.hydraClawFlash[i] > 0 ? clamp(this.hydraClawFlash[i] / 0.18, 0, 1) : 0;
+        const chargeFrac = Math.max(clawHum, this.hydraClawCharge[i] || 0);
+        if (chargeFrac > 0 || flashFrac > 0) {
+          const color = flashFrac > 0 || this.hydraClawCharge[i] > 0 ? this.hydraClawColor[i] || 'magenta' : 'magenta';
+          drawPlasmaMuzzleFlare(ctx, claw.x, claw.y, chargeFrac, flashFrac, color, 6.2);
         }
       }
       ctx.restore();
