@@ -950,6 +950,114 @@ class MaelstromDiscCarrier {
   }
 }
 
+// 6. Citadel Ceiling Seeker Pod: bolted upside-down onto the Reactor Ceiling Gantry, dropping shootable homing missiles!
+class CeilingSeekerPod {
+  constructor(x) {
+    this.x = x;
+    this.y = 34;
+    this.hp = 105;
+    this.maxHp = 105;
+    this.radius = 20;
+    this.age = 0;
+    this.missileCd = 1.45;
+    this.lockPlayed = false;
+    this.recoil = 0;
+    this.hitFlash = 0;
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 22 + r && Math.abs(y - this.y) <= 18 + r;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.08;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 18, true, false);
+      world.registerKill(this.x, this.y, 580, 'CEILING POD DOWN');
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
+
+    const spd = this.x > 345 ? 78 : this.x > 155 ? 36 : 62;
+    this.x -= spd * dt;
+
+    // Telegraph & drop shootable crimson/magenta homing seeker missiles downward-left from the 4-tube bay!
+    this.missileCd -= dt;
+    if (!this.lockPlayed && this.missileCd <= 0.36 && this.x < WIDTH - 20 && countActiveMissiles(world) < 4) {
+      this.lockPlayed = true;
+      audio.playMissileLock?.();
+    }
+    if (this.missileCd <= 0 && this.x < WIDTH - 18 && this.x > world.player.x + 28) {
+      this.missileCd = 2.45;
+      this.lockPlayed = false;
+      if (countActiveMissiles(world) < 4) {
+        this.recoil = 4.2;
+        const mx = this.x - 16;
+        const my = this.y + 10;
+        world.enemies.push(new EnemyHomingMissile(mx, my, Math.PI - 0.56));
+        world.spawnSmoke(mx, my, -16, 18, 3.8, true);
+        audio.playMissileLaunch();
+      }
+    }
+
+    if (this.x < -44) this.dead = true;
+  }
+
+  render(ctx, world) {
+    const spr = world.sprites.citadelCeilingPod;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const rx = Math.round(this.x + this.recoil);
+    const mountY = 18; // Flush with underside of the scrolling Reactor Ceiling Gantry!
+
+    ctx.save();
+    ctx.translate(rx, mountY);
+    // Subtle recoil pitch-back around the ceiling pivot bracket when launching a missile
+    ctx.rotate(-this.recoil * 0.02);
+    ctx.drawImage(spr, Math.round(-sw / 2), 0, sw, sh);
+
+    // Crimson lock-on pulse right on the downward-angled 4-tube missile bay
+    if (this.missileCd <= 0.36 && this.x < WIDTH - 16) {
+      const frac = 1 - clamp(this.missileCd / 0.36, 0, 1);
+      const mx = -16;
+      const my = Math.round(sh * 0.68);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(255, 80, 140, ${(0.5 + frac * 0.5).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(mx, my, 11 - frac * 5, 0, Math.PI * 2);
+      ctx.stroke();
+      const mg = ctx.createRadialGradient(mx, my, 1, mx, my, 8);
+      mg.addColorStop(0, '#ffffff');
+      mg.addColorStop(0.5, 'rgba(255, 70, 145, 0.88)');
+      mg.addColorStop(1, 'rgba(255, 35, 110, 0)');
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.arc(mx, my, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.citadelCeilingPod || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(-sw / 2), 0, sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
 // =========================================================
 // STAGE 3 MID-BOSS: KRAKEN-09 SIEGE OCTOPOD
 // Industrial bio-mechanical octopod with live whipping tentacles,
@@ -1600,6 +1708,7 @@ export class Stage3Director {
     this.phase = 0;
     this.waveTimer = 1.4;
     this.turretTimer = 5.4;
+    this.ceilingPodTimer = 4.2;
     this.supplyTimer = 13.5;
     this.firstWheelSpawned = false;
     this.wheelSpinToggle = 1;
@@ -1694,6 +1803,13 @@ export class Stage3Director {
             world.enemies.push(new CitadelWhipTurret(WIDTH + 28));
           }
         }
+        this.ceilingPodTimer -= dt;
+        if (this.ceilingPodTimer <= 0) {
+          this.ceilingPodTimer = 6.4 + Math.random() * 2.2;
+          if (countActiveByClass(world, CeilingSeekerPod) < 1) {
+            world.enemies.push(new CeilingSeekerPod(WIDTH + 30));
+          }
+        }
       }
       return;
     }
@@ -1733,6 +1849,13 @@ export class Stage3Director {
           this.turretTimer = 6.2 + Math.random() * 2.0;
           if (countActiveByClass(world, CitadelWhipTurret) < 2) {
             world.enemies.push(new CitadelWhipTurret(WIDTH + 28));
+          }
+        }
+        this.ceilingPodTimer -= dt;
+        if (this.ceilingPodTimer <= 0) {
+          this.ceilingPodTimer = 5.6 + Math.random() * 2.0;
+          if (countActiveByClass(world, CeilingSeekerPod) < 2) {
+            world.enemies.push(new CeilingSeekerPod(WIDTH + 30));
           }
         }
       }
@@ -1782,6 +1905,9 @@ export class Stage3Director {
           } else if (roll < 0.62 && serpents < 2) {
             world.enemies.push(new ConduitTentacleSerpent(60 + Math.random() * 88, 34));
             if (turrets < 2) world.enemies.push(new CitadelWhipTurret(WIDTH + 34));
+            if (countActiveByClass(world, CeilingSeekerPod) < 2) {
+              world.enemies.push(new CeilingSeekerPod(WIDTH + 48));
+            }
           } else {
             for (let i = 0; i < 4; i++) {
               world.enemies.push(new HydraSentinelDrone(WIDTH + 20 + i * 26, 46 + i * 36, i % 2 === 0 ? 1 : -1));
@@ -1854,6 +1980,18 @@ export class Stage3Director {
       const dy = Math.round(TRAIN_DECK_Y - 2);
       for (let x = -scroll - step; x < WIDTH + step; x += step) {
         ctx.drawImage(deck, Math.round(x), dy, Math.round(dw), Math.round(dh));
+      }
+    }
+
+    // 4. Armored Reactor Citadel Ceiling Gantry scrolling in lockstep along the top edge (y = 0..22)!
+    if (world.sprites && world.sprites.citadelCeiling) {
+      const ceil = world.sprites.citadelCeiling;
+      const cw = ceil.width * 0.5;
+      const ch = ceil.height * 0.5;
+      const step = Math.max(64, cw - 2);
+      const scroll = Math.floor(this.scrollTrain) % step;
+      for (let x = -scroll - step; x < WIDTH + step; x += step) {
+        ctx.drawImage(ceil, Math.round(x), 0, Math.round(cw), Math.round(ch));
       }
     }
   }

@@ -284,6 +284,8 @@ export async function loadSprites(onProgress = null) {
     '/assets/enemy_serpent_seg.jpg',
     '/assets/enemy_maelstrom.jpg',
     '/assets/enemy_serpent_tail.jpg',
+    '/assets/citadel_ceiling.jpg',
+    '/assets/citadel_ceiling_pod.jpg',
   ];
 
   let loadedCount = 0;
@@ -358,6 +360,8 @@ export async function loadSprites(onProgress = null) {
     enemySerpentSegImg,
     enemyMaelstromImg,
     enemySerpentTailImg,
+    citadelCeilingImg,
+    citadelCeilingPodImg,
   ] = await Promise.all(assetUrls.map(loadTracked));
 
   // Painted Metal Slug canyon backdrop at 2x HD (960x464) color-graded into
@@ -472,6 +476,8 @@ export async function loadSprites(onProgress = null) {
   sprites.enemySerpentSeg = processChromaSprite(enemySerpentSegImg, 48, 38, true, true);
   sprites.enemyMaelstrom = processChromaSprite(enemyMaelstromImg, 132, 86, true, true);
   sprites.enemySerpentTail = processChromaSprite(enemySerpentTailImg, 72, 42, true, true);
+  sprites.citadelCeiling = processChromaSprite(citadelCeilingImg, 460, 48, true, true);
+  sprites.citadelCeilingPod = processChromaSprite(citadelCeilingPodImg, 96, 80, true, true);
 
   // Helper to slice a high-detail sprite into an independent articulated sub-part
   const slicePart = (src, x0Frac, y0Frac, x1Frac, y1Frac) => {
@@ -635,6 +641,7 @@ export async function loadSprites(onProgress = null) {
     enemySerpentSeg: makeWhiteMask(sprites.enemySerpentSeg),
     enemyMaelstrom: makeWhiteMask(sprites.enemyMaelstrom),
     enemySerpentTail: makeWhiteMask(sprites.enemySerpentTail),
+    citadelCeilingPod: makeWhiteMask(sprites.citadelCeilingPod),
   };
 
   // Articulated Shield Walker layers (legs + upper torso/shield)
