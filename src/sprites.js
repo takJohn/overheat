@@ -280,6 +280,8 @@ export async function loadSprites(onProgress = null) {
     '/assets/boss_kraken_core.jpg',
     '/assets/boss_valkyrie_hydra.jpg',
     '/assets/citadel_turret.jpg',
+    '/assets/enemy_serpent_head.jpg',
+    '/assets/enemy_serpent_seg.jpg',
   ];
 
   let loadedCount = 0;
@@ -350,6 +352,8 @@ export async function loadSprites(onProgress = null) {
     bossKrakenCoreImg,
     bossValkyrieHydraImg,
     citadelTurretImg,
+    enemySerpentHeadImg,
+    enemySerpentSegImg,
   ] = await Promise.all(assetUrls.map(loadTracked));
 
   // Painted Metal Slug canyon backdrop at 2x HD (960x464) color-graded into
@@ -460,6 +464,8 @@ export async function loadSprites(onProgress = null) {
   sprites.bossKrakenCore = processChromaSprite(bossKrakenCoreImg, 232, 174, true, true);
   sprites.bossValkyrieHydra = processChromaSprite(bossValkyrieHydraImg, 176, 134, true, true);
   sprites.citadelTurret = processChromaSprite(citadelTurretImg, 96, 96, true, true);
+  sprites.enemySerpentHead = processChromaSprite(enemySerpentHeadImg, 68, 56, true, true);
+  sprites.enemySerpentSeg = processChromaSprite(enemySerpentSegImg, 48, 38, true, true);
 
   // Helper to slice a high-detail sprite into an independent articulated sub-part
   const slicePart = (src, x0Frac, y0Frac, x1Frac, y1Frac) => {
@@ -619,6 +625,8 @@ export async function loadSprites(onProgress = null) {
     bossKrakenCore: makeWhiteMask(sprites.bossKrakenCore),
     bossValkyrieHydra: makeWhiteMask(sprites.bossValkyrieHydra),
     citadelTurret: makeWhiteMask(sprites.citadelTurret),
+    enemySerpentHead: makeWhiteMask(sprites.enemySerpentHead),
+    enemySerpentSeg: makeWhiteMask(sprites.enemySerpentSeg),
   };
 
   // Articulated Shield Walker layers (legs + upper torso/shield)

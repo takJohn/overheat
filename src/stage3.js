@@ -473,13 +473,13 @@ class ConduitTentacleSerpent {
     this.x -= 96 * dt;
     this.y = clamp(this.baseY + Math.sin(this.age * 3.4) * this.amp, 32, TRAIN_DECK_Y - 26);
 
-    // Maintain 8 articulated trailing segments spaced behind the head
-    const pts = [{ x: this.x, y: this.y, frac: 1 }];
-    for (let i = 1; i <= 8; i++) {
-      const tBack = this.age - i * 0.11;
-      const sx = this.x + i * 11;
+    // Maintain 7 interlocking R-Type armored mechanical vertebra segments behind the dragon-serpent head
+    const pts = [{ x: this.x, y: this.y }];
+    for (let i = 1; i <= 7; i++) {
+      const tBack = this.age - i * 0.14;
+      const sx = this.x + 8 + i * 16;
       const sy = clamp(this.baseY + Math.sin(tBack * 3.4) * this.amp, 28, TRAIN_DECK_Y - 22);
-      pts.push({ x: sx, y: sy, frac: 1 - i / 9 });
+      pts.push({ x: sx, y: sy });
     }
     this.trail = pts;
 
@@ -489,8 +489,8 @@ class ConduitTentacleSerpent {
       const aim = Math.atan2(world.player.y - this.y, world.player.x - this.x);
       for (const off of [-0.14, 0.14]) {
         world.spawnEnemyBullet(
-          this.x - 8,
-          this.y,
+          this.x - 14,
+          this.y + 3,
           Math.cos(aim + off) * 136,
           Math.sin(aim + off) * 136,
           'magenta',
@@ -499,21 +499,58 @@ class ConduitTentacleSerpent {
       }
     }
 
-    if (this.x < -120) this.dead = true;
+    if (this.x < -145) this.dead = true;
   }
 
-  render(ctx) {
+  render(ctx, world) {
     if (this.trail.length < 2) return;
-    // Draw from tail to head so the glowing plasma emitter claw leads!
-    const reversed = [];
-    for (let i = this.trail.length - 1; i >= 0; i--) {
-      reversed.push({
-        x: this.trail[i].x,
-        y: this.trail[i].y,
-        frac: (this.trail.length - 1 - i) / Math.max(1, this.trail.length - 1),
-      });
+    const headSpr = world?.sprites?.enemySerpentHead;
+    const segSpr = world?.sprites?.enemySerpentSeg;
+    if (!headSpr || !segSpr) return;
+
+    const headWm = world.sprites.whiteMasks?.enemySerpentHead || headSpr;
+    const segWm = world.sprites.whiteMasks?.enemySerpentSeg || segSpr;
+
+    // Draw interlocking armored vertebra segments from tail to neck so each overlaps cleanly!
+    const segW = segSpr.width * 0.5;
+    const segH = segSpr.height * 0.5;
+    for (let i = this.trail.length - 1; i >= 1; i--) {
+      const cur = this.trail[i];
+      const prev = this.trail[i - 1];
+      // Orient each segment along the spline tangent toward the head (facing left = 0 rad)
+      const dx = cur.x - prev.x;
+      const dy = cur.y - prev.y;
+      const ang = Math.atan2(dy, dx);
+      const taper = 1 - ((i - 1) / (this.trail.length - 1)) * 0.24;
+      const dw = segW * taper;
+      const dh = segH * taper;
+
+      ctx.save();
+      ctx.translate(Math.round(cur.x), Math.round(cur.y));
+      ctx.rotate(ang);
+      ctx.drawImage(segSpr, Math.round(-dw / 2), Math.round(-dh / 2), dw, dh);
+      if (this.hitFlash > 0) {
+        ctx.globalAlpha = 0.78;
+        ctx.drawImage(segWm, Math.round(-dw / 2), Math.round(-dh / 2), dw, dh);
+      }
+      ctx.restore();
     }
-    drawMechanicalTentacle(ctx, reversed, 6.4, this.hitFlash > 0 ? 1.35 : 0.9, 'magenta');
+
+    // Draw fierce armored mechanical serpent head leading the chain!
+    const h0 = this.trail[0];
+    const h1 = this.trail[1];
+    const headAng = clamp(Math.atan2(h1.y - h0.y, h1.x - h0.x), -0.45, 0.45);
+    const hw = headSpr.width * 0.5;
+    const hh = headSpr.height * 0.5;
+    ctx.save();
+    ctx.translate(Math.round(h0.x), Math.round(h0.y));
+    ctx.rotate(headAng);
+    ctx.drawImage(headSpr, Math.round(-hw / 2), Math.round(-hh / 2), hw, hh);
+    if (this.hitFlash > 0) {
+      ctx.globalAlpha = 0.82;
+      ctx.drawImage(headWm, Math.round(-hw / 2), Math.round(-hh / 2), hw, hh);
+    }
+    ctx.restore();
   }
 }
 
