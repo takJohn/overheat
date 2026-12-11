@@ -99,7 +99,7 @@ class SoundEngine {
 
   _tryPlayBgm() {
     const bgm = this.bgmEl;
-    if (!bgm || !this.activeMode || this.bgmMuted || this.muted) return;
+    if (!bgm || !this.activeMode || this.bgmMuted || this.muted || this.bossSource) return;
     bgm.muted = false;
     const p = bgm.play();
     if (p && typeof p.then === 'function') {
@@ -242,8 +242,8 @@ class SoundEngine {
 
     const bgm = this._ensureBgmEl();
 
-    // Resume/unlock BGM immediately inside this user gesture (essential for iOS Safari & Android Chrome!)
-    if (this.activeMode && !this.bgmMuted && !this.muted && (bgm.paused || this.bgmNeedsPlay)) {
+    // Resume/unlock BGM immediately inside this user gesture (skip if Web Audio boss loop is already playing!)
+    if (this.activeMode && !this.bossSource && !this.bgmMuted && !this.muted && (bgm.paused || this.bgmNeedsPlay)) {
       try {
         bgm.volume = this._getTargetVolume(this.activeMode);
       } catch {
