@@ -42,7 +42,7 @@ export const MECH_ROSTER = [
     shoulder: 'railgun',
     shoulderName: 'BLITZ RAIL-LANCE',
     attackMult: 1.25,
-    rateMult: 1.32,
+    rateMult: 1.06,
     shoulderMaxCd: 2.9,
     lockoutDuration: 0.68,
     specialId: 'overdrive',
@@ -2305,7 +2305,7 @@ export class Player {
       this.world.addShake(2.9, -1, 0);
       audio.playScattergun(red);
     } else if (this.loadout.mainGun === 'plasma') {
-      this.primaryCd = 0.24 / rateMult;
+      this.primaryCd = 0.27 / rateMult;
       this.recoil = 5.0;
       this.muzzleFlash = 0.07;
       const lanes =
