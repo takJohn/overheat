@@ -504,8 +504,8 @@ class ViperMissileCarrier {
     this.x = WIDTH + 40;
     this.y = y;
     this.baseY = y;
-    this.hp = 128;
-    this.maxHp = 128;
+    this.hp = 260;
+    this.maxHp = 260;
     this.radius = 20;
     this.age = 0;
     this.salvoCd = 1.25;
@@ -527,7 +527,7 @@ class ViperMissileCarrier {
     if (this.hp <= 0 && !this.dead) {
       this.dead = true;
       world.spawnExplosion(this.x, this.y, 18, true);
-      world.registerKill(this.x, this.y, 550, 'VIPER DOWN');
+      world.registerKill(this.x, this.y, 750, 'VIPER DOWN');
     }
   }
 
@@ -535,6 +535,9 @@ class ViperMissileCarrier {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
     if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
+    if (this.hp < this.maxHp * 0.45 && Math.random() < 0.28) {
+      world.spawnSmoke(this.x + 8, this.y - 4, -36, -12, 4.2);
+    }
 
     // Cruise into firing lane, hold briefly while launching homing missiles, then drift left
     if (this.x > 335) {
