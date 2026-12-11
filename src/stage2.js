@@ -1046,14 +1046,22 @@ class EnemyHomingMissile {
   }
 
   render(ctx, world) {
-    // Crisp glowing crimson-white contrail so incoming homing missiles are unmistakable!
+    // High-visibility glowing magenta-white contrail so incoming homing missiles are unmistakable!
     if (this.trail.length > 1) {
       ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
       for (let i = 1; i < this.trail.length; i++) {
         const frac = i / this.trail.length;
-        ctx.strokeStyle = `rgba(255, 130, 175, ${(frac * 0.72).toFixed(3)})`;
-        ctx.lineWidth = 1.1 + frac * 2.2;
+        ctx.strokeStyle = `rgba(255, 75, 165, ${(frac * 0.68).toFixed(3)})`;
+        ctx.lineWidth = 2.0 + frac * 3.6;
+        ctx.beginPath();
+        ctx.moveTo(this.trail[i - 1].x, this.trail[i - 1].y);
+        ctx.lineTo(this.trail[i].x, this.trail[i].y);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(255, 230, 245, ${(frac * 0.85).toFixed(3)})`;
+        ctx.lineWidth = 0.8 + frac * 1.4;
         ctx.beginPath();
         ctx.moveTo(this.trail[i - 1].x, this.trail[i - 1].y);
         ctx.lineTo(this.trail[i].x, this.trail[i].y);
@@ -1064,9 +1072,24 @@ class EnemyHomingMissile {
 
     const spr = world.sprites.enemyMissile || world.sprites.playerMissile;
     const ang = Math.atan2(this.vy, this.vx);
+    const pulse = 0.78 + 0.22 * Math.sin(this.age * 24);
     ctx.save();
     ctx.translate(Math.round(this.x), Math.round(this.y));
     ctx.rotate(ang);
+
+    // Soft pulsing hot-magenta visibility aura behind the dark gunmetal dart
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const aura = ctx.createRadialGradient(-2, 0, 2, -2, 0, 17);
+    aura.addColorStop(0, `rgba(255, 180, 230, ${(0.58 * pulse).toFixed(3)})`);
+    aura.addColorStop(0.5, `rgba(255, 55, 145, ${(0.42 * pulse).toFixed(3)})`);
+    aura.addColorStop(1, 'rgba(255, 30, 120, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(-2, 0, 17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
     if (spr) {
       const mw = spr.width * 0.5;
       const mh = spr.height * 0.5;

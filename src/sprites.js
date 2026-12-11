@@ -471,7 +471,7 @@ export async function loadSprites(onProgress = null) {
   // Electric blue-cyan Overheat wave for VX-09 Razorwing to match its cyan plasma!
   sprites.fxOverheatWaveCyan = makeTintedCrosshair(sprites.fxOverheatWave, 260, 'hue-rotate(178deg) saturate(1.45) brightness(1.12)');
   // Dedicated shootable enemy seeker missile sprite (angular gunmetal dart + swept crimson fins + magenta plasma plume!)
-  sprites.enemyMissile = processChromaSprite(enemyMissileImg, 54, 24, true, false);
+  sprites.enemyMissile = processChromaSprite(enemyMissileImg, 64, 28, true, false);
 
   // Pre-baked soft white vapor sprite (zero per-frame createRadialGradient allocations for rocket & steam trails!)
   const ws = makeCanvas(32, 32);

@@ -1486,40 +1486,53 @@ export class GameWorld {
       }
 
       if (b.style === 'tracer') {
-        // Sleek enemy ballistic tracer slug matching Vanguard's gatling bullet style in fiery crimson-amber!
+        // High-visibility enemy ballistic tracer slug (Vanguard gatling style in bright glowing crimson-amber!)
         const ang = Math.atan2(b.vy, b.vx);
-        const emerge = clamp(b.age / 0.032, 0.45, 1);
-        const tailLen = Math.round(13 * emerge);
+        const emerge = clamp(b.age / 0.032, 0.5, 1);
+        const tailLen = Math.round(16 * emerge);
         ctx.save();
         ctx.translate(Math.round(bx), Math.round(by));
         ctx.rotate(ang);
 
-        // Subtle dark contrast backing only during Solar Obliterator mega-beam so tracers stay readable
+        // Subtle dark contrast backing during Solar Obliterator mega-beam
         if (beamActive) {
-          ctx.fillStyle = 'rgba(6, 8, 16, 0.72)';
+          ctx.fillStyle = 'rgba(6, 8, 16, 0.78)';
           ctx.beginPath();
-          ctx.ellipse(0, 0, tailLen * 0.6, 3.8, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, 0, tailLen * 0.65, 4.6, 0, 0, Math.PI * 2);
           ctx.fill();
         }
 
-        // Tapered fiery crimson-red -> hot amber -> white-hot tracer streak (matches Vanguard's gatling slug!)
-        const tailGrad = ctx.createLinearGradient(-tailLen, 0, 5, 0);
-        tailGrad.addColorStop(0, 'rgba(255, 35, 75, 0)');
-        tailGrad.addColorStop(0.35, 'rgba(255, 55, 90, 0.88)');
-        tailGrad.addColorStop(0.75, 'rgba(255, 175, 95, 0.96)');
+        // Bright additive crimson-orange outer bloom so bullets pop effortlessly against any background!
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const bloom = ctx.createRadialGradient(1, 0, 1, 1, 0, 11);
+        bloom.addColorStop(0, 'rgba(255, 210, 130, 0.78)');
+        bloom.addColorStop(0.45, 'rgba(255, 65, 85, 0.45)');
+        bloom.addColorStop(1, 'rgba(255, 35, 65, 0)');
+        ctx.fillStyle = bloom;
+        ctx.beginPath();
+        ctx.arc(1, 0, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Tapered fiery crimson-red -> bright gold-amber -> white-hot tracer slug
+        const tailGrad = ctx.createLinearGradient(-tailLen, 0, 6, 0);
+        tailGrad.addColorStop(0, 'rgba(255, 40, 75, 0)');
+        tailGrad.addColorStop(0.32, 'rgba(255, 65, 95, 0.92)');
+        tailGrad.addColorStop(0.72, 'rgba(255, 195, 105, 0.98)');
         tailGrad.addColorStop(1, '#ffffff');
         ctx.fillStyle = tailGrad;
         ctx.beginPath();
         ctx.moveTo(-tailLen, 0);
-        ctx.lineTo(2, -2.2);
-        ctx.arc(2, 0, 2.2, -Math.PI / 2, Math.PI / 2);
+        ctx.lineTo(2.5, -3.0);
+        ctx.arc(2.5, 0, 3.0, -Math.PI / 2, Math.PI / 2);
         ctx.closePath();
         ctx.fill();
 
-        // Crisp white-hot core needle
+        // Crisp blazing white-hot inner core
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.ellipse(1.2, 0, Math.max(2.5, 4.2 * emerge), 0.95, 0, 0, Math.PI * 2);
+        ctx.ellipse(1.5, 0, Math.max(3.2, 5.2 * emerge), 1.45, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       } else if (spr) {
