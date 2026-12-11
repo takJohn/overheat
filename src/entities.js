@@ -1536,48 +1536,30 @@ export class GameWorld {
         ctx.fill();
         ctx.restore();
       } else if (b.style === 'spinner') {
-        // Rapidly rotating glowing oval plasma-disc projectile (Stage 3 Maelstrom Disc-Carrier!)
+        // Rapidly rotating oval plasma-disc using the hand-drawn bulletCyan sprite (zero flat procedural ovals!)
         const spin = b.age * 15.5;
-        ctx.save();
-        ctx.translate(Math.round(bx), Math.round(by));
-
-        if (beamActive) {
-          ctx.fillStyle = 'rgba(6, 8, 16, 0.78)';
-          ctx.beginPath();
-          ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
-          ctx.fill();
+        const cspr = this.sprites.bulletCyan;
+        if (cspr) {
+          const pulseScale = 1 + 0.1 * Math.sin(nowSec * 18 + b.age * 14);
+          const w = cspr.width * 0.5 * pulseScale;
+          const h = cspr.height * 0.5 * pulseScale;
+          ctx.save();
+          ctx.translate(Math.round(bx), Math.round(by));
+          if (beamActive) {
+            ctx.fillStyle = 'rgba(6, 8, 16, 0.78)';
+            ctx.beginPath();
+            ctx.arc(0, 0, Math.max(w, h) * 0.72, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.rotate(spin);
+          ctx.scale(1.68, 0.76);
+          ctx.drawImage(cspr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
+          // Matching bright additive sprite pulse identical to the orb bullets
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.28 + 0.25 * (0.5 + 0.5 * Math.sin(nowSec * 22 + b.age * 14));
+          ctx.drawImage(cspr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
+          ctx.restore();
         }
-
-        // Soft outer additive glow halo
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        const sg = ctx.createRadialGradient(0, 0, 1, 0, 0, 11);
-        sg.addColorStop(0, 'rgba(210, 255, 255, 0.75)');
-        sg.addColorStop(0.5, 'rgba(0, 229, 255, 0.42)');
-        sg.addColorStop(1, 'rgba(0, 160, 255, 0)');
-        ctx.fillStyle = sg;
-        ctx.beginPath();
-        ctx.arc(0, 0, 11, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        // Spinning elongated oval plasma-disc blade
-        ctx.rotate(spin);
-        ctx.fillStyle = '#0d1926';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 7.6, 3.6, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#00e5ff';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 6.6, 2.7, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 4.4, 1.35, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
       } else if (spr) {
         const pulseScale = 1 + 0.12 * Math.sin(nowSec * 18 + b.age * 14);
         const w = spr.width * 0.5 * pulseScale;
