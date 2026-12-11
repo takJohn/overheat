@@ -1897,6 +1897,17 @@ export class Stage1Director {
     this.sectionName = 'THE DROP';
   }
 
+  spawnRailTurret(world, x, pat) {
+    // Keep roof turrets at least one full train car (~185px) apart so two never bunch up together
+    for (const e of world.enemies) {
+      if (!e.dead && e instanceof RailTurret && e.x > x - 185) {
+        return false;
+      }
+    }
+    world.enemies.push(new RailTurret(x, pat));
+    return true;
+  }
+
   update(dt, world) {
     // Parallax scrolling speeds (accelerates during Sector 4: The Bridge Run!)
     const speedBoost = 1 + this.bridgeBlend * 0.45;
@@ -2038,11 +2049,11 @@ export class Stage1Director {
           const patterns = ['fan', 'ring', 'spiral'];
           const pat = patterns[stepNum % patterns.length];
 
-          // Alternate Rail-Turrets and Shielded Striders on the train roof
+          // Alternate Rail-Turrets and Shielded Striders on the train roof (keep turrets spaced apart!)
           if (stepNum % 3 === 1) {
             world.enemies.push(new ShieldWalker(WIDTH + 26));
           } else {
-            world.enemies.push(new RailTurret(WIDTH + 22, pat));
+            this.spawnRailTurret(world, WIDTH + 22, pat);
           }
 
           // Air support: Heavy Gunship or Interceptor / Drone escorts
@@ -2118,7 +2129,7 @@ export class Stage1Director {
             world.enemies.push(new Interceptor(WIDTH + 16, yBase));
             world.enemies.push(new Interceptor(WIDTH + 48, clamp(yBase - 24, 34, 166)));
             world.enemies.push(new Interceptor(WIDTH + 48, clamp(yBase + 24, 34, 166)));
-            world.enemies.push(new RailTurret(WIDTH + 34, 'spiral'));
+            this.spawnRailTurret(world, WIDTH + 34, 'spiral');
             for (let i = 0; i < 3; i++) {
               world.enemies.push(
                 new TunnelMine(WIDTH + 72 + i * 24, clamp(58 + i * 42, 36, TRAIN_DECK_Y - 22), -145, 0)
@@ -2148,7 +2159,7 @@ export class Stage1Director {
           } else if (pat === 4) {
             // Ring Rail-Turret on deck + Heavy Hover-Mech + Striker pair
             this.waveTimer = 2.55 * tempo;
-            world.enemies.push(new RailTurret(WIDTH + 20, 'ring'));
+            this.spawnRailTurret(world, WIDTH + 20, 'ring');
             world.enemies.push(new HeavyGunship(58 + Math.random() * 42));
             world.enemies.push(new Interceptor(WIDTH + 36, 44));
             world.enemies.push(new Interceptor(WIDTH + 68, 122));
