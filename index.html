@@ -577,35 +577,38 @@
     /* ================= MECH HANGAR SELECT ================= */
     .loadout-header {
       width: 100%;
-      max-width: 860px;
+      max-width: 880px;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
     }
 
     .loadout-title {
-      font-size: 18px;
+      font-size: 15px;
       font-weight: 900;
-      letter-spacing: 0.14em;
+      letter-spacing: 0.1em;
       color: var(--amber);
+      white-space: nowrap;
     }
 
     .stage-select-bar {
       display: flex;
-      gap: 6px;
+      gap: 5px;
       align-items: center;
     }
 
     .stage-pill {
-      padding: 5px 10px;
+      padding: 5px 8px;
       border-radius: 3px;
       border: 1px solid rgba(138, 153, 184, 0.45);
       background: rgba(14, 18, 30, 0.85);
       color: #8a99b8;
       font-family: inherit;
-      font-size: 10px;
+      font-size: 9.5px;
       font-weight: 800;
-      letter-spacing: 0.1em;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
       cursor: pointer;
       touch-action: manipulation;
       transition: all 0.12s ease;
@@ -638,13 +641,14 @@
     }
 
     .loadout-timer {
-      padding: 6px 14px;
+      padding: 5px 10px;
       border-radius: 4px;
       background: rgba(255, 106, 26, 0.2);
       border: 1px solid var(--amber);
-      font-size: 18px;
+      font-size: 14px;
       font-weight: 900;
       color: #fff2a6;
+      white-space: nowrap;
     }
 
     .loadout-timer.urgent {
@@ -1125,14 +1129,10 @@
     }
 
     .results-actions {
-      display: none;
+      display: flex;
       gap: 10px;
       justify-content: center;
       margin-top: 12px;
-    }
-
-    body.is-touch .results-actions {
-      display: flex;
     }
 
     /* ================= MOBILE TOUCH CONTROLS (TOUCH DEVICES ONLY) ================= */
@@ -1371,8 +1371,19 @@
       }
 
       .mech-card {
-        padding: 6px 8px;
+        padding: 13px 8px 6px;
         touch-action: manipulation;
+      }
+
+      .mech-card.active {
+        transform: translateY(-2px) scale(1.01);
+      }
+
+      .mech-selected-pill {
+        top: 2px;
+        font-size: 7.5px;
+        padding: 0 6px;
+        letter-spacing: 0.1em;
       }
 
       .mech-name {

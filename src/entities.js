@@ -700,6 +700,12 @@ export class GameWorld {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
 
+      if (b.y >= TRAIN_DECK_Y + 2 && b.vy > 0) {
+        this.spawnSparks(b.x, TRAIN_DECK_Y, 2, b.style === 'cyan' || b.style === 'spinner' ? PALETTE.c2 : PALETTE.f2, -28, -32);
+        this.enemyBullets.splice(i, 1);
+        continue;
+      }
+
       if (b.x < -24 || b.x > WIDTH + 24 || b.y < -24 || b.y > HEIGHT + 24 || b.age > 8) {
         this.enemyBullets.splice(i, 1);
         continue;
@@ -2061,7 +2067,7 @@ export class Player {
       this.vy = clamp(dy / Math.max(0.008, dt), -baseSpeed * 1.3, baseSpeed * 1.3);
       const maxY = this.world.floorY || TRAIN_DECK_Y - 19;
       this.x = clamp(this.x + dx, 22, WIDTH - 24);
-      this.y = clamp(this.y + dy, 34, maxY);
+      this.y = clamp(this.y + dy, 46, maxY);
     } else {
       const targetVx = ix * baseSpeed;
       const targetVy = iy * baseSpeed;
@@ -2074,7 +2080,7 @@ export class Player {
       this.vy += (targetVy - this.vy) * (1 - Math.exp(-rateY * dt));
       const maxY = this.world.floorY || TRAIN_DECK_Y - 19;
       this.x = clamp(this.x + this.vx * dt, 22, WIDTH - 24);
-      this.y = clamp(this.y + this.vy * dt, 34, maxY);
+      this.y = clamp(this.y + this.vy * dt, 46, maxY);
     }
     if (this.y < TRAIN_DECK_Y - 34) {
       this.hasFlownUp = true;
