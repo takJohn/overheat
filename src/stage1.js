@@ -1731,13 +1731,13 @@ class IroncladLeviathan {
     this.radius = 52;
 
     // Phase 1 destructible parts
-    this.gatlingHp = 560;
-    this.gatlingMaxHp = 560;
+    this.gatlingHp = 880;
+    this.gatlingMaxHp = 880;
     this.gatlingAlive = true;
     this.gatlingFlash = 0;
 
-    this.missileHp = 560;
-    this.missileMaxHp = 560;
+    this.missileHp = 800;
+    this.missileMaxHp = 800;
     this.missileAlive = true;
     this.missileFlash = 0;
 
@@ -1748,8 +1748,8 @@ class IroncladLeviathan {
     this.coreFlash = 0;
 
     this.age = 0;
-    this.gatlingCd = 1.2;
-    this.missileCd = 1.8;
+    this.gatlingCd = 0.85;
+    this.missileCd = 1.65;
     this.coreCd = 0.25;
     this.gatlingRecoil = 0;
     this.gatlingFlashTimer = 0;
@@ -1988,7 +1988,7 @@ class IroncladLeviathan {
       if (this.gatlingAlive) {
         this.gatlingCd -= dt;
         if (this.gatlingCd <= 0) {
-          this.gatlingCd = 0.95;
+          this.gatlingCd = 0.72;
           this.gatlingRecoil = 6.0;
           this.gatlingFlashTimer = 0.13;
           const g = this.getGatlingPos();
