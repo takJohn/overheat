@@ -588,56 +588,57 @@ class SoundEngine {
   playMissileLock() {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
-    if (now - this.lastMissileLockTime < 0.09) return;
+    // Guard against overlapping 3-beep alerts when multiple launchers telegraph together
+    if (now - this.lastMissileLockTime < 0.24) return;
     this.lastMissileLockTime = now;
 
-    // Crisp arcade 2-tone targeting radar lock-on chirp (distinct from siren & graze)
+    // Urgent cockpit RWR missile lock-on warning signal (rapid 3-pulse BEEP-BEEP-BEEP!)
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(2200, now);
-    bp.Q.value = 1.2;
+    bp.frequency.setValueAtTime(1150, now);
+    bp.Q.value = 1.6;
     bp.connect(this.master);
 
-    const tones = [
-      { offset: 0.0, fStart: 1320, fEnd: 1760, dur: 0.048, vol: 0.24 },
-      { offset: 0.062, fStart: 1760, fEnd: 2349, dur: 0.072, vol: 0.28 },
+    const pulses = [
+      { offset: 0.0, freq: 780, dur: 0.056, vol: 0.22 },
+      { offset: 0.082, freq: 920, dur: 0.056, vol: 0.25 },
+      { offset: 0.164, freq: 780, dur: 0.068, vol: 0.27 },
     ];
 
-    for (const tone of tones) {
-      const t = now + tone.offset;
-      const osc = this.ctx.createOscillator();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(tone.fStart, t);
-      osc.frequency.setValueAtTime(tone.fEnd, t + tone.dur * 0.42);
+    for (const p of pulses) {
+      const t = now + p.offset;
+      // Slightly detuned square + sawtooth pair for classic gritty arcade cockpit buzzer
+      const sq = this.ctx.createOscillator();
+      sq.type = 'square';
+      sq.frequency.setValueAtTime(p.freq, t);
 
-      const sub = this.ctx.createOscillator();
-      sub.type = 'triangle';
-      sub.frequency.setValueAtTime(tone.fStart * 0.5, t);
-      sub.frequency.setValueAtTime(tone.fEnd * 0.5, t + tone.dur * 0.42);
+      const saw = this.ctx.createOscillator();
+      saw.type = 'sawtooth';
+      saw.frequency.setValueAtTime(p.freq * 1.008, t);
 
+      // Flat-topped staccato gate (reads as electronic alarm, not a decaying ping)
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(tone.vol, t + 0.004);
-      g.gain.exponentialRampToValueAtTime(0.001, t + tone.dur);
+      g.gain.linearRampToValueAtTime(p.vol, t + 0.004);
+      g.gain.setValueAtTime(p.vol, t + p.dur - 0.008);
+      g.gain.linearRampToValueAtTime(0.001, t + p.dur);
 
-      const subG = this.ctx.createGain();
-      subG.gain.setValueAtTime(0.001, t);
-      subG.gain.linearRampToValueAtTime(tone.vol * 0.55, t + 0.004);
-      subG.gain.exponentialRampToValueAtTime(0.001, t + tone.dur);
+      const sawG = this.ctx.createGain();
+      sawG.gain.setValueAtTime(0.001, t);
+      sawG.gain.linearRampToValueAtTime(p.vol * 0.45, t + 0.004);
+      sawG.gain.setValueAtTime(p.vol * 0.45, t + p.dur - 0.008);
+      sawG.gain.linearRampToValueAtTime(0.001, t + p.dur);
 
-      osc.connect(g);
+      sq.connect(g);
       g.connect(bp);
-      sub.connect(subG);
-      subG.connect(this.master);
+      saw.connect(sawG);
+      sawG.connect(bp);
 
-      osc.start(t);
-      osc.stop(t + tone.dur + 0.015);
-      sub.start(t);
-      sub.stop(t + tone.dur + 0.015);
+      sq.start(t);
+      sq.stop(t + p.dur + 0.01);
+      saw.start(t);
+      saw.stop(t + p.dur + 0.01);
     }
-
-    // Subtle crisp tactile click accent
-    this._playSample('uiSelect', 0.2, 1.55, 0.03, 0);
   }
 
   playShieldDeflect() {
