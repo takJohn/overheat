@@ -1446,4 +1446,15 @@ export class Stage3Director {
       }
     }
   }
+
+  renderLightingOverlay(ctx) {
+    // Subtle crimson-amber industrial reactor ceiling vignette (keeps enemy bullets razor-sharp!)
+    const g = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+    g.addColorStop(0, 'rgba(22, 6, 18, 0.24)');
+    g.addColorStop(0.25, 'rgba(0, 0, 0, 0)');
+    g.addColorStop(0.85, 'rgba(0, 0, 0, 0)');
+    g.addColorStop(1, 'rgba(42, 10, 8, 0.18)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  }
 }

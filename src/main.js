@@ -435,17 +435,17 @@ function updateLoadout() {
     audio.playSelect();
   }
 
-  if (wasPressed('Digit1')) {
+  if (wasPressed('Digit1', 'Numpad1')) {
     loadoutState.stageNum = 1;
     syncStageSelectUi();
     audio.playSelect();
   }
-  if (wasPressed('Digit2')) {
+  if (wasPressed('Digit2', 'Numpad2')) {
     loadoutState.stageNum = 2;
     syncStageSelectUi();
     audio.playSelect();
   }
-  if (wasPressed('Digit3')) {
+  if (wasPressed('Digit3', 'Numpad3')) {
     loadoutState.stageNum = 3;
     syncStageSelectUi();
     audio.playSelect();
