@@ -2296,7 +2296,7 @@ export class Player {
       this.vx -= 44;
       this.squashX = 0.92;
       this.squashY = 1.07;
-      this.world.addShake(4.0, -1, 0);
+      this.world.addShake(2.9, -1, 0);
       audio.playScattergun(red);
     } else if (this.loadout.mainGun === 'plasma') {
       this.primaryCd = 0.24 / rateMult;
@@ -2433,7 +2433,7 @@ export class Player {
       this.squashY = 1.1;
       this.world.spawnSparks(this.x + 12, this.y - 18, 8, PALETTE.y3, 55, -75);
       audio.playGrenadeLaunch();
-      this.world.addShake(4.8, -1, 0.3);
+      this.world.addShake(3.6, -1, 0.25);
     }
   }
 
