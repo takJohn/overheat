@@ -246,6 +246,258 @@ class SpectreHunterDrone {
   }
 }
 
+// Orbital Ferris-Wheel Formation Drone: drops in from the top of the screen & rotates in a tight ring!
+class SpectreWheelDrone {
+  constructor(hub, slotIndex, totalSlots) {
+    this.hub = hub;
+    this.slotIndex = slotIndex;
+    this.baseAngle = (slotIndex / totalSlots) * Math.PI * 2;
+    this.x = hub.x + Math.cos(this.baseAngle) * hub.radius;
+    this.y = hub.y + Math.sin(this.baseAngle) * hub.radius;
+    this.hp = 26;
+    this.maxHp = 26;
+    this.radius = 12;
+    this.age = 0;
+    this.vy = 0;
+    this.fireCd = 0.6;
+    this.hitFlash = 0;
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    return Math.abs(x - this.x) <= 14 + r && Math.abs(y - this.y) <= 11 + r;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.08;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 13, false);
+      this.hub.aliveCount--;
+      if (this.hub.aliveCount <= 0 && !this.hub.bonusAwarded) {
+        this.hub.bonusAwarded = true;
+        world.registerKill(this.x, this.y, 1200, 'WHEEL WIPE +1200');
+        audio.playPickup();
+      } else {
+        world.registerKill(this.x, this.y, 240);
+      }
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+
+    // Advance the shared Ferris-wheel hub once per simulation tick
+    if (this.hub.lastTick !== world.stageTime) {
+      this.hub.lastTick = world.stageTime;
+      this.hub.age += dt;
+      if (this.hub.globalFireCd > 0) this.hub.globalFireCd -= dt;
+
+      if (this.hub.age < 1.35) {
+        // Phase A: Swoop down smoothly from the top of the screen while spinning
+        const p = clamp(this.hub.age / 1.35, 0, 1);
+        const ease = 1 - Math.pow(1 - p, 3);
+        this.hub.x = this.hub.startX + (this.hub.targetX - this.hub.startX) * ease;
+        this.hub.y = this.hub.startY + (this.hub.targetY - this.hub.startY) * ease;
+        this.hub.angle += this.hub.spinSpeed * 1.15 * dt;
+      } else if (this.hub.age < 6.8) {
+        // Phase B: Steady Ferris-wheel rotation while gently drifting left & bobbing
+        const holdT = this.hub.age - 1.35;
+        this.hub.x -= 14 * dt;
+        this.hub.y = this.hub.targetY + Math.sin(holdT * 1.35) * 11;
+        this.hub.angle += this.hub.spinSpeed * dt;
+      } else {
+        // Phase C: Peel off smoothly to the left while spinning faster
+        this.hub.x -= 135 * dt;
+        this.hub.y -= 18 * dt;
+        this.hub.angle += this.hub.spinSpeed * 1.35 * dt;
+      }
+    }
+
+    const prevY = this.y;
+    const ang = this.baseAngle + this.hub.angle;
+    this.x = this.hub.x + Math.cos(ang) * this.hub.radius;
+    this.y = this.hub.y + Math.sin(ang) * this.hub.radius;
+    this.vy = (this.y - prevY) / Math.max(0.001, dt);
+
+    // Rhythmic firing as each drone swings through the front-left apex of the wheel
+    if (this.fireCd > 0) this.fireCd -= dt;
+    if (
+      this.hub.age > 1.05 &&
+      this.hub.age < 6.6 &&
+      this.fireCd <= 0 &&
+      this.hub.globalFireCd <= 0 &&
+      Math.cos(ang) < -0.82 &&
+      this.y > 20 &&
+      this.y < TRAIN_DECK_Y - 18 &&
+      this.x > world.player.x + 36 &&
+      this.x < WIDTH - 18
+    ) {
+      this.fireCd = 1.65;
+      this.hub.globalFireCd = 0.44;
+      const aim = Math.atan2(world.player.y - this.y, world.player.x - this.x);
+      world.spawnEnemyBullet(
+        this.x - 12,
+        this.y + 2,
+        Math.cos(aim) * 140,
+        Math.sin(aim) * 140,
+        'cyan',
+        3.2
+      );
+    }
+
+    if (this.hub.age > 6.8 && this.x < -42) {
+      this.dead = true;
+    }
+  }
+
+  render(ctx, world) {
+    if (this.y < -30) return;
+    const spr = world.sprites.enemySpectre;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const pitch = clamp(-this.vy * 0.0022, -0.3, 0.3);
+
+    ctx.save();
+    ctx.translate(Math.round(this.x), Math.round(this.y));
+    ctx.rotate(pitch);
+
+    const tSpr = world.sprites.fxThrusterOrange;
+    if (tSpr) {
+      const sc = 0.44 + 0.1 * Math.sin(this.age * 46 + this.slotIndex);
+      const tw = Math.round(tSpr.width * 0.5 * sc);
+      const th = Math.round(tSpr.height * 0.5 * sc);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(Math.round(sw * 0.42), 0);
+      ctx.scale(-1, Math.floor(this.age * 28) % 2 === 0 ? 1 : -1);
+      ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
+      ctx.restore();
+    }
+
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.enemySpectre || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+// Top-Entry Dive Ribbon Drone: follow-the-leader S-curve fleet swooping down from the top edge!
+class SpectreRibbonDrone {
+  constructor(squad, index, entryX, diveDepth) {
+    this.squad = squad;
+    this.index = index;
+    this.delay = index * 0.23;
+    this.entryX = entryX;
+    this.diveDepth = diveDepth;
+    this.x = entryX;
+    this.y = -28;
+    this.hp = 24;
+    this.maxHp = 24;
+    this.radius = 12;
+    this.age = 0;
+    this.vy = 0;
+    this.fired = false;
+    this.hitFlash = 0;
+    this.dead = false;
+  }
+
+  hitTest(x, y, r) {
+    if (this.age < this.delay || this.y < -12) return false;
+    return Math.abs(x - this.x) <= 14 + r && Math.abs(y - this.y) <= 11 + r;
+  }
+
+  takeDamage(dmg, world) {
+    this.hp -= dmg;
+    this.hitFlash = 0.08;
+    if (this.hp <= 0 && !this.dead) {
+      this.dead = true;
+      world.spawnExplosion(this.x, this.y, 13, false);
+      this.squad.aliveCount--;
+      if (this.squad.aliveCount <= 0 && !this.squad.bonusAwarded) {
+        this.squad.bonusAwarded = true;
+        world.registerKill(this.x, this.y, 900, 'FLEET WIPE +900');
+        audio.playPickup();
+      } else {
+        world.registerKill(this.x, this.y, 220);
+      }
+    }
+  }
+
+  update(dt, world) {
+    this.age += dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.age < this.delay) return;
+
+    const t = this.age - this.delay;
+    const prevY = this.y;
+    // Parametric swoop: drop in from top, loop across mid-arena, pull up and exit left
+    this.x = this.entryX - t * 112 + Math.sin(t * 2.4) * 28;
+    this.y = -24 + Math.min(1, t * 0.72) * (this.diveDepth + 24) - Math.sin(t * 2.15) * 42;
+    this.y = Math.min(this.y, TRAIN_DECK_Y - 26);
+    this.vy = (this.y - prevY) / Math.max(0.001, dt);
+
+    if (!this.fired && t > 1.15 && this.x > world.player.x + 36 && this.x < WIDTH - 20 && this.y > 24) {
+      this.fired = true;
+      const aim = Math.atan2(world.player.y - this.y, world.player.x - this.x);
+      world.spawnEnemyBullet(
+        this.x - 12,
+        this.y + 3,
+        Math.cos(aim) * 136,
+        Math.sin(aim) * 136,
+        'magenta',
+        3.2
+      );
+    }
+
+    if (this.x < -42) this.dead = true;
+  }
+
+  render(ctx, world) {
+    if (this.age < this.delay || this.y < -30) return;
+    const spr = world.sprites.enemySpectre;
+    if (!spr) return;
+    const sw = spr.width * 0.5;
+    const sh = spr.height * 0.5;
+    const pitch = clamp(-this.vy * 0.0022, -0.34, 0.34);
+
+    ctx.save();
+    ctx.translate(Math.round(this.x), Math.round(this.y));
+    ctx.rotate(pitch);
+
+    const tSpr = world.sprites.fxThrusterOrange;
+    if (tSpr) {
+      const sc = 0.46 + 0.1 * Math.sin(this.age * 46 + this.index);
+      const tw = Math.round(tSpr.width * 0.5 * sc);
+      const th = Math.round(tSpr.height * 0.5 * sc);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(Math.round(sw * 0.42), 0);
+      ctx.scale(-1, Math.floor(this.age * 28) % 2 === 0 ? 1 : -1);
+      ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
+      ctx.restore();
+    }
+
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.enemySpectre || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
 // Regular Elite Enemy: Viper Missile-Carrier Drone (launches shootable crimson homing missiles!)
 class ViperMissileCarrier {
   constructor(y = 84) {
@@ -1631,6 +1883,8 @@ export class Stage2Director {
     this.valkyrieSpawned = false;
     this.valkyrieDefeated = false;
     this.dreadnoughtSpawned = false;
+    this.firstWheelSpawned = false;
+    this.wheelSpinToggle = 1;
     this.sectionName = 'CLOUDLINE BREACH';
   }
 
@@ -1640,6 +1894,37 @@ export class Stage2Director {
     bot.partner = top;
     bot.isLeader = false;
     world.enemies.push(top, bot);
+  }
+
+  spawnFerrisWheel(world, count = 6, targetX = 355, targetY = 108, radius = 48) {
+    const spinDir = this.wheelSpinToggle;
+    this.wheelSpinToggle *= -1;
+    const hub = {
+      startX: targetX + 46,
+      startY: -radius - 26,
+      x: targetX + 46,
+      y: -radius - 26,
+      targetX,
+      targetY,
+      radius,
+      angle: 0,
+      spinSpeed: spinDir * 1.9,
+      age: 0,
+      lastTick: -1,
+      globalFireCd: 0.45,
+      aliveCount: count,
+      bonusAwarded: false,
+    };
+    for (let i = 0; i < count; i++) {
+      world.enemies.push(new SpectreWheelDrone(hub, i, count));
+    }
+  }
+
+  spawnDiveRibbon(world, count = 5, entryX = 418, diveDepth = 152) {
+    const squad = { aliveCount: count, bonusAwarded: false };
+    for (let i = 0; i < count; i++) {
+      world.enemies.push(new SpectreRibbonDrone(squad, i, entryX, diveDepth));
+    }
   }
 
   update(dt, world) {
@@ -1685,9 +1970,20 @@ export class Stage2Director {
           const roll = Math.random();
           const vipers = countActiveByClass(world, ViperMissileCarrier);
           const lasers = countActiveByClass(world, AegisLaserDrone);
-          if (t > 15 && roll < 0.28 && vipers < 1) {
+          const wheels = countActiveByClass(world, SpectreWheelDrone);
+          const ribbons = countActiveByClass(world, SpectreRibbonDrone);
+          if (!this.firstWheelSpawned && t >= 10.5 && wheels === 0) {
+            this.firstWheelSpawned = true;
+            this.waveTimer = 3.2;
+            this.spawnFerrisWheel(world, 6, 355, 108, 48);
+          } else if (t > 16 && roll < 0.25 && vipers < 1) {
             world.enemies.push(new ViperMissileCarrier(62 + Math.random() * 68));
-          } else if (t > 8 && roll < 0.56 && lasers < 2) {
+          } else if (t > 20 && roll < 0.44 && wheels === 0) {
+            this.waveTimer = 3.1;
+            this.spawnFerrisWheel(world, 5, 348 + Math.random() * 24, 96 + Math.random() * 24, 46);
+          } else if (t > 7 && roll < 0.64 && ribbons === 0) {
+            this.spawnDiveRibbon(world, 5, 412 + Math.random() * 24, 138 + Math.random() * 26);
+          } else if (t > 8 && roll < 0.82 && lasers < 2) {
             const yTop = 50 + Math.random() * 40;
             this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(TRAIN_DECK_Y - 34, yTop + 98));
           } else {
@@ -1723,9 +2019,16 @@ export class Stage2Director {
           const roll = Math.random();
           const vipers = countActiveByClass(world, ViperMissileCarrier);
           const lasers = countActiveByClass(world, AegisLaserDrone);
-          if (roll < 0.34 && vipers < 2) {
+          const wheels = countActiveByClass(world, SpectreWheelDrone);
+          const ribbons = countActiveByClass(world, SpectreRibbonDrone);
+          if (roll < 0.26 && wheels === 0) {
+            this.waveTimer = 3.1;
+            this.spawnFerrisWheel(world, 6, 344 + Math.random() * 28, 96 + Math.random() * 26, 50);
+          } else if (roll < 0.52 && vipers < 2) {
             world.enemies.push(new ViperMissileCarrier(56 + Math.random() * 72));
-          } else if (roll < 0.66 && lasers < 2) {
+          } else if (roll < 0.72 && ribbons === 0) {
+            this.spawnDiveRibbon(world, 5, 416 + Math.random() * 22, 146 + Math.random() * 24);
+          } else if (roll < 0.88 && lasers < 2) {
             const yTop = 46 + Math.random() * 40;
             this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(TRAIN_DECK_Y - 34, yTop + 104));
           } else {
@@ -1785,12 +2088,19 @@ export class Stage2Director {
           const vipers = countActiveByClass(world, ViperMissileCarrier);
           const turrets = countActiveByClass(world, SkywayMissileTurret);
           const lasers = countActiveByClass(world, AegisLaserDrone);
-          if (roll < 0.34 && vipers < 2) {
+          const wheels = countActiveByClass(world, SpectreWheelDrone);
+          const ribbons = countActiveByClass(world, SpectreRibbonDrone);
+          if (roll < 0.28 && wheels === 0) {
+            this.waveTimer = 2.9;
+            this.spawnFerrisWheel(world, 6, 342 + Math.random() * 28, 98 + Math.random() * 22, 52);
+          } else if (roll < 0.54 && vipers < 2) {
             world.enemies.push(new ViperMissileCarrier(62 + Math.random() * 68));
             if (turrets < 2) {
               world.enemies.push(new SkywayMissileTurret(WIDTH + 34));
             }
-          } else if (roll < 0.66 && lasers < 2) {
+          } else if (roll < 0.76 && ribbons === 0) {
+            this.spawnDiveRibbon(world, 5, 420, 154);
+          } else if (roll < 0.90 && lasers < 2) {
             const yTop = 46 + Math.random() * 38;
             this.spawnLaserPair(world, WIDTH + 24, yTop, Math.min(TRAIN_DECK_Y - 34, yTop + 104));
             world.enemies.push(new SpectreHunterDrone(WIDTH + 54, yTop + 52, 1));
