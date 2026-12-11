@@ -100,6 +100,11 @@ class SoundEngine {
   _tryPlayBgm() {
     const bgm = this.bgmEl;
     if (!bgm || !this.activeMode || this.bgmMuted || this.muted || this.bossSource) return;
+    // Never unpause the stage <audio> element when boss music is owned by Web Audio!
+    if (this.activeMode === 'boss' && this.bossBuffer && this.ctx) {
+      this._startBossWebAudio();
+      return;
+    }
     bgm.muted = false;
     const p = bgm.play();
     if (p && typeof p.then === 'function') {
@@ -358,6 +363,12 @@ class SoundEngine {
     // 0ms instant Web Audio playback for Final Boss music (works even outside a user gesture on iOS Safari!)
     if (mode === 'boss' && this.bossBuffer && this.ctx) {
       bgm.pause();
+      bgm.muted = true;
+      try {
+        bgm.currentTime = 0;
+      } catch {
+        // Ignore if not seekable
+      }
       this.bgmNeedsPlay = false;
       if (!this.bgmMuted && !this.muted) {
         this._startBossWebAudio();
