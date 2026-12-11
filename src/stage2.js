@@ -795,9 +795,11 @@ export class ViperMissileCarrier {
         this.recoil = 3.6;
         this.launchFlash = 0.16;
         this.lastLaunchTop = fromTop;
-        world.enemies.push(new EnemyHomingMissile(pod.x, pod.y, Math.PI + (fromTop ? -0.52 : 0.52)));
-        world.spawnSmoke(pod.x - 2, pod.y, -24, fromTop ? -18 : 18, 3.8, true);
-        world.spawnSparks(pod.x, pod.y, 3, PALETTE.f2, -32, fromTop ? -22 : 22);
+        // Horizontal upper/lower missile racks on Viper fire straight horizontally LEFT off the rails!
+        const launchAng = Math.PI + (fromTop ? 0.05 : -0.05);
+        world.enemies.push(new EnemyHomingMissile(pod.x, pod.y, launchAng));
+        world.spawnSmoke(pod.x + 4, pod.y, 26, fromTop ? -8 : 8, 3.8, true);
+        world.spawnSparks(pod.x, pod.y, 3, PALETTE.f2, -32, fromTop ? -6 : 6);
         audio.playMissileLaunch();
       }
     } else {
@@ -1134,10 +1136,10 @@ class SkywayMissileTurret {
       if (!this.shieldUp && this.x > 44 && this.x < WIDTH - 22) {
         const pod = this.getPodPos(world);
         if (countActiveMissiles(world) < 3) {
-          // Launch a shootable crimson homing missile when dropping shield!
-          world.enemies.push(new EnemyHomingMissile(pod.x, pod.y, Math.PI + 0.55));
-          world.spawnSmoke(pod.x - 2, pod.y, -24, -20, 3.8, true);
-          world.spawnSparks(pod.x, pod.y, 3, PALETTE.f2, -30, -24);
+          // Launch straight out along the 8-tube pod's exact ~25° up-left axis before banking!
+          world.enemies.push(new EnemyHomingMissile(pod.x, pod.y, Math.PI + 0.44));
+          world.spawnSmoke(pod.x + 3, pod.y + 2, 24, 14, 3.8, true);
+          world.spawnSparks(pod.x, pod.y, 3, PALETTE.f2, -30, -18);
           this.recoil = 3.5;
           this.missileFlash = 0.16;
           audio.playMissileLaunch();
@@ -1259,13 +1261,17 @@ export class EnemyHomingMissile {
   constructor(x, y, initAngle = Math.PI) {
     this.x = x;
     this.y = y;
-    this.vx = Math.cos(initAngle) * 110;
-    this.vy = Math.sin(initAngle) * 110;
+    this.launchAngle = initAngle;
+    // Start with slower rail-clear ejection speed along the exact launcher tube axis before igniting!
+    this.vx = Math.cos(initAngle) * 72;
+    this.vy = Math.sin(initAngle) * 72;
+    this.railClearTime = 0.22;
+    this.ignited = false;
     this.hp = 12;
     this.maxHp = 12;
     this.radius = 7;
     this.age = 0;
-    this.maxAge = 3.8;
+    this.maxAge = 4.0;
     this.hitFlash = 0;
     this.trail = [];
     this.dead = false;
@@ -1292,19 +1298,58 @@ export class EnemyHomingMissile {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
 
-    // Smoothly steer toward the player for the first 2.4s, then fly straight so it's dodgeable AND shootable!
     const p = world.player;
-    if (this.age < 2.4 && !world.gameOver && !p.isDying) {
-      const desired = Math.atan2(p.y - this.y, p.x - this.x);
-      const cur = Math.atan2(this.vy, this.vx);
-      let diff = desired - cur;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      const turn = clamp(diff, -2.5 * dt, 2.5 * dt);
-      const spd = Math.min(188, Math.hypot(this.vx, this.vy) + 75 * dt);
-      const na = cur + turn;
-      this.vx = Math.cos(na) * spd;
-      this.vy = Math.sin(na) * spd;
+    const cur = Math.atan2(this.vy, this.vx);
+    if (this.age < this.railClearTime) {
+      // Phase 1: Straight tube-clear ejection along launchAngle (zero premature sideways bending!)
+      const spd = Math.min(118, Math.hypot(this.vx, this.vy) + 195 * dt);
+      this.vx = Math.cos(this.launchAngle) * spd;
+      this.vy = Math.sin(this.launchAngle) * spd;
+      if (Math.random() < 0.78) {
+        world.spawnSmoke(
+          this.x - Math.cos(this.launchAngle) * 6,
+          this.y - Math.sin(this.launchAngle) * 6,
+          -Math.cos(this.launchAngle) * 34,
+          -Math.sin(this.launchAngle) * 34,
+          3.4,
+          true
+        );
+      }
+    } else {
+      if (!this.ignited) {
+        this.ignited = true;
+        // Booster ignition puff once cleanly clear of the launcher tube!
+        world.spawnSmoke(
+          this.x - Math.cos(cur) * 8,
+          this.y - Math.sin(cur) * 8,
+          -Math.cos(cur) * 46,
+          -Math.sin(cur) * 46,
+          4.2,
+          true
+        );
+      }
+      // Phase 2: Smoothly steer toward the player for 2.4s, then fly straight so it's dodgeable AND shootable!
+      if (this.age < 2.6 && !world.gameOver && !p.isDying) {
+        const desired = Math.atan2(p.y - this.y, p.x - this.x);
+        let diff = desired - cur;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const turn = clamp(diff, -2.55 * dt, 2.55 * dt);
+        const spd = Math.min(188, Math.hypot(this.vx, this.vy) + 115 * dt);
+        const na = cur + turn;
+        this.vx = Math.cos(na) * spd;
+        this.vy = Math.sin(na) * spd;
+      }
+      if (Math.random() < 0.52) {
+        world.spawnSmoke(
+          this.x - Math.cos(cur) * 8,
+          this.y - Math.sin(cur) * 8,
+          -Math.cos(cur) * 24,
+          -Math.sin(cur) * 24,
+          2.6,
+          true
+        );
+      }
     }
 
     this.x += this.vx * dt;
@@ -1312,9 +1357,6 @@ export class EnemyHomingMissile {
 
     this.trail.push({ x: this.x, y: this.y });
     if (this.trail.length > 9) this.trail.shift();
-    if (Math.random() < 0.5) {
-      world.spawnSmoke(this.x, this.y, -18, 0, 2.5, true);
-    }
 
     // Explode on contact with the player (deals 1 armor damage via body contact or direct detonation)
     if (!world.gameOver && !p.isDying && Math.hypot(p.x - this.x, p.y - this.y) <= 14) {
@@ -1359,9 +1401,25 @@ export class EnemyHomingMissile {
     const spr = world.sprites.enemyMissile || world.sprites.playerMissile;
     const ang = Math.atan2(this.vy, this.vx);
     const pulse = 0.78 + 0.22 * Math.sin(this.age * 24);
+    const emergeScale = clamp(0.55 + (this.age / 0.1) * 0.45, 0.55, 1.0);
     ctx.save();
     ctx.translate(Math.round(this.x), Math.round(this.y));
     ctx.rotate(ang);
+    ctx.scale(emergeScale, emergeScale);
+    if (this.age >= this.railClearTime - 0.03 && this.age <= this.railClearTime + 0.14) {
+      const igFrac = 1 - clamp((this.age - (this.railClearTime - 0.03)) / 0.17, 0, 1);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const ig = ctx.createRadialGradient(-12, 0, 1, -12, 0, 13 * igFrac + 4);
+      ig.addColorStop(0, '#ffffff');
+      ig.addColorStop(0.45, `rgba(255, 120, 210, ${(0.9 * igFrac).toFixed(3)})`);
+      ig.addColorStop(1, 'rgba(255, 40, 140, 0)');
+      ctx.fillStyle = ig;
+      ctx.beginPath();
+      ctx.arc(-12, 0, 13 * igFrac + 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // Soft pulsing hot-magenta visibility aura behind the dark gunmetal dart
     ctx.save();
@@ -2127,9 +2185,10 @@ class AetherDreadnought {
             spawnEnemyCasing(world, breech.x, breech.y, 2);
             if (willFireMissile && countActiveMissiles(world) < 2) {
               const bay = this.getHullPoint(14, 40);
-              world.enemies.push(new EnemyHomingMissile(bay.x, bay.y, Math.PI - 0.45));
-              world.spawnSmoke(bay.x, bay.y, -22, 18, 3.8, true);
-              world.spawnSparks(bay.x, bay.y, 3, PALETTE.f2, -26, 20);
+              // Ventral 3-tube missile bay faces straight horizontally LEFT!
+              world.enemies.push(new EnemyHomingMissile(bay.x, bay.y, Math.PI - 0.05));
+              world.spawnSmoke(bay.x + 4, bay.y, 24, 6, 3.8, true);
+              world.spawnSparks(bay.x, bay.y, 3, PALETTE.f2, -26, 6);
               this.lowerMissileFlash = 0.16;
               audio.playMissileLaunch();
             }
@@ -2195,9 +2254,10 @@ class AetherDreadnought {
         if (countActiveMissiles(world) < 2) {
           const fromTop = world.player.y < this.y;
           const pt = fromTop ? this.getHullPoint(14, 40) : this.getHullPoint(10, -31);
-          world.enemies.push(new EnemyHomingMissile(pt.x, pt.y, Math.PI + (fromTop ? -0.5 : 0.5)));
-          world.spawnSmoke(pt.x, pt.y, -24, fromTop ? 18 : -18, 3.8, true);
-          world.spawnSparks(pt.x, pt.y, 3, PALETTE.f2, -26, fromTop ? 20 : -20);
+          // Both dorsal 6-tube and ventral 3-tube bays point straight horizontally LEFT!
+          world.enemies.push(new EnemyHomingMissile(pt.x, pt.y, Math.PI + (fromTop ? -0.06 : 0.06)));
+          world.spawnSmoke(pt.x + 4, pt.y, 24, fromTop ? 8 : -8, 3.8, true);
+          world.spawnSparks(pt.x, pt.y, 3, PALETTE.f2, -26, fromTop ? 6 : -6);
           this.beamMissileFlash = 0.16;
           this.beamMissileFromTop = fromTop;
           audio.playMissileLaunch();

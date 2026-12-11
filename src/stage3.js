@@ -935,9 +935,10 @@ class CitadelWhipTurret {
         this.recoil = 3.6;
         this.missileFlash = 0.18;
         const pod = transformHardpoint(this.x + this.recoil, TRAIN_DECK_Y, -14, -12.5, this.recoil * 0.018);
-        world.enemies.push(new EnemyHomingMissile(pod.x, pod.y, Math.PI + 0.45));
-        world.spawnSmoke(pod.x, pod.y, -18, -14, 3.8, true);
-        world.spawnSmoke(pod.x + 2, pod.y + 1, -10, -8, 2.8, false);
+        // Lower-left 4-tube missile bay on citadel_turret.jpg faces straight horizontally LEFT!
+        world.enemies.push(new EnemyHomingMissile(pod.x, pod.y, Math.PI));
+        world.spawnSmoke(pod.x + 4, pod.y, 22, -4, 3.8, true);
+        world.spawnSmoke(pod.x + 2, pod.y + 1, 14, -2, 2.8, false);
         audio.playMissileLaunch();
       }
     }
@@ -2275,6 +2276,7 @@ class HydraCoreWallBoss {
     this.age = 0;
     this.phase = 1;
     this.shielded = true;
+    this.untargetable = true;
     this.shieldFlash = 0;
     this.shieldSfxCd = 0;
     this.shieldHintCd = 0;
@@ -2306,6 +2308,7 @@ class HydraCoreWallBoss {
   unlockCore(world) {
     if (!this.shielded) return;
     this.shielded = false;
+    this.untargetable = false;
     this.shieldShatterTimer = 0.7;
     this.state = 'standby';
     this.stateTimer = 0.9;

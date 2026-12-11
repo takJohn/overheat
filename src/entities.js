@@ -541,37 +541,47 @@ export class GameWorld {
       const b = this.playerBullets[i];
       b.age += dt;
       if (b.homing) {
-        // Lock-on missile guidance
-        let target = null;
-        let bestD2 = Infinity;
-        for (const e of this.enemies) {
-          if (e.dead || e.untargetable) continue;
-          const pts = e.getTargetPoints ? e.getTargetPoints() : [{ x: e.x, y: e.y }];
-          for (const pt of pts) {
-            const d2 = distSq(b.x, b.y, pt.x, pt.y);
-            if (d2 < bestD2) {
-              bestD2 = d2;
-              target = pt;
+        // Lock-on missile guidance: straight rail-clear ejection for 0.12s before homing booster kicks in!
+        const railClear = b.railClear ?? 0.12;
+        if (b.age >= railClear) {
+          let target = null;
+          let bestD2 = Infinity;
+          for (const e of this.enemies) {
+            if (e.dead || e.untargetable) continue;
+            const pts = e.getTargetPoints ? e.getTargetPoints() : [{ x: e.x, y: e.y }];
+            for (const pt of pts) {
+              const d2 = distSq(b.x, b.y, pt.x, pt.y);
+              if (d2 < bestD2) {
+                bestD2 = d2;
+                target = pt;
+              }
             }
           }
-        }
-        if (target) {
-          const desired = Math.atan2(target.y - b.y, target.x - b.x);
+          if (target) {
+            const desired = Math.atan2(target.y - b.y, target.x - b.x);
+            const cur = Math.atan2(b.vy, b.vx);
+            let diff = desired - cur;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            const turn = clamp(diff, -8.8 * dt, 8.8 * dt);
+            const spd = Math.min(395, Math.hypot(b.vx, b.vy) + 360 * dt);
+            const na = cur + turn;
+            b.vx = Math.cos(na) * spd;
+            b.vy = Math.sin(na) * spd;
+          }
+        } else {
+          // Straight tube-clear acceleration along the shoulder pod axis
           const cur = Math.atan2(b.vy, b.vx);
-          let diff = desired - cur;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          const turn = clamp(diff, -8.5 * dt, 8.5 * dt);
-          const spd = Math.min(390, Math.hypot(b.vx, b.vy) + 340 * dt);
-          const na = cur + turn;
-          b.vx = Math.cos(na) * spd;
-          b.vy = Math.sin(na) * spd;
+          const spd = Math.hypot(b.vx, b.vy) + 180 * dt;
+          b.vx = Math.cos(cur) * spd;
+          b.vy = Math.sin(cur) * spd;
         }
         if (!b.trail) b.trail = [];
         b.trail.push({ x: b.x, y: b.y });
         if (b.trail.length > 10) b.trail.shift();
         if (Math.random() < 0.7) {
-          this.spawnSmoke(b.x - 4, b.y, -22, 0, 3.2, true);
+          const cur = Math.atan2(b.vy, b.vx);
+          this.spawnSmoke(b.x - Math.cos(cur) * 5, b.y - Math.sin(cur) * 5, -Math.cos(cur) * 24, -Math.sin(cur) * 24, 3.2, true);
         }
       }
 
@@ -2330,24 +2340,32 @@ export class Player {
     this.shoulderRecoil = 5.5;
 
     if (this.loadout.shoulder === 'missiles') {
-      const launchAngles = [-1.1, -0.55, 0.45, 0.95];
-      for (const a of launchAngles) {
+      // Launch all 4 seeker missiles forward-upward straight out of the shoulder pod tubes!
+      const launchAngles = [-0.66, -0.46, -0.26, -0.06];
+      const podX = this.x + 8;
+      const podY = this.y - 14;
+      launchAngles.forEach((a, idx) => {
+        const tx = podX + (idx % 2) * 3;
+        const ty = podY + (idx < 2 ? -2 : 2);
         this.world.playerBullets.push({
-          x: this.x + 4,
-          y: this.y - 10,
-          vx: Math.cos(a) * 145,
-          vy: Math.sin(a) * 145,
+          x: tx,
+          y: ty,
+          vx: Math.cos(a) * (105 + idx * 14),
+          vy: Math.sin(a) * (105 + idx * 14),
           damage: 26 * dmgMult,
           heatOnHit: 7.5,
           radius: 4.5,
           kind: 'missile',
           homing: true,
+          railClear: 0.11 + idx * 0.025,
           heavy: true,
           color: PALETTE.f1,
           age: 0,
           maxAge: 3.0,
         });
-      }
+      });
+      this.world.spawnSmoke(podX - 4, podY + 2, -38, 12, 4.4, true);
+      this.world.spawnSparks(podX + 2, podY, 5, PALETTE.f1, -40, 14);
       audio.playMissileLaunch();
       this.world.addShake(3.0, -1, 0);
     } else if (this.loadout.shoulder === 'railgun') {

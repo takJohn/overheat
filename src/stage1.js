@@ -1540,13 +1540,17 @@ class LeviathanMissile {
   constructor(x, y, initAngle = Math.PI) {
     this.x = x;
     this.y = y;
-    this.vx = Math.cos(initAngle) * 108;
-    this.vy = Math.sin(initAngle) * 108;
+    this.launchAngle = initAngle;
+    // Start with slower tube-ejection speed so the rocket visibly slides straight out of the horizontal 6-tube pod!
+    this.vx = Math.cos(initAngle) * 72;
+    this.vy = Math.sin(initAngle) * 72;
+    this.railClearTime = 0.22;
+    this.ignited = false;
     this.hp = 12;
     this.maxHp = 12;
     this.radius = 7;
     this.age = 0;
-    this.maxAge = 3.6;
+    this.maxAge = 3.8;
     this.hitFlash = 0;
     this.trail = [];
     this.dead = false;
@@ -1574,27 +1578,63 @@ class LeviathanMissile {
     if (this.hitFlash > 0) this.hitFlash -= dt;
 
     const p = world.player;
-    if (this.age < 2.2 && !world.gameOver && !p.isDying) {
-      const desired = Math.atan2(p.y - this.y, p.x - this.x);
-      const cur = Math.atan2(this.vy, this.vx);
-      let diff = desired - cur;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      const turn = clamp(diff, -2.2 * dt, 2.2 * dt);
-      const spd = Math.min(176, Math.hypot(this.vx, this.vy) + 70 * dt);
-      const na = cur + turn;
-      this.vx = Math.cos(na) * spd;
-      this.vy = Math.sin(na) * spd;
+    const cur = Math.atan2(this.vy, this.vx);
+    if (this.age < this.railClearTime) {
+      // Phase 1: Straight tube-ejection along the launcher axis (zero premature turning!)
+      const spd = Math.min(118, Math.hypot(this.vx, this.vy) + 190 * dt);
+      this.vx = Math.cos(this.launchAngle) * spd;
+      this.vy = Math.sin(this.launchAngle) * spd;
+      if (Math.random() < 0.75) {
+        world.spawnSmoke(
+          this.x - Math.cos(this.launchAngle) * 6,
+          this.y - Math.sin(this.launchAngle) * 6,
+          -Math.cos(this.launchAngle) * 32,
+          -Math.sin(this.launchAngle) * 32,
+          3.4,
+          true
+        );
+      }
+    } else {
+      if (!this.ignited) {
+        this.ignited = true;
+        // Crisp booster ignition burst once clear of the pod tube!
+        world.spawnSmoke(
+          this.x - Math.cos(cur) * 8,
+          this.y - Math.sin(cur) * 8,
+          -Math.cos(cur) * 44,
+          -Math.sin(cur) * 44,
+          4.2,
+          true
+        );
+      }
+      if (this.age < 2.4 && !world.gameOver && !p.isDying) {
+        const desired = Math.atan2(p.y - this.y, p.x - this.x);
+        let diff = desired - cur;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const turn = clamp(diff, -2.35 * dt, 2.35 * dt);
+        const spd = Math.min(182, Math.hypot(this.vx, this.vy) + 110 * dt);
+        const na = cur + turn;
+        this.vx = Math.cos(na) * spd;
+        this.vy = Math.sin(na) * spd;
+      }
+      if (Math.random() < 0.5) {
+        world.spawnSmoke(
+          this.x - Math.cos(cur) * 8,
+          this.y - Math.sin(cur) * 8,
+          -Math.cos(cur) * 24,
+          -Math.sin(cur) * 24,
+          2.6,
+          true
+        );
+      }
     }
 
     this.x += this.vx * dt;
     this.y += this.vy * dt;
 
     this.trail.push({ x: this.x, y: this.y });
-    if (this.trail.length > 8) this.trail.shift();
-    if (Math.random() < 0.45) {
-      world.spawnSmoke(this.x, this.y, -18, 0, 2.5, true);
-    }
+    if (this.trail.length > 9) this.trail.shift();
 
     if (!world.gameOver && !p.isDying && Math.hypot(p.x - this.x, p.y - this.y) <= 14) {
       this.dead = true;
@@ -1636,9 +1676,25 @@ class LeviathanMissile {
     const spr = world.sprites.enemyMissile || world.sprites.playerMissile;
     const ang = Math.atan2(this.vy, this.vx);
     const pulse = 0.78 + 0.22 * Math.sin(this.age * 24);
+    const emergeScale = clamp(0.55 + (this.age / 0.1) * 0.45, 0.55, 1.0);
     ctx.save();
     ctx.translate(Math.round(this.x), Math.round(this.y));
     ctx.rotate(ang);
+    ctx.scale(emergeScale, emergeScale);
+    if (this.age >= this.railClearTime - 0.03 && this.age <= this.railClearTime + 0.14) {
+      const igFrac = 1 - clamp((this.age - (this.railClearTime - 0.03)) / 0.17, 0, 1);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const ig = ctx.createRadialGradient(-12, 0, 1, -12, 0, 13 * igFrac + 4);
+      ig.addColorStop(0, '#ffffff');
+      ig.addColorStop(0.45, `rgba(255, 120, 210, ${(0.9 * igFrac).toFixed(3)})`);
+      ig.addColorStop(1, 'rgba(255, 40, 140, 0)');
+      ctx.fillStyle = ig;
+      ctx.beginPath();
+      ctx.arc(-12, 0, 13 * igFrac + 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // Soft pulsing hot-magenta visibility aura behind the dark gunmetal dart
     ctx.save();
@@ -1984,12 +2040,13 @@ class IroncladLeviathan {
             audio.playMissileLaunch();
             const toFire = Math.min(2, 3 - activeMissiles);
             for (let i = 0; i < toFire; i++) {
-              const ang = Math.PI + (i === 0 ? 0.52 : -0.36);
-              const tx = m.x - 11;
+              // Launch straight horizontally LEFT out of the 6-tube missile box before igniting & curving!
+              const ang = Math.PI + (i === 0 ? 0.05 : -0.05);
+              const tx = m.x - 14;
               const ty = m.y - 4 + i * 8;
               world.enemies.push(new LeviathanMissile(tx, ty, ang));
-              world.spawnSmoke(tx, ty, -26, -16, 4.4, true);
-              world.spawnSparks(tx, ty, 4, PALETTE.f2, -45, -18);
+              world.spawnSmoke(tx, ty, 22, (i === 0 ? -6 : 6), 4.2, true);
+              world.spawnSparks(tx, ty, 4, PALETTE.f2, -45, (i === 0 ? -8 : 8));
             }
             // Backblast puff at rear of pod
             world.spawnSmoke(m.x + 14, m.y, 26, -14, 4.2);
