@@ -358,31 +358,34 @@ class RailTurret {
 
       if (this.pattern === 'fan') {
         this.fireCd = 1.15;
-        const aim = Math.atan2(world.player.y - (this.y - 6), world.player.x - this.x);
+        const rawAim = Math.atan2(world.player.y - (this.y - 6), world.player.x - this.x);
+        // Normalize into [0, 2*PI) and keep every shot at or above horizontal left (never into the train roof!)
+        const normAim = rawAim < 0 ? rawAim + Math.PI * 2 : rawAim;
+        const clampedAim = clamp(normAim, Math.PI + 0.24, Math.PI * 1.42);
         const count = 5;
         for (let i = 0; i < count; i++) {
-          const a = aim + (i - (count - 1) / 2) * 0.22;
+          const a = Math.max(Math.PI + 0.01, clampedAim + (i - (count - 1) / 2) * 0.18);
           world.spawnEnemyBullet(this.x - 10, this.y - 7, Math.cos(a) * 116, Math.sin(a) * 116, 'tracer', 3.4);
         }
       } else if (this.pattern === 'ring') {
         this.fireCd = 1.45;
-        const count = 7;
-        const offset = this.phaseToggle * 0.18;
-        // Forward-left ballistic flak arc
+        const count = 6;
+        const stagger = (this.phaseToggle % 2) * 0.08;
+        // Clean upward-left anti-air ballistic fan (horizontal left -> 72 deg skyward, zero shots into floor!)
         for (let i = 0; i < count; i++) {
-          const a = Math.PI * 0.68 + (i / (count - 1)) * (Math.PI * 0.44) + offset * 0.06;
-          world.spawnEnemyBullet(this.x - 8, this.y - 7, Math.cos(a) * 112, Math.sin(a) * 112, 'tracer', 3.4);
+          const a = Math.PI + 0.02 + (i / (count - 1)) * (Math.PI * 0.38) + stagger;
+          world.spawnEnemyBullet(this.x - 8, this.y - 7, Math.cos(a) * 114, Math.sin(a) * 114, 'tracer', 3.4);
         }
       } else {
-        // Tight geometric twin-barrel tracer burst (forward-left)
-        this.fireCd = 0.36;
-        const a = Math.PI * 0.85 + Math.sin(this.age * 2.4) * 0.35;
+        // Sweeping twin-barrel anti-air tracer stream (sweeps cleanly from horizontal left up into the sky!)
+        this.fireCd = 0.42;
+        const a = Math.PI * 1.16 + Math.sin(this.age * 2.4) * 0.24;
         world.spawnEnemyBullet(this.x - 10, this.y - 8, Math.cos(a) * 120, Math.sin(a) * 120, 'tracer', 3.3);
         world.spawnEnemyBullet(
           this.x - 10,
           this.y - 8,
-          Math.cos(a + 0.3) * 120,
-          Math.sin(a + 0.3) * 120,
+          Math.cos(a + 0.18) * 120,
+          Math.sin(a + 0.18) * 120,
           'tracer',
           3.3
         );
