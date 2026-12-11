@@ -936,52 +936,83 @@ class SoundEngine {
     this.lastSiegeFireTime = now;
 
     const dur = Math.max(0.35, Math.min(2.0, duration));
-    const stopAt = now + dur + 0.12;
+    const stopAt = now + dur + 0.14;
 
-    // 1. Massive bass-rich plasma-rail initial discharge blast (deeper & heavier than player railgun)
-    this._playSample('railgunZap', 0.92, 0.9, 0.02, 0, 0.0);
-    this._playSample('railgun', 1.2, 0.72, 0.02, 0.015, 0.09);
-    this._playSample('explosionLg', 0.82, 0.76, 0.02, 0.02);
-    this._subDrop(140, 24, 0.62, 1.05);
+    // Briefly dip BGM slightly so the massive siege beam cuts right through the heavy metal track!
+    this.duckMusic(0.55, Math.round(dur * 780), 45, 320);
 
-    // 2. Sustained electric-plasma beam buzz (sawtooth through resonant bandpass)
-    const beamOsc = this.ctx.createOscillator();
-    beamOsc.type = 'sawtooth';
-    beamOsc.frequency.setValueAtTime(112, now);
-    beamOsc.frequency.linearRampToValueAtTime(76, now + dur);
+    // 1. Massive chest-thumping plasma-rail ignition slam
+    this._playSample('railgunZap', 1.25, 0.86, 0.02, 0, 0.0);
+    this._playSample('railgun', 1.45, 0.68, 0.02, 0.01, 0.07);
+    this._playSample('explosionLg', 1.25, 0.68, 0.02, 0.015);
+    this._playSample('armorBreak', 0.85, 0.78, 0.02, 0.0);
+    this._subDrop(165, 22, 0.72, 1.35);
 
-    const beamBp = this.ctx.createBiquadFilter();
-    beamBp.type = 'bandpass';
-    beamBp.frequency.setValueAtTime(540, now);
-    beamBp.frequency.linearRampToValueAtTime(300, now + dur);
-    beamBp.Q.value = 2.2;
+    // Soft-clipping overdrive curve for thick, roaring 90s arcade mega-laser harmonics
+    const shaper = this.ctx.createWaveShaper();
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) {
+      const x = (i * 2) / 256 - 1;
+      curve[i] = Math.tanh(x * 3.4);
+    }
+    shaper.curve = curve;
+
+    const beamLp = this.ctx.createBiquadFilter();
+    beamLp.type = 'lowpass';
+    beamLp.frequency.setValueAtTime(3200, now);
+    beamLp.frequency.exponentialRampToValueAtTime(1150, now + dur);
+    beamLp.Q.value = 2.6;
 
     const beamGain = this.ctx.createGain();
     beamGain.gain.setValueAtTime(0.01, now);
-    beamGain.gain.linearRampToValueAtTime(0.42, now + 0.03);
-    beamGain.gain.setValueAtTime(0.38, now + Math.max(0.12, dur - 0.18));
-    beamGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.08);
+    beamGain.gain.linearRampToValueAtTime(0.62, now + 0.022);
+    beamGain.gain.setValueAtTime(0.56, now + Math.max(0.14, dur - 0.18));
+    beamGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.09);
 
-    beamOsc.connect(beamBp);
-    beamBp.connect(beamGain);
+    shaper.connect(beamLp);
+    beamLp.connect(beamGain);
     beamGain.connect(this.master);
 
-    // 3. Deep pure-sine sub foundation during the active beam window
+    // 2. Dual detuned sawtooth + square sub-octave plasma roar
+    const saw1 = this.ctx.createOscillator();
+    saw1.type = 'sawtooth';
+    saw1.frequency.setValueAtTime(124, now);
+    saw1.frequency.linearRampToValueAtTime(84, now + dur);
+
+    const saw2 = this.ctx.createOscillator();
+    saw2.type = 'sawtooth';
+    saw2.frequency.setValueAtTime(128.5, now);
+    saw2.frequency.linearRampToValueAtTime(87.2, now + dur);
+
+    const sqSub = this.ctx.createOscillator();
+    sqSub.type = 'square';
+    sqSub.frequency.setValueAtTime(62, now);
+    sqSub.frequency.linearRampToValueAtTime(42, now + dur);
+
+    const sqMix = this.ctx.createGain();
+    sqMix.gain.setValueAtTime(0.55, now);
+
+    saw1.connect(shaper);
+    saw2.connect(shaper);
+    sqSub.connect(sqMix);
+    sqMix.connect(shaper);
+
+    // 3. Heavy pure-sine sub-bass floor during the entire sweeping laser
     const subOsc = this.ctx.createOscillator();
     subOsc.type = 'sine';
-    subOsc.frequency.setValueAtTime(54, now);
+    subOsc.frequency.setValueAtTime(58, now);
     subOsc.frequency.linearRampToValueAtTime(34, now + dur);
 
     const subGain = this.ctx.createGain();
     subGain.gain.setValueAtTime(0.01, now);
-    subGain.gain.linearRampToValueAtTime(0.56, now + 0.03);
-    subGain.gain.setValueAtTime(0.5, now + Math.max(0.12, dur - 0.18));
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.08);
+    subGain.gain.linearRampToValueAtTime(0.78, now + 0.02);
+    subGain.gain.setValueAtTime(0.7, now + Math.max(0.14, dur - 0.18));
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.1);
 
     subOsc.connect(subGain);
     subGain.connect(this.master);
 
-    // 4. High-energy plasma crackle & shimmer tail
+    // 4. High-energy electric plasma roar & sizzle
     if (this.noiseBuffer) {
       const nSrc = this.ctx.createBufferSource();
       nSrc.buffer = this.noiseBuffer;
@@ -989,23 +1020,23 @@ class SoundEngine {
 
       const crackleBp = this.ctx.createBiquadFilter();
       crackleBp.type = 'bandpass';
-      crackleBp.frequency.setValueAtTime(1850, now);
-      crackleBp.frequency.linearRampToValueAtTime(920, now + dur);
-      crackleBp.Q.value = 1.4;
+      crackleBp.frequency.setValueAtTime(2200, now);
+      crackleBp.frequency.linearRampToValueAtTime(980, now + dur);
+      crackleBp.Q.value = 1.1;
 
       const lfo = this.ctx.createOscillator();
       lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(24, now);
+      lfo.frequency.setValueAtTime(28, now);
       const lfoGain = this.ctx.createGain();
-      lfoGain.gain.setValueAtTime(260, now);
+      lfoGain.gain.setValueAtTime(380, now);
       lfo.connect(lfoGain);
       lfoGain.connect(crackleBp.frequency);
 
       const nGain = this.ctx.createGain();
       nGain.gain.setValueAtTime(0.01, now);
-      nGain.gain.linearRampToValueAtTime(0.28, now + 0.03);
-      nGain.gain.setValueAtTime(0.24, now + Math.max(0.12, dur - 0.2));
-      nGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.06);
+      nGain.gain.linearRampToValueAtTime(0.48, now + 0.025);
+      nGain.gain.setValueAtTime(0.42, now + Math.max(0.14, dur - 0.2));
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.08);
 
       nSrc.connect(crackleBp);
       crackleBp.connect(nGain);
@@ -1017,8 +1048,12 @@ class SoundEngine {
       lfo.stop(stopAt);
     }
 
-    beamOsc.start(now);
-    beamOsc.stop(stopAt);
+    saw1.start(now);
+    saw1.stop(stopAt);
+    saw2.start(now);
+    saw2.stop(stopAt);
+    sqSub.start(now);
+    sqSub.stop(stopAt);
     subOsc.start(now);
     subOsc.stop(stopAt);
   }
