@@ -151,24 +151,26 @@ function drawMechanicalTentacle(ctx, pts, baseRadius = 5.2, glowIntensity = 0.75
     ctx.stroke();
   }
 
-  // 5. Glowing plasma emitter core nestled inside the twin-prong claw
-  const tipR = 4.2 + glowIntensity * 3.8;
-  ctx.globalCompositeOperation = 'lighter';
-  const gx = tip.x + tipN.dx * (clawLen * 0.45);
-  const gy = tip.y + tipN.dy * (clawLen * 0.45);
-  const g = ctx.createRadialGradient(gx, gy, 0.8, gx, gy, tipR);
-  g.addColorStop(0, '#ffffff');
-  if (glowColor === 'amber') {
-    g.addColorStop(0.45, `rgba(255, 165, 55, ${(0.85 * glowIntensity).toFixed(3)})`);
-    g.addColorStop(1, 'rgba(255, 80, 15, 0)');
-  } else {
-    g.addColorStop(0.45, `rgba(255, 65, 175, ${(0.88 * glowIntensity).toFixed(3)})`);
-    g.addColorStop(1, 'rgba(255, 30, 130, 0)');
+  // 5. Glowing plasma emitter core nestled inside the twin-prong claw (only for firing tentacles!)
+  if (glowIntensity > 0) {
+    const tipR = 4.2 + glowIntensity * 3.8;
+    ctx.globalCompositeOperation = 'lighter';
+    const gx = tip.x + tipN.dx * (clawLen * 0.45);
+    const gy = tip.y + tipN.dy * (clawLen * 0.45);
+    const g = ctx.createRadialGradient(gx, gy, 0.8, gx, gy, tipR);
+    g.addColorStop(0, '#ffffff');
+    if (glowColor === 'amber') {
+      g.addColorStop(0.45, `rgba(255, 165, 55, ${(0.85 * glowIntensity).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(255, 80, 15, 0)');
+    } else {
+      g.addColorStop(0.45, `rgba(255, 65, 175, ${(0.88 * glowIntensity).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(255, 30, 130, 0)');
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(gx, gy, tipR, 0, Math.PI * 2);
+    ctx.fill();
   }
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(gx, gy, tipR, 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 }
 
@@ -290,7 +292,7 @@ class HydraSentinelDrone {
           2.8,
           this.age * 7.8 + tc.phase
         );
-        drawMechanicalTentacle(ctx, pts, 2.3, 0.85, 'magenta');
+        drawMechanicalTentacle(ctx, pts, 2.3, 0, 'magenta');
       }
 
       // Subtle magenta muzzle pulse while whipping plasma burst
@@ -453,7 +455,7 @@ class HydraWheelDrone {
       ];
       for (const tc of tentConfigs) {
         const pts = computeTentaclePoints(tc.ox, tc.oy, 5, 4.2, tc.ang, 0.34, 2.8, this.age * 8.2 + tc.phase);
-        drawMechanicalTentacle(ctx, pts, 2.2, 0.85, 'magenta');
+        drawMechanicalTentacle(ctx, pts, 2.2, 0, 'magenta');
       }
       ctx.drawImage(parts.body, Math.round(-bw * 0.68), Math.round(-bh / 2), bw, bh);
       if (this.hitFlash > 0) {
