@@ -208,10 +208,32 @@ class HydraSentinelDrone {
     const sw = spr.width * 0.5;
     const sh = spr.height * 0.5;
     const pitch = clamp(-this.vy * 0.0022, -0.28, 0.28);
+    // Rhythmic squid-propulsion swimming pulse (subtle squash & stretch!)
+    const swim = Math.sin(this.age * 9.0);
+    const sx = 1 + swim * 0.06;
+    const sy = 1 - swim * 0.05;
 
     ctx.save();
     ctx.translate(Math.round(this.x), Math.round(this.y));
     ctx.rotate(pitch);
+    ctx.scale(sx, sy);
+
+    // Pulsing magenta plasma trail sparks behind the 3 trailing mechanical tentacles
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let t = 0; t < 3; t++) {
+      const ty = (t - 1) * 7 + Math.sin(this.age * 11 + t * 2.1) * 2.5;
+      const r = 3.5 + 1.5 * Math.sin(this.age * 18 + t);
+      const tg = ctx.createRadialGradient(sw * 0.44, ty, 0.5, sw * 0.44, ty, r);
+      tg.addColorStop(0, '#ffffff');
+      tg.addColorStop(0.5, 'rgba(255, 70, 195, 0.78)');
+      tg.addColorStop(1, 'rgba(255, 30, 130, 0)');
+      ctx.fillStyle = tg;
+      ctx.beginPath();
+      ctx.arc(sw * 0.44, ty, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
 
     // Subtle magenta muzzle pulse while whipping plasma burst
     if (this.burstLeft > 0) {
@@ -455,26 +477,26 @@ class ConduitTentacleSerpent {
   }
 }
 
-// 4. Citadel Whip-Turret: bolted onto the Gantry Deck with an articulated whip-tentacle + homing missiles!
+// 4. Citadel Hydra Turret: bespoke Stage 3 deck turret with angled twin-prong plasma cannon + lower missile pod!
 class CitadelWhipTurret {
   constructor(x) {
     this.x = x;
-    this.y = TRAIN_DECK_Y - 18;
-    this.hp = 148;
-    this.maxHp = 148;
-    this.radius = 20;
+    this.y = TRAIN_DECK_Y - 20;
+    this.hp = 152;
+    this.maxHp = 152;
+    this.radius = 21;
     this.age = 0;
     this.whipCd = 1.35;
     this.missileCd = 2.6;
     this.lockPlayed = false;
     this.recoil = 0;
+    this.plasmaFlash = 0;
     this.hitFlash = 0;
     this.dead = false;
-    this.tentacleTip = { x: x - 18, y: TRAIN_DECK_Y - 48 };
   }
 
   hitTest(x, y, r) {
-    return Math.abs(x - this.x) <= 20 + r && Math.abs(y - this.y) <= 19 + r;
+    return Math.abs(x - this.x) <= 21 + r && Math.abs(y - this.y) <= 20 + r;
   }
 
   takeDamage(dmg, world) {
@@ -483,7 +505,7 @@ class CitadelWhipTurret {
     if (this.hp <= 0 && !this.dead) {
       this.dead = true;
       world.spawnExplosion(this.x, this.y, 20, true, true);
-      world.registerKill(this.x, this.y, 620, 'WHIP TURRET DOWN');
+      world.registerKill(this.x, this.y, 620, 'HYDRA TURRET DOWN');
     }
   }
 
@@ -491,55 +513,54 @@ class CitadelWhipTurret {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
     if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 16);
+    if (this.plasmaFlash > 0) this.plasmaFlash -= dt;
 
     const spd = this.x > 345 ? 76 : this.x > 165 ? 32 : 58;
     this.x -= spd * dt;
 
-    // Update live mechanical whip-tentacle tip position
-    const pts = computeTentaclePoints(this.x, this.y - 16, 6, 7.5, -Math.PI * 0.62, 0.45, 2.6, this.age * 4.5);
-    this.tentaclePts = pts;
-    this.tentacleTip = pts[pts.length - 1];
-
-    // Lash sweeping magenta plasma tendril arc from the animated tentacle claw!
+    // Angled upper twin-prong plasma cannon fires 3-shot upward magenta arc!
     this.whipCd -= dt;
     if (this.whipCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 28) {
-      this.whipCd = 1.65;
-      const tip = this.tentacleTip;
-      const aim = Math.atan2(world.player.y - tip.y, world.player.x - tip.x);
+      this.whipCd = 1.6;
+      this.recoil = 3.2;
+      this.plasmaFlash = 0.16;
+      const mx = this.x - 18;
+      const my = this.y - 16;
+      const aim = Math.atan2(world.player.y - my, world.player.x - mx);
       for (const off of [-0.22, 0, 0.22]) {
         world.spawnEnemyBullet(
-          tip.x,
-          tip.y,
-          Math.cos(aim + off) * 130,
-          Math.sin(aim + off) * 130,
+          mx,
+          my,
+          Math.cos(aim + off) * 132,
+          Math.sin(aim + off) * 132,
           'magenta',
           3.4
         );
       }
     }
 
-    // Launch shootable homing seeker missile from its lower launcher pod
+    // Lower 4-tube armored missile pod fires shootable enemy seeker missiles!
     this.missileCd -= dt;
     if (!this.lockPlayed && this.missileCd <= 0.35 && this.x < WIDTH - 24 && countActiveMissiles(world) < 3) {
       this.lockPlayed = true;
       audio.playMissileLock?.();
     }
     if (this.missileCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 36) {
-      this.missileCd = 3.1;
+      this.missileCd = 3.05;
       this.lockPlayed = false;
       if (countActiveMissiles(world) < 3) {
-        this.recoil = 3.5;
-        world.enemies.push(new EnemyHomingMissile(this.x - 10, this.y - 8, Math.PI + 0.55));
-        world.spawnSmoke(this.x - 10, this.y - 8, -18, -22, 3.8, true);
+        this.recoil = 3.6;
+        world.enemies.push(new EnemyHomingMissile(this.x - 14, this.y + 4, Math.PI + 0.45));
+        world.spawnSmoke(this.x - 14, this.y + 4, -18, -14, 3.8, true);
         audio.playMissileLaunch();
       }
     }
 
-    if (this.x < -38) this.dead = true;
+    if (this.x < -40) this.dead = true;
   }
 
   render(ctx, world) {
-    const spr = world.sprites.skywayTurret;
+    const spr = world.sprites.citadelTurret || world.sprites.skywayTurret;
     if (!spr) return;
     const sw = spr.width * 0.5;
     const sh = spr.height * 0.5;
@@ -549,22 +570,42 @@ class CitadelWhipTurret {
 
     ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
     ctx.beginPath();
-    ctx.ellipse(rx, TRAIN_DECK_Y, 20, 2.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(rx, TRAIN_DECK_Y, 22, 2.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Animated mechanical whip-tentacle rising from top housing
-    if (this.tentaclePts) {
-      drawMechanicalTentacle(ctx, this.tentaclePts, 4.4, this.whipCd < 0.3 ? 1.25 : 0.75, 'magenta');
-    }
+    // Subtle hydraulic rock-back on recoil while base stays bolted to the deck
+    ctx.save();
+    ctx.translate(rx, TRAIN_DECK_Y);
+    ctx.rotate(this.recoil * 0.018);
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh + 2), sw, sh);
 
-    ctx.drawImage(spr, dx, dy, sw, sh);
-    if (this.hitFlash > 0) {
-      const wm = world.sprites.whiteMasks?.skywayTurret || spr;
+    // Crackling magenta plasma charge/muzzle flash inside the angled twin-prong emitter!
+    if (this.plasmaFlash > 0 || this.whipCd < 0.28) {
+      const frac = this.plasmaFlash > 0 ? clamp(this.plasmaFlash / 0.16, 0, 1) : 1 - clamp(this.whipCd / 0.28, 0, 1);
+      const px = -18;
+      const py = -sh + 14;
+      const rad = 6 + frac * 9;
       ctx.save();
-      ctx.globalAlpha = 0.85;
-      ctx.drawImage(wm, dx, dy, sw, sh);
+      ctx.globalCompositeOperation = 'lighter';
+      const pg = ctx.createRadialGradient(px, py, 1, px, py, rad);
+      pg.addColorStop(0, '#ffffff');
+      pg.addColorStop(0.45, 'rgba(255, 70, 200, 0.92)');
+      pg.addColorStop(1, 'rgba(255, 30, 140, 0)');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
+
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.citadelTurret || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh + 2), sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
   }
 }
 
@@ -819,14 +860,22 @@ class Kraken09MidBoss {
       drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, this.age, HYDRA_MAGENTA_PALETTE, this.beamSweep);
     }
 
-    ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+    // Breathing octopod dome pulse + rolling whip sway
+    const breathe = Math.sin(this.age * 4.5);
+    const sway = this.state === 'beam_fire' ? this.beamSweep * 0.25 : Math.sin(this.age * 2.4) * 0.055;
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.rotate(sway);
+    ctx.scale(1 + breathe * 0.028, 1 - breathe * 0.025);
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
     if (this.hitFlash > 0) {
       const wm = world.sprites.whiteMasks?.bossKrakenCore || spr;
       ctx.save();
       ctx.globalAlpha = 0.8;
-      ctx.drawImage(wm, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
       ctx.restore();
     }
+    ctx.restore();
   }
 }
 
@@ -1146,7 +1195,34 @@ class ValkyrieXHydraBoss {
       ctx.restore();
     }
 
-    ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+    // Dynamic banking flight tilt + animated jet-boot thruster flames on Valkyrie-X!
+    const bankTilt = clamp((this.targetY - this.y) * 0.0045, -0.22, 0.22) + this.recoil * 0.015;
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.rotate(bankTilt);
+
+    const tSpr = world.sprites.fxThrusterOrange;
+    if (tSpr && this.dyingTimer <= 0) {
+      const sc = 0.52 + 0.16 * Math.sin(this.age * 48);
+      const tw = Math.round(tSpr.width * 0.5 * sc);
+      const th = Math.round(tSpr.height * 0.5 * sc);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(22, 16);
+      ctx.scale(-1, Math.floor(this.age * 30) % 2 === 0 ? 1 : -1);
+      ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
+      ctx.restore();
+    }
+
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.bossValkyrieHydra || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.8;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
 
     // Twin-rail rifle muzzle flash
     if (this.muzzleFlash > 0) {
@@ -1161,14 +1237,6 @@ class ValkyrieXHydraBoss {
         const fh = mf.height * 0.42;
         ctx.drawImage(mf, -4, -fh / 2, fw, fh);
       }
-      ctx.restore();
-    }
-
-    if (this.hitFlash > 0) {
-      const wm = world.sprites.whiteMasks?.bossValkyrieHydra || spr;
-      ctx.save();
-      ctx.globalAlpha = 0.8;
-      ctx.drawImage(wm, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
       ctx.restore();
     }
   }

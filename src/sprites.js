@@ -279,6 +279,7 @@ export async function loadSprites(onProgress = null) {
     '/assets/enemy_hydra_drone.jpg',
     '/assets/boss_kraken_core.jpg',
     '/assets/boss_valkyrie_hydra.jpg',
+    '/assets/citadel_turret.jpg',
   ];
 
   let loadedCount = 0;
@@ -348,6 +349,7 @@ export async function loadSprites(onProgress = null) {
     enemyHydraDroneImg,
     bossKrakenCoreImg,
     bossValkyrieHydraImg,
+    citadelTurretImg,
   ] = await Promise.all(assetUrls.map(loadTracked));
 
   // Painted Metal Slug canyon backdrop at 2x HD (960x464) color-graded into
@@ -456,6 +458,7 @@ export async function loadSprites(onProgress = null) {
   sprites.enemyHydraDrone = processChromaSprite(enemyHydraDroneImg, 96, 68, true, true);
   sprites.bossKrakenCore = processChromaSprite(bossKrakenCoreImg, 232, 174, true, true);
   sprites.bossValkyrieHydra = processChromaSprite(bossValkyrieHydraImg, 176, 134, true, true);
+  sprites.citadelTurret = processChromaSprite(citadelTurretImg, 96, 96, true, true);
 
   // Helper to slice a high-detail sprite into an independent articulated sub-part
   const slicePart = (src, x0Frac, y0Frac, x1Frac, y1Frac) => {
@@ -614,6 +617,7 @@ export async function loadSprites(onProgress = null) {
     enemyHydraDrone: makeWhiteMask(sprites.enemyHydraDrone),
     bossKrakenCore: makeWhiteMask(sprites.bossKrakenCore),
     bossValkyrieHydra: makeWhiteMask(sprites.bossValkyrieHydra),
+    citadelTurret: makeWhiteMask(sprites.citadelTurret),
   };
 
   // Articulated Shield Walker layers (legs + upper torso/shield)
@@ -631,6 +635,16 @@ export async function loadSprites(onProgress = null) {
     frontLeg: slicePart(kb, 0.24, 0.64, 0.58, 1.0),
     torso: slicePart(kb, 0.0, 0.0, 1.0, 0.70),
   };
+
+  // Articulated TITAN STRIDER Mid-Boss layers (pumping hydraulic front/rear legs + upper weapon chassis)
+  const ts = sprites.bossTitanStrider;
+  if (ts) {
+    sprites.titanParts = {
+      frontLegs: slicePart(ts, 0.04, 0.56, 0.52, 1.0),
+      rearLegs: slicePart(ts, 0.52, 0.56, 0.98, 1.0),
+      chassis: slicePart(ts, 0.0, 0.0, 1.0, 0.68),
+    };
+  }
 
   return sprites;
 }

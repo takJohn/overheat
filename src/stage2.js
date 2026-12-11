@@ -591,21 +591,38 @@ export class ViperMissileCarrier {
     const sh = spr.height * 0.5;
     const rx = Math.round(this.x + this.recoil);
     const ry = Math.round(this.y);
+    const bankTilt = Math.cos(this.age * 2.1) * 0.085 + this.recoil * 0.026;
 
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.rotate(bankTilt);
+
+    // Animated twin rear exhaust thruster flames
     const tSpr = world.sprites.fxThrusterOrange;
     if (tSpr) {
-      const sc = 0.56 + 0.12 * Math.sin(this.age * 42);
-      const tw = Math.round(tSpr.width * 0.5 * sc);
-      const th = Math.round(tSpr.height * 0.5 * sc);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.translate(rx + Math.round(sw * 0.42), ry + 1);
-      ctx.scale(-1, Math.floor(this.age * 26) % 2 === 0 ? 1 : -1);
-      ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
-      ctx.restore();
+      for (const yOff of [-6, 6]) {
+        const sc = 0.44 + 0.14 * Math.sin(this.age * 46 + yOff);
+        const tw = Math.round(tSpr.width * 0.5 * sc);
+        const th = Math.round(tSpr.height * 0.5 * sc);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(Math.round(sw * 0.42), yOff);
+        ctx.scale(-1, Math.floor(this.age * 28 + yOff) % 2 === 0 ? 1 : -1);
+        ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
+        ctx.restore();
+      }
     }
 
-    ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    if (this.hitFlash > 0) {
+      const wm = world.sprites.whiteMasks?.enemyViper || spr;
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      ctx.restore();
+    }
+    ctx.restore();
+
     if (this.lockTimer > 0) {
       const frac = 1 - clamp(this.lockTimer / 0.34, 0, 1);
       const lx = rx - 8;
@@ -626,13 +643,6 @@ export class ViperMissileCarrier {
       ctx.beginPath();
       ctx.arc(lx, ly, 8, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
-    }
-    if (this.hitFlash > 0) {
-      const wm = world.sprites.whiteMasks?.enemyViper || spr;
-      ctx.save();
-      ctx.globalAlpha = 0.85;
-      ctx.drawImage(wm, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
       ctx.restore();
     }
   }
@@ -1416,7 +1426,39 @@ class TitanStriderMidBoss {
       drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, this.age, SIEGE_AMBER_PALETTE, this.beamSweep || 0);
     }
 
-    ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+    // Articulated pumping hydraulic legs + chassis pitching with sweeping Siege Laser!
+    const parts = world.sprites.titanParts;
+    if (parts) {
+      const planted = this.state === 'beam_charge' || this.state === 'beam_fire';
+      const stride = this.age * 8.5;
+      const sSin = planted ? 0 : Math.sin(stride);
+      const sCos = planted ? 0 : Math.cos(stride);
+      const baseLeft = Math.round(rx - sw / 2);
+      const baseTop = Math.round(TRAIN_DECK_Y - sh + 2);
+      const legY = baseTop + Math.round(sh * 0.56);
+
+      // Rear hydraulic leg pair
+      ctx.save();
+      ctx.translate(baseLeft + Math.round(sw * 0.52 + sSin * 4.5), legY + Math.min(0, sCos * 3.2));
+      ctx.drawImage(parts.rearLegs, 0, 0, parts.rearLegs.width * 0.5, parts.rearLegs.height * 0.5);
+      ctx.restore();
+
+      // Front hydraulic leg pair (counter-phased stride)
+      ctx.save();
+      ctx.translate(baseLeft + Math.round(sw * 0.04 - sSin * 4.5), legY + Math.min(0, -sCos * 3.2));
+      ctx.drawImage(parts.frontLegs, 0, 0, parts.frontLegs.width * 0.5, parts.frontLegs.height * 0.5);
+      ctx.restore();
+
+      // Upper armored chassis bobs with stride & tilts upward during the sweeping laser!
+      const chassisTilt = this.state === 'beam_fire' ? (this.beamSweep || 0) * 0.28 : this.recoil * 0.015;
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.rotate(chassisTilt);
+      ctx.drawImage(parts.chassis, Math.round(-sw / 2), Math.round(-sh / 2), parts.chassis.width * 0.5, parts.chassis.height * 0.5);
+      ctx.restore();
+    } else {
+      ctx.drawImage(spr, Math.round(rx - sw / 2), Math.round(ry - sh / 2), sw, sh);
+    }
 
     // Dorsal missile bay lock-on telegraph during salvo
     const enraged = this.hp < this.maxHp * 0.5;
