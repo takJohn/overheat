@@ -1452,33 +1452,32 @@ class AetherDreadnought {
     this.radius = 56;
 
     // Phase 1: 2 Destructible Wing Turbine Cannons
-    this.upperHp = 950;
-    this.upperMaxHp = 950;
+    this.upperHp = 900;
+    this.upperMaxHp = 900;
     this.upperAlive = true;
     this.upperFlash = 0;
 
-    this.lowerHp = 950;
-    this.lowerMaxHp = 950;
+    this.lowerHp = 900;
+    this.lowerMaxHp = 900;
     this.lowerAlive = true;
     this.lowerFlash = 0;
 
     // Phase 2: Twin Synchronized Bow Plasma Cores
     this.phase = 1;
-    this.coreHp = 1700;
-    this.coreMaxHp = 1700;
+    this.coreHp = 1600;
+    this.coreMaxHp = 1600;
     this.coreFlash = 0;
 
     this.age = 0;
-    this.upperCd = 0.95;
+    this.upperCd = 1.1;
     this.upperSalvoCount = 0;
-    this.lowerCd = 1.25;
+    this.lowerCd = 1.85; // Staggered out-of-phase with upper turbine for clean alternating rhythm
     this.lowerSalvoCount = 0;
     this.lowerLockPlayed = false;
-    this.bowSnipeCd = 2.2;
-    this.coreCd = 0.2;
-    this.coreBurstCd = 1.75;
+    this.coreCd = 0.24;
+    this.coreBurstCd = 2.4;
     this.beamState = 'idle'; // 'idle' | 'charge' | 'fire'
-    this.beamTimer = 2.5;
+    this.beamTimer = 3.1;
     this.lockedBeamY = null;
     this.spiralAngle = 0;
     this.armorFeedbackCd = 0;
@@ -1715,104 +1714,86 @@ class AetherDreadnought {
         if (this.upperAlive) {
           this.upperCd -= dt;
           if (this.upperCd <= 0) {
-            // Speed up if lower turbine is already destroyed!
-            this.upperCd = this.lowerAlive ? 0.95 : 0.72;
+            // Clean alternating cadence; speeds up moderately once lower turbine breaks
+            this.upperCd = this.lowerAlive ? 1.48 : 1.12;
             this.upperSalvoCount++;
             const u = this.getUpperPos();
             const aim = Math.atan2(world.player.y - u.y, world.player.x - u.x);
-            if (this.upperSalvoCount % 2 === 1) {
-              // 7-way aimed cyan fan
-              for (let i = -3; i <= 3; i++) {
-                const a = aim + i * 0.13;
-                world.spawnEnemyBullet(u.x - 16, u.y, Math.cos(a) * 148, Math.sin(a) * 148, 'cyan', 3.4);
-              }
-            } else {
-              // Staggered dual-speed 5-way burst
-              for (let i = -2; i <= 2; i++) {
-                const a = aim + i * 0.16;
-                world.spawnEnemyBullet(u.x - 16, u.y, Math.cos(a) * 162, Math.sin(a) * 162, 'cyan', 3.4);
-                world.spawnEnemyBullet(u.x - 16, u.y, Math.cos(a + 0.08) * 124, Math.sin(a + 0.08) * 124, 'magenta', 3.2);
-              }
+            // Wide, clearly weaveable 5-way cyan fan (alternates on-aim / off-aim so tap-dodging works cleanly!)
+            const halfStep = this.upperSalvoCount % 2 === 0 ? 0.11 : 0;
+            for (let i = -2; i <= 2; i++) {
+              const a = aim + i * 0.22 + halfStep;
+              world.spawnEnemyBullet(u.x - 16, u.y, Math.cos(a) * 130, Math.sin(a) * 130, 'cyan', 3.4);
             }
           }
         }
         if (this.lowerAlive) {
           this.lowerCd -= dt;
-          if (!this.lowerLockPlayed && this.lowerCd <= 0.34 && countActiveMissiles(world) < 4) {
+          const willFireMissile = this.lowerSalvoCount % 2 === 1;
+          if (willFireMissile && !this.lowerLockPlayed && this.lowerCd <= 0.34 && countActiveMissiles(world) < 2) {
             this.lowerLockPlayed = true;
             audio.playMissileLock?.();
           }
           if (this.lowerCd <= 0) {
-            // Speed up if upper turbine is already destroyed!
-            this.lowerCd = this.upperAlive ? 1.32 : 0.98;
+            // Staggered rhythm with wide 3-way magenta spread + single shootable homing missile
+            this.lowerCd = this.upperAlive ? 1.78 : 1.32;
             this.lowerLockPlayed = false;
             const l = this.getLowerPos();
             const aim = Math.atan2(world.player.y - l.y, world.player.x - l.x);
-            for (let i = -2; i <= 2; i++) {
-              const a = aim + i * 0.15;
-              world.spawnEnemyBullet(l.x - 16, l.y, Math.cos(a) * 152, Math.sin(a) * 152, 'magenta', 3.6);
+            for (let i = -1; i <= 1; i++) {
+              const a = aim + i * 0.24;
+              world.spawnEnemyBullet(l.x - 16, l.y, Math.cos(a) * 136, Math.sin(a) * 136, 'magenta', 3.5);
             }
-            // Launch shootable homing missile every salvo (twin salvo every other cycle!)
-            const wantCount = this.lowerSalvoCount % 2 === 1 ? 2 : 1;
-            for (let m = 0; m < wantCount; m++) {
-              if (countActiveMissiles(world) < 4) {
-                world.enemies.push(new EnemyHomingMissile(l.x - 12, l.y + 8 + m * 6, Math.PI - 0.42 - m * 0.18));
-                world.spawnSmoke(l.x - 12, l.y + 8, -22, 18, 3.5, true);
-                audio.playMissileLaunch();
-              }
+            if (willFireMissile && countActiveMissiles(world) < 2) {
+              world.enemies.push(new EnemyHomingMissile(l.x - 12, l.y + 8, Math.PI - 0.45));
+              world.spawnSmoke(l.x - 12, l.y + 8, -22, 18, 3.5, true);
+              audio.playMissileLaunch();
             }
             this.lowerSalvoCount++;
           }
         }
-        // Central bow suppression burst so the middle lane isn't a free safe spot
-        this.bowSnipeCd -= dt;
-        if (this.bowSnipeCd <= 0) {
-          this.bowSnipeCd = 2.35;
-          const c = this.getCorePos();
-          const aim = Math.atan2(world.player.y - c.y, world.player.x - c.x);
-          for (const off of [-0.11, 0, 0.11]) {
-            world.spawnEnemyBullet(c.x - 10, c.y, Math.cos(aim + off) * 168, Math.sin(aim + off) * 168, 'yellow', 3.4);
-          }
-        }
       }
     } else {
-      // Phase 2: Dense 3-arm dual-core plasma spiral + aimed ring bursts + frequent Bow Plasma Mega-Beam + flank missiles!
+      // Phase 2: Readable 2-arm symmetric wave curtain + wide 3-way aimed bursts + clean Bow Plasma Mega-Beam windows
       const coreEnraged = this.coreHp < this.coreMaxHp * 0.45;
       this.coreCd -= dt;
-      if (this.coreCd <= 0 && this.beamState !== 'fire') {
-        this.coreCd = coreEnraged ? 0.11 : 0.14;
-        this.spiralAngle += coreEnraged ? 0.32 : 0.28;
+      // Pause spiral bullets during beam charge & fire so the player gets a clean dodge window!
+      if (this.coreCd <= 0 && this.beamState === 'idle') {
+        this.coreCd = coreEnraged ? 0.18 : 0.22;
+        this.spiralAngle += coreEnraged ? 0.3 : 0.26;
         const c = this.getCorePos();
-        const spd = coreEnraged ? 148 : 134;
-        for (let k = 0; k < 3; k++) {
-          const a = Math.PI + Math.sin(this.spiralAngle + k * ((Math.PI * 2) / 3)) * 0.96;
+        const spd = coreEnraged ? 128 : 118;
+        const wave = Math.sin(this.spiralAngle) * 0.72;
+        // 2 symmetric streams with a generous center/flank dodge channel
+        for (const offset of [-0.26, 0.26]) {
+          const a = Math.PI + wave + offset;
           world.spawnEnemyBullet(
             c.x - 8,
             c.y,
             Math.cos(a) * spd,
             Math.sin(a) * spd,
-            k % 2 === 0 ? 'magenta' : 'cyan',
-            3.5
+            offset < 0 ? 'magenta' : 'cyan',
+            3.4
           );
         }
       }
 
-      // Periodic aimed 5-way amber burst to force active dodging during the spiral
+      // Periodic wide-gapped 3-way aimed amber burst during idle phase
       this.coreBurstCd -= dt;
       if (this.coreBurstCd <= 0 && this.beamState === 'idle') {
-        this.coreBurstCd = coreEnraged ? 1.45 : 1.85;
+        this.coreBurstCd = coreEnraged ? 2.1 : 2.55;
         const c = this.getCorePos();
         const aim = Math.atan2(world.player.y - c.y, world.player.x - c.x);
-        for (let i = -2; i <= 2; i++) {
-          const a = aim + i * 0.16;
-          world.spawnEnemyBullet(c.x - 10, c.y, Math.cos(a) * 164, Math.sin(a) * 164, 'yellow', 3.5);
+        for (let i = -1; i <= 1; i++) {
+          const a = aim + i * 0.25;
+          world.spawnEnemyBullet(c.x - 10, c.y, Math.cos(a) * 138, Math.sin(a) * 138, 'yellow', 3.4);
         }
       }
 
       this.beamTimer -= dt;
       if (this.beamState === 'idle' && this.beamTimer <= 0) {
         this.beamState = 'charge';
-        const chargeDur = coreEnraged ? 0.9 : 1.0;
+        const chargeDur = coreEnraged ? 0.98 : 1.08;
         this.beamTimer = chargeDur;
         audio.playSiegeCharge?.(chargeDur);
         const c = this.getCorePos();
@@ -1823,14 +1804,11 @@ class AetherDreadnought {
         audio.playSiegeFire?.(0.85);
         world.addShake(8.5, -1, 0);
         world.triggerFlash(0.2, '#99f3ff');
-        // Launch flank homing missiles on beam ignition so corners aren't free safe spots!
-        if (countActiveMissiles(world) < 4) {
-          const u = this.getUpperPos();
-          const l = this.getLowerPos();
-          world.enemies.push(new EnemyHomingMissile(u.x - 8, u.y - 4, Math.PI + 0.52));
-          if (countActiveMissiles(world) < 4) {
-            world.enemies.push(new EnemyHomingMissile(l.x - 8, l.y + 4, Math.PI - 0.52));
-          }
+        // Launch a single shootable homing missile on beam ignition so you stay active without getting trapped
+        if (countActiveMissiles(world) < 2) {
+          const fromTop = world.player.y < this.y;
+          const pt = fromTop ? this.getLowerPos() : this.getUpperPos();
+          world.enemies.push(new EnemyHomingMissile(pt.x - 8, pt.y, Math.PI + (fromTop ? -0.5 : 0.5)));
           audio.playMissileLaunch();
         }
       } else if (this.beamState === 'fire') {
@@ -1843,7 +1821,7 @@ class AetherDreadnought {
         }
         if (this.beamTimer <= 0) {
           this.beamState = 'idle';
-          this.beamTimer = coreEnraged ? 2.0 : 2.55;
+          this.beamTimer = coreEnraged ? 2.65 : 3.15;
           this.lockedBeamY = null;
         }
       }
