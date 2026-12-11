@@ -1460,15 +1460,15 @@ class AetherDreadnought {
   }
 
   getUpperPos() {
-    return { x: this.x + 12, y: this.y - 26 };
+    return { x: this.x + 10, y: this.y - 31 };
   }
 
   getLowerPos() {
-    return { x: this.x + 12, y: this.y + 34 };
+    return { x: this.x + 20, y: this.y + 37 };
   }
 
   getCorePos() {
-    return { x: this.x - 54, y: this.y + 2 };
+    return { x: this.x - 66, y: this.y + 5 };
   }
 
   getTargetPoints() {
