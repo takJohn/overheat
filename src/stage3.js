@@ -605,25 +605,39 @@ class ConduitTentacleSerpent {
 
     const headWm = world.sprites.whiteMasks?.enemySerpentHead || headSpr;
     const segWm = world.sprites.whiteMasks?.enemySerpentSeg || segSpr;
+    const tailSpr = world.sprites.enemySerpentTail || segSpr;
+    const tailWm = world.sprites.whiteMasks?.enemySerpentTail || tailSpr;
 
-    // Draw surviving interlocking armored vertebra segments from tail to neck!
+    // Draw surviving interlocking armored vertebra segments from tail stinger to neck!
     const segW = segSpr.width * 0.5;
     const segH = segSpr.height * 0.5;
+    const tailW = tailSpr.width * 0.5;
+    const tailH = tailSpr.height * 0.5;
     for (let i = this.segments.length - 1; i >= 0; i--) {
       const cur = this.segments[i];
       const prev = i === 0 ? { x: this.x, y: this.y } : this.segments[i - 1];
       const ang = Math.atan2(cur.y - prev.y, cur.x - prev.x);
-      const taper = 1 - (i / 6) * 0.22;
-      const dw = segW * taper;
-      const dh = segH * taper;
+      const isTail = i === this.segments.length - 1;
 
       ctx.save();
       ctx.translate(Math.round(cur.x), Math.round(cur.y));
       ctx.rotate(ang);
-      ctx.drawImage(segSpr, Math.round(-dw / 2), Math.round(-dh / 2), dw, dh);
-      if (cur.hitFlash > 0) {
-        ctx.globalAlpha = 0.85;
-        ctx.drawImage(segWm, Math.round(-dw / 2), Math.round(-dh / 2), dw, dh);
+      if (isTail) {
+        // Anchor left collar onto the previous segment coupling so the stinger trails cleanly!
+        ctx.drawImage(tailSpr, Math.round(-tailW * 0.28), Math.round(-tailH / 2), tailW, tailH);
+        if (cur.hitFlash > 0) {
+          ctx.globalAlpha = 0.85;
+          ctx.drawImage(tailWm, Math.round(-tailW * 0.28), Math.round(-tailH / 2), tailW, tailH);
+        }
+      } else {
+        const taper = 1 - (i / 6) * 0.18;
+        const dw = segW * taper;
+        const dh = segH * taper;
+        ctx.drawImage(segSpr, Math.round(-dw / 2), Math.round(-dh / 2), dw, dh);
+        if (cur.hitFlash > 0) {
+          ctx.globalAlpha = 0.85;
+          ctx.drawImage(segWm, Math.round(-dw / 2), Math.round(-dh / 2), dw, dh);
+        }
       }
       ctx.restore();
     }
