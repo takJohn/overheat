@@ -286,6 +286,7 @@ export async function loadSprites(onProgress = null) {
     '/assets/enemy_serpent_tail.jpg',
     '/assets/citadel_ceiling.jpg',
     '/assets/citadel_ceiling_pod.jpg',
+    '/assets/boss_hydra_wall.jpg',
   ];
 
   let loadedCount = 0;
@@ -362,6 +363,7 @@ export async function loadSprites(onProgress = null) {
     enemySerpentTailImg,
     citadelCeilingImg,
     citadelCeilingPodImg,
+    bossHydraWallImg,
   ] = await Promise.all(assetUrls.map(loadTracked));
 
   // Painted Metal Slug canyon backdrop at 2x HD (960x464) color-graded into
@@ -470,7 +472,8 @@ export async function loadSprites(onProgress = null) {
   sprites.citadelDeck = processChromaSprite(citadelDeckImg, 680, 114, true, true);
   sprites.enemyHydraDrone = processChromaSprite(enemyHydraDroneImg, 96, 68, true, true);
   sprites.bossKrakenCore = processChromaSprite(bossKrakenCoreImg, 232, 174, true, true);
-  sprites.bossValkyrieHydra = processChromaSprite(bossValkyrieHydraImg, 176, 134, true, true);
+  sprites.bossValkyrieHydra = processChromaSprite(bossValkyrieHydraImg, 168, 138, true, true);
+  sprites.bossHydraWall = processChromaSprite(bossHydraWallImg, 632, 396, true, true);
   sprites.citadelTurret = processChromaSprite(citadelTurretImg, 96, 96, true, true);
   sprites.enemySerpentHead = processChromaSprite(enemySerpentHeadImg, 68, 56, true, true);
   sprites.enemySerpentSeg = processChromaSprite(enemySerpentSegImg, 48, 38, true, true);
@@ -686,16 +689,6 @@ export async function loadSprites(onProgress = null) {
     sprites.krakenParts = {
       tentacles: slicePart(kr, 0.0, 0.36, 0.72, 1.0),
       dome: slicePart(kr, 0.24, 0.0, 1.0, 0.66),
-    };
-  }
-
-  // Articulated VALKYRIE-X HYDRA Final Boss layers (whipping tentacle backpack + swinging jet legs + recoiling torso/rifle)
-  const vk = sprites.bossValkyrieHydra;
-  if (vk) {
-    sprites.valkyrieParts = {
-      tentaclePack: slicePart(vk, 0.58, 0.06, 1.0, 0.64),
-      legs: slicePart(vk, 0.34, 0.54, 0.90, 1.0),
-      torsoRifle: slicePart(vk, 0.0, 0.06, 0.64, 0.64),
     };
   }
 

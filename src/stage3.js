@@ -1394,19 +1394,42 @@ class Kraken09MidBoss {
 }
 
 // =========================================================
-// STAGE 3 FINAL BOSS DUEL: VALKYRIE-X HYDRA (Rival Ace Mecha!)
-// High-speed aerial mech-vs-mech duel with twin-rail plasma rifle,
-// live animated backpack whip-tentacles, curling tendril curtains,
-// and an Overdrive Rival Rail-Laser Beam!
+// STAGE 3 FINAL BOSS DUEL: VALKYRIE-X & HYDRA CORE WALL
+// High-speed aerial mech-vs-mech duel in front of the stationary
+// colossal Hydra Core Wall: Valkyrie-X fights with twin-rail
+// rifle bursts, seeker missiles & Phase 2 Rail-Laser while the
+// Hydra Core Wall's 4 giant magenta claws fire curling tendril waves!
 // =========================================================
 
+// Shared pixel-aligned layout for the right-anchored Hydra Core Wall (704x396 native -> 632x396 tight-cropped)
+function computeHydraWallLayout(world, progress) {
+  const spr = world && world.sprites ? world.sprites.bossHydraWall : null;
+  if (!spr || progress <= 0) return null;
+  const wallW = spr.width * 0.5;
+  const wallH = spr.height * 0.5;
+  // Smooth cubic ease-out slide into the right edge of the Inner Reactor Chamber
+  const ease = 1 - Math.pow(1 - clamp(progress, 0, 1), 3);
+  const targetX = WIDTH - wallW + 38; // Tuck extra outer piping flush off right edge
+  const wallX = targetX + (1 - ease) * (wallW + 24);
+  const wallY = Math.round(20 + (TRAIN_DECK_Y - 18 - wallH) * 0.5);
+  const claws = [
+    { x: wallX + wallW * 0.223, y: wallY + wallH * 0.155 }, // Top claw
+    { x: wallX + wallW * 0.067, y: wallY + wallH * 0.355 }, // Upper-mid claw
+    { x: wallX + wallW * 0.162, y: wallY + wallH * 0.650 }, // Lower-mid claw
+    { x: wallX + wallW * 0.240, y: wallY + wallH * 0.875 }, // Bottom claw
+  ];
+  const core = { x: wallX + wallW * 0.670, y: wallY + wallH * 0.505 };
+  return { spr, wallX, wallY, wallW, wallH, claws, core, ease };
+}
+
 class ValkyrieXHydraBoss {
-  constructor() {
-    this.name = 'FINAL BOSS: VALKYRIE-X HYDRA';
+  constructor(director = null) {
+    this.director = director;
+    this.name = 'FINAL BOSS: VALKYRIE-X & HYDRA CORE';
     this.x = WIDTH + 80;
-    this.y = 112;
-    this.targetX = 368;
-    this.targetY = 112;
+    this.y = 116;
+    this.targetX = 312;
+    this.targetY = 116;
     this.hp = 3200;
     this.maxHp = 3200;
     this.radius = 34;
@@ -1418,19 +1441,18 @@ class ValkyrieXHydraBoss {
     this.dead = false;
 
     this.state = 'enter'; // 'enter' | 'rifle_dash' | 'tentacle_whip' | 'beam_charge' | 'beam_fire'
-    this.stateTimer = 1.4;
+    this.stateTimer = 1.65;
     this.rifleCd = 0.35;
     this.rifleBurst = 0;
-    this.whipCd = 0.18;
+    this.whipCd = 0.2;
     this.whipStep = 0;
-    this.dashCd = 1.6;
+    this.dashCd = 1.5;
     this.recoil = 0;
     this.muzzleFlash = 0;
     this.beamDuration = 1.05;
     this.lockedBeamY = null;
     this.afterimages = [];
     this.afterimageCd = 0;
-    this.liveTentacles = [];
   }
 
   getHpRatio() {
@@ -1497,19 +1519,32 @@ class ValkyrieXHydraBoss {
       this.dyingTimer -= dt;
       this.y += 12 * dt;
       this.dyingBlastCd -= dt;
+      if (this.director) this.director.hydraWallFiring = false;
       if (this.dyingBlastCd <= 0) {
-        this.dyingBlastCd = 0.2;
+        this.dyingBlastCd = 0.18;
         world.spawnExplosion(
-          this.x + (Math.random() - 0.5) * 76,
-          this.y + (Math.random() - 0.5) * 56,
+          this.x + (Math.random() - 0.5) * 72,
+          this.y + (Math.random() - 0.5) * 52,
           13,
           false
         );
+        // Simultaneous meltdown blasts erupting across the Hydra Core Wall's central reactor eye!
+        const wall = this.director?.getHydraWallLayout?.(world);
+        if (wall) {
+          world.spawnExplosion(
+            wall.core.x + (Math.random() - 0.5) * 64,
+            wall.core.y + (Math.random() - 0.5) * 86,
+            15,
+            false
+          );
+        }
       }
       if (this.dyingTimer <= 0) {
         this.dead = true;
         world.cancelEnemyBullets(100);
         world.spawnExplosion(this.x, this.y, 30, true);
+        const wall = this.director?.getHydraWallLayout?.(world);
+        if (wall) world.spawnExplosion(wall.core.x, wall.core.y, 32, true);
         world.registerKill(this.x, this.y, 25000, 'ACE DUEL WON!');
         world.clearTime = world.stageTime;
         world.victoryDelay = 1.8;
@@ -1518,11 +1553,9 @@ class ValkyrieXHydraBoss {
       return;
     }
 
-    // Exact hand-drawn backpack tentacle claw tips on boss_valkyrie_hydra.jpg (zero duplicate overlay tentacles!)
-    this.clawTips = [
-      { x: this.x + 28, y: this.y - 4 },
-      { x: this.x + 36, y: this.y + 2 },
-    ];
+    if (this.director) {
+      this.director.hydraWallFiring = this.state === 'tentacle_whip';
+    }
 
     // Thruster afterimages during high-speed rival dashes
     this.afterimageCd -= dt;
@@ -1532,7 +1565,7 @@ class ValkyrieXHydraBoss {
       this.afterimages.push({ x: this.x, y: this.y, life: 0.24, maxLife: 0.24 });
     }
 
-    // Smooth agile rival ace flight movement
+    // Smooth agile rival ace flight movement in front of the Hydra Core Wall
     const moveSpd = this.state === 'beam_charge' || this.state === 'beam_fire' ? 7.5 : this.phase === 2 ? 4.8 : 3.8;
     this.x += (this.targetX - this.x) * Math.min(1, dt * moveSpd);
     this.y += (this.targetY - this.y) * Math.min(1, dt * moveSpd);
@@ -1540,8 +1573,8 @@ class ValkyrieXHydraBoss {
     this.stateTimer -= dt;
 
     if (this.state === 'enter') {
-      this.targetX = 368;
-      this.targetY = 112;
+      this.targetX = 308;
+      this.targetY = 116;
       if (this.stateTimer <= 0) {
         this.state = 'rifle_dash';
         this.stateTimer = 3.2;
@@ -1553,11 +1586,11 @@ class ValkyrieXHydraBoss {
       this.dashCd -= dt;
       if (this.dashCd <= 0) {
         this.dashCd = this.phase === 2 ? 1.15 : 1.45;
-        this.targetX = 335 + Math.random() * 62;
-        this.targetY = clamp(world.player.y + (Math.random() < 0.5 ? -44 : 44), 48, TRAIN_DECK_Y - 38);
+        this.targetX = 272 + Math.random() * 64;
+        this.targetY = clamp(world.player.y + (Math.random() < 0.5 ? -44 : 44), 52, TRAIN_DECK_Y - 38);
         if (countActiveMissiles(world) < 2) {
           audio.playMissileLock?.();
-          world.enemies.push(new EnemyHomingMissile(this.x + 12, this.y - 16, Math.PI + 0.55));
+          world.enemies.push(new EnemyHomingMissile(this.x + 12, this.y - 20, Math.PI + 0.55));
           audio.playMissileLaunch();
         }
       }
@@ -1567,8 +1600,8 @@ class ValkyrieXHydraBoss {
         this.rifleCd = this.phase === 2 ? 0.58 : 0.72;
         this.recoil = 4.2;
         this.muzzleFlash = 0.11;
-        const rx = this.x - 42;
-        const ry = this.y - 1;
+        const rx = this.x - 40;
+        const ry = this.y + 4;
         const aim = Math.atan2(world.player.y - ry, world.player.x - rx);
         // Twin-rail rifle fires crisp 3-shot aimed tracer bursts!
         for (const off of [-0.16, 0, 0.16]) {
@@ -1579,32 +1612,37 @@ class ValkyrieXHydraBoss {
       if (this.stateTimer <= 0) {
         this.state = 'tentacle_whip';
         this.stateTimer = this.phase === 2 ? 3.2 : 2.9;
-        this.whipCd = 0.2;
+        this.whipCd = 0.22;
         this.whipStep = 0;
-        this.targetX = 374;
-        this.targetY = 114;
+        this.targetX = 312;
+        this.targetY = 116;
       }
     } else if (this.state === 'tentacle_whip') {
-      // Hover mid-arena while her 2 animated backpack tentacles lash curling plasma-tendril ribbons!
-      this.targetY = 114 + Math.sin(this.age * 1.6) * 28;
+      // Valkyrie-X flanks smoothly while the colossal Hydra Core Wall's 4 magenta claws unleash curling tendril ribbons!
+      this.targetX = 304 + Math.cos(this.age * 1.4) * 22;
+      this.targetY = 116 + Math.sin(this.age * 1.8) * 34;
       this.whipCd -= dt;
       if (this.whipCd <= 0) {
-        this.whipCd = this.phase === 2 ? 0.18 : 0.22;
+        this.whipCd = this.phase === 2 ? 0.21 : 0.25;
         this.whipStep++;
-        const wave = Math.sin(this.whipStep * 0.44) * 0.68;
-        const spd = this.phase === 2 ? 132 : 122;
-        for (let k = 0; k < 2; k++) {
-          const tip = this.clawTips[k];
-          // Symmetric curling tentacle ribbons erupting right from her 2 hand-drawn backpack claws!
-          const ang = Math.PI + (k === 0 ? 0.22 + wave : -0.22 - wave);
-          world.spawnEnemyBullet(
-            tip.x,
-            tip.y,
-            Math.cos(ang) * spd,
-            Math.sin(ang) * spd,
-            k === 0 ? 'magenta' : 'cyan',
-            3.5
-          );
+        const wall = this.director?.getHydraWallLayout?.(world);
+        if (wall && wall.claws.length === 4) {
+          const wave = Math.sin(this.whipStep * 0.44) * 0.56;
+          const spd = this.phase === 2 ? 128 : 118;
+          // Alternate between outer pair (claws 0 & 3) and inner pair (claws 1 & 2) for readable weaving lanes!
+          const pair = this.whipStep % 2 === 0 ? [0, 3] : [1, 2];
+          for (let k = 0; k < 2; k++) {
+            const tip = wall.claws[pair[k]];
+            const ang = Math.PI + (k === 0 ? 0.16 + wave : -0.16 - wave);
+            world.spawnEnemyBullet(
+              tip.x,
+              tip.y,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd,
+              k === 0 ? 'magenta' : 'cyan',
+              3.5
+            );
+          }
         }
       }
 
@@ -1612,8 +1650,8 @@ class ValkyrieXHydraBoss {
         if (this.phase === 2) {
           this.state = 'beam_charge';
           this.stateTimer = 0.98;
-          this.lockedBeamY = clamp(world.player.y, 48, TRAIN_DECK_Y - 32);
-          this.targetX = 386;
+          this.lockedBeamY = clamp(world.player.y, 52, TRAIN_DECK_Y - 34);
+          this.targetX = 328;
           this.targetY = this.lockedBeamY;
           audio.playSiegeCharge?.(0.98);
           world.addFloatingText(this.x - 24, this.y - 36, 'RAIL-LASER DUEL!', '#ffaa33', 1.0);
@@ -1625,7 +1663,7 @@ class ValkyrieXHydraBoss {
         }
       }
     } else if (this.state === 'beam_charge') {
-      this.targetX = 386;
+      this.targetX = 328;
       if (this.lockedBeamY !== null) this.targetY = this.lockedBeamY;
       if (this.stateTimer <= 0) {
         this.state = 'beam_fire';
@@ -1637,8 +1675,8 @@ class ValkyrieXHydraBoss {
         world.triggerFlash(0.24, '#ffd080');
       }
     } else if (this.state === 'beam_fire') {
-      const muzzleX = this.x - 42;
-      const muzzleY = this.y - 1;
+      const muzzleX = this.x - 40;
+      const muzzleY = this.y + 4;
       const p = world.player;
       if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
         if (p.x < muzzleX && Math.abs(p.y - muzzleY) <= 15) {
@@ -1662,8 +1700,8 @@ class ValkyrieXHydraBoss {
     const sh = spr.height * 0.5;
     const rx = Math.round(this.x + this.recoil);
     const ry = Math.round(this.y);
-    const muzzleX = rx - 42;
-    const muzzleY = ry - 1;
+    const muzzleX = rx - 40;
+    const muzzleY = ry + 4;
 
     // Rival jet-dash afterimages
     for (const a of this.afterimages) {
@@ -1700,94 +1738,32 @@ class ValkyrieXHydraBoss {
       ctx.restore();
     }
 
-    // Articulated Valkyrie-X animation: whipping backpack tentacles + swinging jet legs + recoiling torso/rifle!
-    const vParts = world.sprites.valkyrieParts;
+    // Clean whole-sprite piloted Valkyrie-X rendering (zero slice masking seams!) with banking, hover bob & dual thrusters
     const dyVel = this.targetY - this.y;
-    const bankTilt = clamp(dyVel * 0.0045, -0.22, 0.22) + this.recoil * 0.014;
+    const bankTilt = clamp(dyVel * 0.0042, -0.20, 0.20) + this.recoil * 0.012;
     const hoverBob = Math.sin(this.age * 6.0) * 1.8;
     ctx.save();
     ctx.translate(rx, Math.round(ry + hoverBob));
     ctx.rotate(bankTilt);
 
-    // Dual animated jet-boot & backpack thruster flames
+    // Dual animated jetpack thruster flames aligned to her twin rear thruster bells
     const tSpr = world.sprites.fxThrusterOrange;
     if (tSpr && this.dyingTimer <= 0) {
-      for (const [tx, ty, baseSc] of [[22, 16, 0.54], [14, -4, 0.38]]) {
-        const sc = baseSc * (0.85 + 0.22 * Math.sin(this.age * 48 + ty));
+      for (const [tx, ty, ang, baseSc] of [[28, -12, -0.18, 0.44], [27, -1, 0.18, 0.44]]) {
+        const sc = baseSc * (0.86 + 0.22 * Math.sin(this.age * 48 + ty));
         const tw = Math.round(tSpr.width * 0.5 * sc);
         const th = Math.round(tSpr.height * 0.5 * sc);
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.translate(tx, ty);
+        ctx.rotate(ang);
         ctx.scale(-1, Math.floor(this.age * 30 + ty) % 2 === 0 ? 1 : -1);
         ctx.drawImage(tSpr, -tw, Math.round(-th / 2), tw, th);
         ctx.restore();
       }
     }
 
-    if (vParts) {
-      const isWhip = this.state === 'tentacle_whip';
-      const packWhip = Math.sin(this.age * (isWhip ? 10.5 : 5.2)) * (isWhip ? 0.18 : 0.075);
-      const legSwing = clamp(-dyVel * 0.006, -0.24, 0.24) + Math.sin(this.age * 5.0) * 0.05;
-
-      // 1. Independently whipping backpack + 2 curling mechanical whip-tentacles
-      ctx.save();
-      ctx.translate(Math.round(sw * 0.08), Math.round(-sh * 0.14));
-      ctx.rotate(packWhip);
-      ctx.drawImage(
-        vParts.tentaclePack,
-        0,
-        Math.round(-sh * 0.30),
-        vParts.tentaclePack.width * 0.5,
-        vParts.tentaclePack.height * 0.5
-      );
-      ctx.restore();
-
-      // 2. Independently swinging jet-boosted legs
-      ctx.save();
-      ctx.translate(Math.round(-sw * 0.02), Math.round(sh * 0.04));
-      ctx.rotate(legSwing);
-      ctx.drawImage(
-        vParts.legs,
-        Math.round(-sw * 0.14),
-        0,
-        vParts.legs.width * 0.5,
-        vParts.legs.height * 0.5
-      );
-      ctx.restore();
-
-      // 3. Armored torso, amber visor, & twin-rail plasma rifle with recoil kick
-      ctx.save();
-      ctx.translate(Math.round(this.recoil * 0.65), 0);
-      ctx.drawImage(
-        vParts.torsoRifle,
-        Math.round(-sw / 2),
-        Math.round(-sh * 0.44),
-        vParts.torsoRifle.width * 0.5,
-        vParts.torsoRifle.height * 0.5
-      );
-      ctx.restore();
-    } else {
-      ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
-    }
-
-    // Pulsing magenta plasma flares on both hand-drawn backpack claws during tentacle_whip!
-    if (this.state === 'tentacle_whip' && this.dyingTimer <= 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const pulse = 0.65 + 0.35 * Math.sin(this.age * 24);
-      for (const [cx, cy] of [[28, -4], [36, 2]]) {
-        const cg = ctx.createRadialGradient(cx, cy, 1, cx, cy, 8 * pulse);
-        cg.addColorStop(0, '#ffffff');
-        cg.addColorStop(0.5, 'rgba(255, 70, 195, 0.88)');
-        cg.addColorStop(1, 'rgba(255, 30, 130, 0)');
-        ctx.fillStyle = cg;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 8 * pulse, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
+    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
 
     if (this.hitFlash > 0) {
       const wm = world.sprites.whiteMasks?.bossValkyrieHydra || spr;
@@ -1827,6 +1803,10 @@ export class Stage3Director {
     this.scrollFar = 0;
     this.scrollMid = 0;
     this.scrollTrain = 0;
+    this.scrollScale = 1.0;
+    this.hydraWallProgress = 0;
+    this.hydraWallFiring = false;
+    this.hydraWallTime = 0;
 
     this.phase = 0;
     this.waveTimer = 1.4;
@@ -1839,6 +1819,10 @@ export class Stage3Director {
     this.krakenDefeated = false;
     this.valkyrieSpawned = false;
     this.sectionName = 'CONDUIT BREACH';
+  }
+
+  getHydraWallLayout(world) {
+    return computeHydraWallLayout(world, this.hydraWallProgress);
   }
 
   spawnHydraWheel(world, count = 6, targetX = 352, targetY = 108, radius = 48) {
@@ -1866,10 +1850,17 @@ export class Stage3Director {
   }
 
   update(dt, world) {
-    this.scrollFar = (this.scrollFar + 22 * dt) % (WIDTH * 2);
-    this.scrollMid = (this.scrollMid + 110 * dt) % 220;
+    this.hydraWallTime += dt;
+    // In Phase 5 (Final Boss Chamber), smoothly brake the entire corridor to a dead stop & slide in the Hydra Core Wall!
+    if (this.phase === 5) {
+      this.scrollScale = Math.max(0, this.scrollScale - dt * 0.68);
+      this.hydraWallProgress = Math.min(1, this.hydraWallProgress + dt * 0.65);
+    }
+
+    this.scrollFar = (this.scrollFar + 22 * dt * this.scrollScale) % (WIDTH * 2);
+    this.scrollMid = (this.scrollMid + 110 * dt * this.scrollScale) % 220;
     const deckW = (world && world.sprites && world.sprites.citadelDeck ? world.sprites.citadelDeck.width * 0.5 : 190) - 2;
-    this.scrollTrain = (this.scrollTrain + 245 * dt) % deckW;
+    this.scrollTrain = (this.scrollTrain + 245 * dt * this.scrollScale) % deckW;
 
     if (world.stageClear || world.gameOver) return;
 
@@ -2051,7 +2042,7 @@ export class Stage3Director {
     }
     if (!this.valkyrieSpawned) {
       this.valkyrieSpawned = true;
-      const boss = new ValkyrieXHydraBoss();
+      const boss = new ValkyrieXHydraBoss(this);
       world.enemies.push(boss);
       world.activeBoss = boss;
     }
@@ -2092,6 +2083,50 @@ export class Stage3Director {
     ctx.fillStyle = glowGrad;
     ctx.fillRect(0, TRAIN_DECK_Y - 24, WIDTH, HEIGHT - (TRAIN_DECK_Y - 24));
     ctx.restore();
+
+    // 2.5 Colossal right-anchored Hydra Core Wall inside the stationary Inner Reactor Chamber (Phase 5!)
+    // Drawn BEFORE the floor & ceiling gantries so its armored bulkhead tucks seamlessly into the chamber framing!
+    const wall = this.getHydraWallLayout(world);
+    if (wall) {
+      ctx.drawImage(
+        wall.spr,
+        Math.round(wall.wallX),
+        Math.round(wall.wallY),
+        Math.round(wall.wallW),
+        Math.round(wall.wallH)
+      );
+
+      // Pulsing molten amber-magenta reactor core eye glow
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const corePulse = 0.72 + 0.28 * Math.sin(this.hydraWallTime * 5.2);
+      const coreRad = (this.hydraWallFiring ? 34 : 26) * corePulse;
+      const cg = ctx.createRadialGradient(wall.core.x, wall.core.y, 2, wall.core.x, wall.core.y, coreRad);
+      cg.addColorStop(0, 'rgba(255, 245, 210, 0.52)');
+      cg.addColorStop(0.45, 'rgba(255, 110, 45, 0.34)');
+      cg.addColorStop(0.8, 'rgba(255, 40, 140, 0.16)');
+      cg.addColorStop(1, 'rgba(255, 20, 100, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(wall.core.x, wall.core.y, coreRad, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bright magenta plasma flares on all 4 Hydra Core claws when firing tendril waves!
+      if (this.hydraWallFiring) {
+        const clawPulse = 0.65 + 0.35 * Math.sin(this.hydraWallTime * 24);
+        for (const claw of wall.claws) {
+          const clg = ctx.createRadialGradient(claw.x, claw.y, 1, claw.x, claw.y, 11 * clawPulse);
+          clg.addColorStop(0, '#ffffff');
+          clg.addColorStop(0.45, 'rgba(255, 70, 205, 0.88)');
+          clg.addColorStop(1, 'rgba(255, 20, 130, 0)');
+          ctx.fillStyle = clg;
+          ctx.beginPath();
+          ctx.arc(claw.x, claw.y, 11 * clawPulse, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
 
     // 3. Grounded Reactor Citadel Gantry Deck along TRAIN_DECK_Y!
     if (world.sprites && world.sprites.citadelDeck) {
