@@ -1132,8 +1132,8 @@ class Kraken09MidBoss {
     this.name = 'MID-BOSS: KRAKEN-09';
     this.x = WIDTH + 84;
     this.y = 122;
-    this.hp = 2350;
-    this.maxHp = 2350;
+    this.hp = 3200;
+    this.maxHp = 3200;
     this.radius = 44;
     this.age = 0;
     this.hitFlash = 0;
@@ -1515,8 +1515,8 @@ class ValkyrieXHydraBoss {
     this.y = 116;
     this.targetX = 312;
     this.targetY = 116;
-    this.hp = 2200;
-    this.maxHp = 2200;
+    this.hp = 3000;
+    this.maxHp = 3000;
     this.radius = 34;
     this.age = 0;
     this.hitFlash = 0;
@@ -1878,8 +1878,8 @@ class HydraCoreWallBoss {
     this.name = 'FINAL BOSS: HYDRA CORE';
     this.x = WIDTH - 64;
     this.y = 120;
-    this.hp = 2600;
-    this.maxHp = 2600;
+    this.hp = 3800;
+    this.maxHp = 3800;
     this.radius = 34;
     this.age = 0;
     this.phase = 1;
