@@ -63,48 +63,100 @@ function computeTentaclePoints(baseX, baseY, segments, segLen, baseAngle, waveAm
 
 function drawMechanicalTentacle(ctx, pts, baseRadius = 5.2, glowIntensity = 0.75, glowColor = 'magenta') {
   if (!pts || pts.length < 2) return;
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  const n = pts.length;
+  const leftEdge = [];
+  const rightEdge = [];
+  const normals = [];
 
-  // Dark 1px armored cable spine
-  ctx.strokeStyle = '#14161e';
-  ctx.lineWidth = baseRadius * 1.45;
-  ctx.beginPath();
-  ctx.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-  ctx.stroke();
-
-  // Articulated gunmetal & crimson joint segments
-  for (let i = 1; i < pts.length; i++) {
-    const p = pts[i];
-    const r = Math.max(2.3, baseRadius * (1 - p.frac * 0.42));
-    const isCrimsonBand = i % 3 === 0;
-
-    // 1px dark rim
-    ctx.fillStyle = '#111319';
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r + 1.1, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Gunmetal or matte crimson armor collar
-    ctx.fillStyle = isCrimsonBand ? '#9e2e36' : '#4a505c';
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Top-left metallic highlight
-    ctx.fillStyle = isCrimsonBand ? '#cf5258' : '#7d8696';
-    ctx.beginPath();
-    ctx.arc(p.x - r * 0.25, p.y - r * 0.28, Math.max(1, r * 0.42), 0, Math.PI * 2);
-    ctx.fill();
+  for (let i = 0; i < n; i++) {
+    const prev = pts[Math.max(0, i - 1)];
+    const next = pts[Math.min(n - 1, i + 1)];
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const frac = i / Math.max(1, n - 1);
+    const halfW = Math.max(1.2, baseRadius * (1 - frac * 0.58));
+    normals.push({ nx, ny, halfW, dx: dx / len, dy: dy / len });
+    leftEdge.push({ x: pts[i].x + nx * halfW, y: pts[i].y + ny * halfW });
+    rightEdge.push({ x: pts[i].x - nx * halfW, y: pts[i].y - ny * halfW });
   }
 
-  // Glowing plasma claw-emitter at the tentacle tip
-  const tip = pts[pts.length - 1];
-  const tipR = 5.5 + glowIntensity * 4.5;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // 1. Continuous tapered armored cable body (zero bunched-up circles/balls!)
+  ctx.beginPath();
+  ctx.moveTo(leftEdge[0].x, leftEdge[0].y);
+  for (let i = 1; i < n; i++) ctx.lineTo(leftEdge[i].x, leftEdge[i].y);
+  for (let i = n - 1; i >= 0; i--) ctx.lineTo(rightEdge[i].x, rightEdge[i].y);
+  ctx.closePath();
+  ctx.fillStyle = '#3f4552';
+  ctx.fill();
+  ctx.strokeStyle = '#111319';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // 2. Metallic top-edge specular ridge along the cable spine
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const hx = pts[i].x + normals[i].nx * (normals[i].halfW * 0.42);
+    const hy = pts[i].y + normals[i].ny * (normals[i].halfW * 0.42);
+    if (i === 0) ctx.moveTo(hx, hy);
+    else ctx.lineTo(hx, hy);
+  }
+  ctx.strokeStyle = '#8b95a8';
+  ctx.lineWidth = Math.max(1, baseRadius * 0.28);
+  ctx.stroke();
+
+  // 3. Crisp angled ribbed armor collar bands (gunmetal & matte crimson stripes across the cable)
+  for (let i = 1; i < n - 1; i++) {
+    const nm = normals[i];
+    const isCrimson = i % 2 === 0;
+    ctx.strokeStyle = isCrimson ? '#a8323a' : '#232732';
+    ctx.lineWidth = isCrimson ? Math.max(1.8, baseRadius * 0.45) : 1.1;
+    ctx.beginPath();
+    ctx.moveTo(leftEdge[i].x, leftEdge[i].y);
+    ctx.lineTo(rightEdge[i].x, rightEdge[i].y);
+    ctx.stroke();
+  }
+
+  // 4. Sleek twin-prong plasma claw at the tentacle tip
+  const tip = pts[n - 1];
+  const tipN = normals[n - 1];
+  const clawLen = Math.max(3.5, baseRadius * 1.15);
+  const spread = Math.max(1.8, tipN.halfW * 1.1);
+  ctx.strokeStyle = '#111319';
+  ctx.lineWidth = 2.6;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(tip.x + tipN.nx * spread * side * 0.5, tip.y + tipN.ny * spread * side * 0.5);
+    ctx.lineTo(
+      tip.x + tipN.dx * clawLen + tipN.nx * spread * side,
+      tip.y + tipN.dy * clawLen + tipN.ny * spread * side
+    );
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#b93b44';
+  ctx.lineWidth = 1.3;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(tip.x + tipN.nx * spread * side * 0.5, tip.y + tipN.ny * spread * side * 0.5);
+    ctx.lineTo(
+      tip.x + tipN.dx * clawLen + tipN.nx * spread * side,
+      tip.y + tipN.dy * clawLen + tipN.ny * spread * side
+    );
+    ctx.stroke();
+  }
+
+  // 5. Glowing plasma emitter core nestled inside the twin-prong claw
+  const tipR = 4.2 + glowIntensity * 3.8;
   ctx.globalCompositeOperation = 'lighter';
-  const g = ctx.createRadialGradient(tip.x, tip.y, 1, tip.x, tip.y, tipR);
+  const gx = tip.x + tipN.dx * (clawLen * 0.45);
+  const gy = tip.y + tipN.dy * (clawLen * 0.45);
+  const g = ctx.createRadialGradient(gx, gy, 0.8, gx, gy, tipR);
   g.addColorStop(0, '#ffffff');
   if (glowColor === 'amber') {
     g.addColorStop(0.45, `rgba(255, 165, 55, ${(0.85 * glowIntensity).toFixed(3)})`);
@@ -115,7 +167,7 @@ function drawMechanicalTentacle(ctx, pts, baseRadius = 5.2, glowIntensity = 0.75
   }
   ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.arc(tip.x, tip.y, tipR, 0, Math.PI * 2);
+  ctx.arc(gx, gy, tipR, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
@@ -424,67 +476,109 @@ class HydraWheelDrone {
   }
 }
 
-// 3. Conduit Tentacle Serpent: R-Type style articulated mechanical tentacle snaking out of the reactor wall!
+// 3. Conduit Mechanical Dragon-Serpent: R-Type multi-part destructible armored serpent!
+// Each vertebra segment (6x 54 HP) AND the armored dragon head (165 HP) must be destroyed!
 class ConduitTentacleSerpent {
   constructor(yBase = 96, amp = 34) {
-    this.x = WIDTH + 30;
+    this.x = WIDTH + 34;
     this.y = yBase;
     this.baseY = yBase;
     this.amp = amp;
-    this.hp = 92;
-    this.maxHp = 92;
-    this.radius = 15;
+    this.headHp = 165;
+    this.headMaxHp = 165;
+    this.headFlash = 0;
+    this.segments = [];
+    for (let i = 0; i < 6; i++) {
+      this.segments.push({ x: this.x + 12 + (i + 1) * 16, y: yBase, hp: 54, maxHp: 54, hitFlash: 0 });
+    }
+    this.hp = this.headHp + this.segments.length * 54;
+    this.maxHp = this.hp;
+    this.radius = 16;
     this.age = 0;
-    this.fireCd = 0.85;
-    this.hitFlash = 0;
-    this.trail = [];
+    this.fireCd = 0.9;
     this.dead = false;
   }
 
   hitTest(x, y, r) {
-    if (Math.hypot(x - this.x, y - this.y) <= 13 + r) return true;
-    // Allow hitting the trailing armored segments too
-    for (let i = 0; i < this.trail.length; i += 2) {
-      const seg = this.trail[i];
-      if (Math.hypot(x - seg.x, y - seg.y) <= 7 + r) return true;
+    if (Math.hypot(x - this.x, y - this.y) <= 15 + r) return true;
+    for (const seg of this.segments) {
+      if (Math.hypot(x - seg.x, y - seg.y) <= 12 + r) return true;
     }
     return false;
   }
 
-  takeDamage(dmg, world) {
-    this.hp -= dmg;
-    this.hitFlash = 0.07;
-    if (this.hp <= 0 && !this.dead) {
-      this.dead = true;
-      world.spawnExplosion(this.x, this.y, 16, true);
-      for (let i = 0; i < this.trail.length; i += 3) {
-        world.spawnExplosion(this.trail[i].x, this.trail[i].y, 9, false);
+  takeDamage(dmg, world, heavy = false, hx = null, hy = null) {
+    if (this.dead) return;
+
+    // Determine which exact body segment or head was hit!
+    let hitSegIdx = -1;
+    if (hx !== null && hy !== null && this.segments.length > 0) {
+      let bestDist = Math.hypot(hx - this.x, hy - this.y);
+      for (let i = 0; i < this.segments.length; i++) {
+        const d = Math.hypot(hx - this.segments[i].x, hy - this.segments[i].y);
+        if (d < bestDist || (bestDist > 18 && d <= 20)) {
+          bestDist = d;
+          hitSegIdx = i;
+        }
       }
-      world.registerKill(this.x, this.y, 650, 'TENDRIL SEVERED');
+      // Heavy piercing beams/AoE also chew into the frontmost remaining segment!
+      if (heavy && hitSegIdx === -1 && this.segments.length > 0) {
+        hitSegIdx = 0;
+      }
+    } else if (this.segments.length > 0) {
+      hitSegIdx = 0;
     }
+
+    if (hitSegIdx >= 0 && hitSegIdx < this.segments.length) {
+      const seg = this.segments[hitSegIdx];
+      seg.hp -= dmg;
+      seg.hitFlash = 0.08;
+      if (seg.hp <= 0) {
+        world.spawnExplosion(seg.x, seg.y, 13, false);
+        world.partBreaks = (world.partBreaks || 0) + 1;
+        world.registerKill(seg.x, seg.y, 220, 'SEGMENT SHATTER');
+        this.segments.splice(hitSegIdx, 1);
+      }
+    } else {
+      // Head is armored (40% glancing damage) while body segments still protect it; full damage once body is gone!
+      const mult = this.segments.length > 0 ? (heavy ? 0.65 : 0.4) : 1.0;
+      this.headHp -= dmg * mult;
+      this.headFlash = 0.08;
+      if (this.headHp <= 0 && !this.dead) {
+        this.dead = true;
+        world.spawnExplosion(this.x, this.y, 20, true);
+        for (const seg of this.segments) {
+          world.spawnExplosion(seg.x, seg.y, 12, false);
+        }
+        world.registerKill(this.x, this.y, 950, 'DRAGON DESTROYED!');
+      }
+    }
+
+    // Keep aggregate hp in sync for any HUD/system checks
+    let total = Math.max(0, this.headHp);
+    for (const seg of this.segments) total += Math.max(0, seg.hp);
+    this.hp = total;
   }
 
   update(dt, world) {
     this.age += dt;
-    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.headFlash > 0) this.headFlash -= dt;
 
-    // Weaves smoothly across the arena like a mechanical sentinel tentacle
-    this.x -= 96 * dt;
-    this.y = clamp(this.baseY + Math.sin(this.age * 3.4) * this.amp, 32, TRAIN_DECK_Y - 26);
+    // Steady R-Type sinusoidal weave across the arena so player can systematically shatter each vertebra!
+    this.x -= 74 * dt;
+    this.y = clamp(this.baseY + Math.sin(this.age * 3.1) * this.amp, 32, TRAIN_DECK_Y - 26);
 
-    // Maintain 7 interlocking R-Type armored mechanical vertebra segments behind the dragon-serpent head
-    const pts = [{ x: this.x, y: this.y }];
-    for (let i = 1; i <= 7; i++) {
-      const tBack = this.age - i * 0.14;
-      const sx = this.x + 8 + i * 16;
-      const sy = clamp(this.baseY + Math.sin(tBack * 3.4) * this.amp, 28, TRAIN_DECK_Y - 22);
-      pts.push({ x: sx, y: sy });
+    for (let i = 0; i < this.segments.length; i++) {
+      const seg = this.segments[i];
+      if (seg.hitFlash > 0) seg.hitFlash -= dt;
+      const tBack = this.age - (i + 1) * 0.16;
+      seg.x = this.x + 10 + (i + 1) * 16;
+      seg.y = clamp(this.baseY + Math.sin(tBack * 3.1) * this.amp, 28, TRAIN_DECK_Y - 22);
     }
-    this.trail = pts;
 
     this.fireCd -= dt;
     if (this.fireCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 38) {
-      this.fireCd = 1.25;
+      this.fireCd = 1.3;
       const aim = Math.atan2(world.player.y - this.y, world.player.x - this.x);
       for (const off of [-0.14, 0.14]) {
         world.spawnEnemyBullet(
@@ -498,11 +592,11 @@ class ConduitTentacleSerpent {
       }
     }
 
-    if (this.x < -145) this.dead = true;
+    const tailX = this.segments.length > 0 ? this.segments[this.segments.length - 1].x : this.x;
+    if (tailX < -42) this.dead = true;
   }
 
   render(ctx, world) {
-    if (this.trail.length < 2) return;
     const headSpr = world?.sprites?.enemySerpentHead;
     const segSpr = world?.sprites?.enemySerpentSeg;
     if (!headSpr || !segSpr) return;
@@ -510,17 +604,14 @@ class ConduitTentacleSerpent {
     const headWm = world.sprites.whiteMasks?.enemySerpentHead || headSpr;
     const segWm = world.sprites.whiteMasks?.enemySerpentSeg || segSpr;
 
-    // Draw interlocking armored vertebra segments from tail to neck so each overlaps cleanly!
+    // Draw surviving interlocking armored vertebra segments from tail to neck!
     const segW = segSpr.width * 0.5;
     const segH = segSpr.height * 0.5;
-    for (let i = this.trail.length - 1; i >= 1; i--) {
-      const cur = this.trail[i];
-      const prev = this.trail[i - 1];
-      // Orient each segment along the spline tangent toward the head (facing left = 0 rad)
-      const dx = cur.x - prev.x;
-      const dy = cur.y - prev.y;
-      const ang = Math.atan2(dy, dx);
-      const taper = 1 - ((i - 1) / (this.trail.length - 1)) * 0.24;
+    for (let i = this.segments.length - 1; i >= 0; i--) {
+      const cur = this.segments[i];
+      const prev = i === 0 ? { x: this.x, y: this.y } : this.segments[i - 1];
+      const ang = Math.atan2(cur.y - prev.y, cur.x - prev.x);
+      const taper = 1 - (i / 6) * 0.22;
       const dw = segW * taper;
       const dh = segH * taper;
 
@@ -528,25 +619,24 @@ class ConduitTentacleSerpent {
       ctx.translate(Math.round(cur.x), Math.round(cur.y));
       ctx.rotate(ang);
       ctx.drawImage(segSpr, Math.round(-dw / 2), Math.round(-dh / 2), dw, dh);
-      if (this.hitFlash > 0) {
-        ctx.globalAlpha = 0.78;
+      if (cur.hitFlash > 0) {
+        ctx.globalAlpha = 0.85;
         ctx.drawImage(segWm, Math.round(-dw / 2), Math.round(-dh / 2), dw, dh);
       }
       ctx.restore();
     }
 
-    // Draw fierce armored mechanical serpent head leading the chain!
-    const h0 = this.trail[0];
-    const h1 = this.trail[1];
-    const headAng = clamp(Math.atan2(h1.y - h0.y, h1.x - h0.x), -0.45, 0.45);
+    // Draw fierce armored mechanical dragon head leading the remaining chain!
+    const refNext = this.segments.length > 0 ? this.segments[0] : { x: this.x + 16, y: this.y };
+    const headAng = clamp(Math.atan2(refNext.y - this.y, refNext.x - this.x), -0.45, 0.45);
     const hw = headSpr.width * 0.5;
     const hh = headSpr.height * 0.5;
     ctx.save();
-    ctx.translate(Math.round(h0.x), Math.round(h0.y));
+    ctx.translate(Math.round(this.x), Math.round(this.y));
     ctx.rotate(headAng);
     ctx.drawImage(headSpr, Math.round(-hw / 2), Math.round(-hh / 2), hw, hh);
-    if (this.hitFlash > 0) {
-      ctx.globalAlpha = 0.82;
+    if (this.headFlash > 0) {
+      ctx.globalAlpha = 0.85;
       ctx.drawImage(headWm, Math.round(-hw / 2), Math.round(-hh / 2), hw, hh);
     }
     ctx.restore();
