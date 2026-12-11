@@ -872,23 +872,34 @@ export class GameWorld {
   }
 
   renderEntities(ctx) {
-    // 0. Soft Elliptical Scorch Craters & Glowing Ember Cores on the Speeding Train Roof
+    // 0. Soft Feathered Soot Fades & Ember Glow on the Deck (no hard oval edge)
     for (const sc of this.scorchMarks) {
       const cx = Math.round(sc.x);
-      const rx = Math.max(6, sc.w * 0.5);
-      ctx.fillStyle = 'rgba(10, 10, 14, 0.68)';
+      const rx = Math.max(8, sc.w * 0.55);
+      ctx.save();
+      ctx.translate(cx, TRAIN_DECK_Y);
+      ctx.scale(1, 0.24);
+      const sootGrad = ctx.createRadialGradient(0, 0, 1, 0, 0, rx);
+      sootGrad.addColorStop(0, 'rgba(10, 10, 14, 0.52)');
+      sootGrad.addColorStop(0.5, 'rgba(10, 10, 14, 0.22)');
+      sootGrad.addColorStop(1, 'rgba(10, 10, 14, 0)');
+      ctx.fillStyle = sootGrad;
       ctx.beginPath();
-      ctx.ellipse(cx, TRAIN_DECK_Y, rx, 2.5, 0, 0, Math.PI * 2);
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
       ctx.fill();
       if (sc.glow > 0.05) {
-        ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = `rgba(255, 110, 20, ${(sc.glow * 0.65).toFixed(3)})`;
+        const emberR = Math.max(4, rx * 0.65);
+        const emberGrad = ctx.createRadialGradient(0, 0, 0.5, 0, 0, emberR);
+        emberGrad.addColorStop(0, `rgba(255, 130, 35, ${(sc.glow * 0.55).toFixed(3)})`);
+        emberGrad.addColorStop(0.55, `rgba(255, 85, 15, ${(sc.glow * 0.2).toFixed(3)})`);
+        emberGrad.addColorStop(1, 'rgba(255, 60, 10, 0)');
+        ctx.fillStyle = emberGrad;
         ctx.beginPath();
-        ctx.ellipse(cx, TRAIN_DECK_Y, Math.max(3, rx * 0.72), 1.3, 0, 0, Math.PI * 2);
+        ctx.arc(0, 0, emberR, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
       }
+      ctx.restore();
     }
 
     // 1. Afterimages (crisp tinted mech ghost)
