@@ -454,7 +454,8 @@ export async function loadSprites(onProgress = null) {
   sprites.skywayDeck = processChromaSprite(skywayDeckImg, 384, 114, true, true);
 
   // Stage 3: REACTOR CITADEL Tentacle-Rigged Enemies & Rival Ace Boss (2x HD)
-  sprites.citadelDeck = processChromaSprite(citadelDeckImg, 384, 114, true, true);
+  // Wide targetW so preserving aspect yields full-height dh=57px (214..271) grounded to the bottom edge!
+  sprites.citadelDeck = processChromaSprite(citadelDeckImg, 680, 114, true, true);
   sprites.enemyHydraDrone = processChromaSprite(enemyHydraDroneImg, 96, 68, true, true);
   sprites.bossKrakenCore = processChromaSprite(bossKrakenCoreImg, 232, 174, true, true);
   sprites.bossValkyrieHydra = processChromaSprite(bossValkyrieHydraImg, 176, 134, true, true);

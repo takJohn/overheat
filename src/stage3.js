@@ -1508,7 +1508,7 @@ export class Stage3Director {
       const dh = deck.height * 0.5;
       const step = Math.max(64, dw - 2);
       const scroll = Math.floor(this.scrollTrain) % step;
-      const dy = Math.round(TRAIN_DECK_Y - 4);
+      const dy = Math.round(TRAIN_DECK_Y - 2);
       for (let x = -scroll - step; x < WIDTH + step; x += step) {
         ctx.drawImage(deck, Math.round(x), dy, Math.round(dw), Math.round(dh));
       }
