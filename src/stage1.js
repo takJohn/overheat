@@ -701,33 +701,33 @@ class ShieldWalker {
     const spd = this.x > 340 ? 64 : this.x > 190 ? 22 : 48;
     this.x -= spd * dt;
 
-    // Target torso/cannon pitch: braces forward when shielding, tilts up & sweeps down during arc burst!
+    // Target torso/cannon pitch: braces forward when shielding, tilts up & sweeps down during fan spray!
     const targetPitch = this.shieldUp
       ? -0.07
-      : clamp(0.28 - this.burstIndex * 0.10, -0.04, 0.28);
-    this.aimPitch += (targetPitch - this.aimPitch) * Math.min(1, dt * 12);
+      : clamp(0.28 - this.burstIndex * 0.08, -0.04, 0.28);
+    this.aimPitch += (targetPitch - this.aimPitch) * Math.min(1, dt * 14);
 
     this.stateTimer -= dt;
     if (this.stateTimer <= 0 && this.x < WIDTH - 16 && this.x > world.player.x + 18) {
       this.shieldUp = !this.shieldUp;
-      this.stateTimer = this.shieldUp ? 1.9 : 1.25;
+      this.stateTimer = this.shieldUp ? 1.9 : 1.15;
       if (!this.shieldUp) {
-        // Drops shield to fire a 4-round ballistic sweeping arc burst from its shoulder autocannon!
-        this.burstLeft = 4;
+        // Drops shield to spray a 5-round ballistic fan arc from its shoulder autocannon!
+        this.burstLeft = 5;
         this.burstIndex = 0;
-        this.burstCd = 0.14;
+        this.burstCd = 0.12;
       } else {
         this.burstLeft = 0;
       }
     }
 
-    // Fire staggered ballistic tracer shells in a sweeping arc with matching cannon recoil & muzzle flash
+    // Spray straight-flying ballistic tracer bullets in a sweeping fan arc with matching cannon pitch & recoil
     if (!this.shieldUp && this.burstLeft > 0) {
       this.burstCd -= dt;
       if (this.burstCd <= 0 && this.x < WIDTH - 12 && this.x > world.player.x + 16) {
-        const arcAngles = [Math.PI + 0.56, Math.PI + 0.36, Math.PI + 0.18, Math.PI + 0.02];
+        const arcAngles = [Math.PI + 0.44, Math.PI + 0.32, Math.PI + 0.20, Math.PI + 0.08, Math.PI - 0.02];
         const fireAng = arcAngles[Math.min(this.burstIndex, arcAngles.length - 1)];
-        const speed = 158 - this.burstIndex * 6;
+        const speed = 142;
         // Shoulder cannon muzzle offset rotated with torso pitch
         const cosP = Math.cos(this.aimPitch);
         const sinP = Math.sin(this.aimPitch);
@@ -742,8 +742,7 @@ class ShieldWalker {
           Math.cos(fireAng) * speed,
           Math.sin(fireAng) * speed,
           'tracer',
-          3.4,
-          105 // Real parabolic gravity arc!
+          3.4
         );
         // Eject a spinning brass shell casing back-right from the shoulder cannon breech
         if (world.casings) {
@@ -757,11 +756,11 @@ class ShieldWalker {
             life: 0.75,
           });
         }
-        this.fireRecoil = 4.2;
-        this.muzzleFlash = 0.095;
+        this.fireRecoil = 3.8;
+        this.muzzleFlash = 0.085;
         this.burstIndex++;
         this.burstLeft--;
-        this.burstCd = 0.15;
+        this.burstCd = 0.095;
       }
     }
 
