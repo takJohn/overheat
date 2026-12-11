@@ -1032,12 +1032,12 @@ class Kraken09MidBoss {
       world.spawnSmoke(this.x + 14, this.y - 18, -42, -16, 5.2);
     }
 
-    // Animate 2 extra live whipping mechanical tentacles attached to Kraken-09's upper/lower sockets
-    const whipAmp = this.state === 'whip' ? 0.52 : this.state === 'lash' ? 0.65 : 0.28;
-    const whipSpd = this.state === 'whip' ? 5.2 : 3.4;
-    this.liveTentacles = [
-      computeTentaclePoints(this.x - 16, this.y - 24, 7, 10.5, Math.PI + 0.34, whipAmp, 2.9, this.age * whipSpd),
-      computeTentaclePoints(this.x - 12, this.y + 28, 7, 10.5, Math.PI - 0.32, whipAmp, 2.9, this.age * whipSpd + Math.PI),
+    // Exact hand-drawn magenta plasma claw coordinates on boss_kraken_core.jpg (zero mismatched overlay tentacles!)
+    this.clawTips = [
+      { x: this.x - 44, y: this.y - 4 },
+      { x: this.x - 36, y: this.y + 11 },
+      { x: this.x - 40, y: this.y + 23 },
+      { x: this.x - 20, y: this.y + 30 },
     ];
 
     this.stateTimer -= dt;
@@ -1065,8 +1065,7 @@ class Kraken09MidBoss {
         const wave = Math.sin(this.whipTick * 0.48) * 0.56;
         const spd = enraged ? 132 : 122;
         for (let k = 0; k < 2; k++) {
-          const pts = this.liveTentacles[k];
-          const tip = pts[pts.length - 1];
+          const tip = this.clawTips[k === 0 ? 0 : 2];
           const baseAng = Math.PI + (k === 0 ? 0.16 : -0.16) + (k === 0 ? wave : -wave);
           world.spawnEnemyBullet(
             tip.x,
@@ -1154,8 +1153,8 @@ class Kraken09MidBoss {
       if (this.lashCd <= 0) {
         this.lashCd = enraged ? 0.68 : 0.82;
         this.lashCount++;
-        // Alternating wide 5-way claw plasma spread + shootable homing seeker missiles!
-        const tip = this.liveTentacles[this.lashCount % 2][this.liveTentacles[0].length - 1];
+        // Alternating wide 5-way claw plasma spread from its 4 hand-drawn magenta claws + homing seekers!
+        const tip = this.clawTips[this.lashCount % this.clawTips.length];
         const aim = Math.atan2(world.player.y - tip.y, world.player.x - tip.x);
         for (const off of [-0.36, -0.18, 0, 0.18, 0.36]) {
           world.spawnEnemyBullet(tip.x, tip.y, Math.cos(aim + off) * 134, Math.sin(aim + off) * 134, 'magenta', 3.5);
@@ -1186,11 +1185,6 @@ class Kraken09MidBoss {
     const muzzleX = rx - 24;
     const muzzleY = ry - 4;
 
-    // Draw live animated whipping tentacles behind the hull
-    for (const pts of this.liveTentacles) {
-      drawMechanicalTentacle(ctx, pts, 5.2, this.state === 'whip' ? 1.15 : 0.8, 'magenta');
-    }
-
     // Central plasma cannon telegraph / sweeping beam
     if (this.state === 'beam_charge') {
       const frac = 1 - clamp(this.stateTimer / 1.05, 0, 1);
@@ -1214,6 +1208,23 @@ class Kraken09MidBoss {
       ctx.save();
       ctx.globalAlpha = 0.8;
       ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+      ctx.restore();
+    }
+    // Pulsing plasma glow right inside the 4 hand-drawn tentacle claws when whipping/lashing
+    if (this.state === 'whip' || this.state === 'lash') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const pulse = 0.65 + 0.35 * Math.sin(this.age * 22);
+      for (const [cx, cy] of [[-44, -4], [-36, 11], [-40, 23], [-20, 30]]) {
+        const cg = ctx.createRadialGradient(cx, cy, 1, cx, cy, 8 * pulse);
+        cg.addColorStop(0, '#ffffff');
+        cg.addColorStop(0.5, 'rgba(255, 70, 195, 0.85)');
+        cg.addColorStop(1, 'rgba(255, 30, 130, 0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 8 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
     ctx.restore();
@@ -1345,13 +1356,10 @@ class ValkyrieXHydraBoss {
       return;
     }
 
-    // Update 2 live animated mechanical whip-tentacles sprouting from Valkyrie-X's backpack!
-    const isWhip = this.state === 'tentacle_whip';
-    const amp = isWhip ? (this.phase === 2 ? 0.65 : 0.52) : 0.30;
-    const freq = isWhip ? 5.6 : 3.6;
-    this.liveTentacles = [
-      computeTentaclePoints(this.x + 16, this.y - 14, 7, 9.5, -Math.PI * 0.72, amp, 3.0, this.age * freq),
-      computeTentaclePoints(this.x + 14, this.y + 8, 7, 9.5, Math.PI * 0.78, amp, 3.0, this.age * freq + Math.PI),
+    // Exact hand-drawn backpack tentacle claw tips on boss_valkyrie_hydra.jpg (zero duplicate overlay tentacles!)
+    this.clawTips = [
+      { x: this.x + 28, y: this.y - 4 },
+      { x: this.x + 36, y: this.y + 2 },
     ];
 
     // Thruster afterimages during high-speed rival dashes
@@ -1424,9 +1432,8 @@ class ValkyrieXHydraBoss {
         const wave = Math.sin(this.whipStep * 0.44) * 0.68;
         const spd = this.phase === 2 ? 132 : 122;
         for (let k = 0; k < 2; k++) {
-          const pts = this.liveTentacles[k];
-          const tip = pts[pts.length - 1];
-          // Symmetric curling tentacle ribbons with a clean weave corridor down the center & flanks!
+          const tip = this.clawTips[k];
+          // Symmetric curling tentacle ribbons erupting right from her 2 hand-drawn backpack claws!
           const ang = Math.PI + (k === 0 ? 0.22 + wave : -0.22 - wave);
           world.spawnEnemyBullet(
             tip.x,
@@ -1504,11 +1511,6 @@ class ValkyrieXHydraBoss {
       ctx.globalCompositeOperation = 'lighter';
       ctx.drawImage(spr, Math.round(a.x - sw / 2), Math.round(a.y - sh / 2), sw, sh);
       ctx.restore();
-    }
-
-    // Live animated backpack mechanical whip-tentacles!
-    for (const pts of this.liveTentacles) {
-      drawMechanicalTentacle(ctx, pts, 4.4, this.state === 'tentacle_whip' ? 1.25 : 0.85, 'magenta');
     }
 
     // Phase 2 Rival Charged Rail-Laser Telegraph / Beam from twin-rail rifle muzzle
