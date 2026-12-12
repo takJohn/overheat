@@ -1593,8 +1593,15 @@ class Kraken09MidBoss {
           const chargeDur = enraged ? 0.96 : 1.05;
           this.state = 'beam_charge';
           this.stateTimer = chargeDur;
+          this.beamSweepDir = this.cycleCount % 4 < 2 ? 1 : -1;
           audio.playSiegeCharge?.(chargeDur);
-          world.addFloatingText(this.x - 18, this.y - 44, 'CORE PLASMA BEAM!', '#ff70cc', 1.0);
+          world.addFloatingText(
+            this.x - 18,
+            this.y - 44,
+            this.beamSweepDir > 0 ? 'CORE BEAM · SWEEP UP!' : 'CORE BEAM · SWEEP DOWN!',
+            '#ff70cc',
+            1.0
+          );
         } else {
           this.state = 'lash';
           this.stateTimer = 2.6;
@@ -1617,11 +1624,12 @@ class Kraken09MidBoss {
         world.triggerFlash(0.22, '#ff99dc');
       }
     } else if (this.state === 'beam_fire') {
-      // Sweeps gently from -18 deg to +24 deg across mid-arena so player weaves around the arc
+      // Fires straight horizontal first (matching charge sightline — zero snap!), then sweeps smoothly up OR down leaving the opposite half safe!
       const elapsed = Math.max(0, this.beamDuration - this.stateTimer);
       const frac = clamp(elapsed / this.beamDuration, 0, 1);
-      const sweepDir = this.cycleCount % 4 < 2 ? 1 : -1;
-      this.beamSweep = (-0.28 + frac * 0.62) * sweepDir;
+      const sweepFrac = clamp((frac - 0.16) / 0.84, 0, 1);
+      const sweepDir = this.beamSweepDir || 1;
+      this.beamSweep = sweepFrac * 0.26 * sweepDir;
 
       const muzzle = this.getHardpoint(-24, -4);
       const muzzleX = muzzle.x;
@@ -2615,9 +2623,16 @@ class HydraCoreWallBoss {
           const chargeDur = aliveCount === 0 ? 0.9 : enraged ? 0.98 : 1.08;
           this.state = 'beam_charge';
           this.stateTimer = chargeDur;
+          this.beamSweepDir = this.cycleCount % 4 < 2 ? 1 : -1;
           if (this.director) this.director.hydraWallFiring = false;
           audio.playSiegeCharge?.(chargeDur);
-          world.addFloatingText(this.x - 42, this.y - 44, 'REACTOR CORE BEAM!', '#ffaa33', 1.05);
+          world.addFloatingText(
+            this.x - 42,
+            this.y - 44,
+            this.beamSweepDir > 0 ? 'CORE BEAM · SWEEP UP!' : 'CORE BEAM · SWEEP DOWN!',
+            '#ffaa33',
+            1.05
+          );
         } else {
           this.state = 'seeker_salvo';
           this.stateTimer = 2.6;
@@ -2691,10 +2706,12 @@ class HydraCoreWallBoss {
       }
     } else if (this.state === 'beam_fire') {
       if (this.director) this.director.hydraWallFiring = true;
+      // Fires straight horizontal first (matching the charge telegraph — zero snap!), then sweeps cleanly UP or DOWN so the opposite half stays safe!
       const elapsed = Math.max(0, this.beamDuration - this.stateTimer);
       const frac = clamp(elapsed / this.beamDuration, 0, 1);
-      const sweepDir = this.cycleCount % 4 < 2 ? 1 : -1;
-      this.beamSweep = (-0.32 + frac * 0.64) * sweepDir;
+      const sweepFrac = clamp((frac - 0.16) / 0.84, 0, 1);
+      const sweepDir = this.beamSweepDir || 1;
+      this.beamSweep = sweepFrac * 0.26 * sweepDir;
 
       const muzzleX = this.x - 16;
       const muzzleY = this.y;
