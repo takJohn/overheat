@@ -217,14 +217,57 @@ function advanceToNextStage() {
   });
 }
 
+const PAUSE_BTN_IDS = [
+  'btn-pause-resume',
+  'btn-pause-restart',
+  'btn-pause-mech',
+  'btn-pause-music',
+  'btn-pause-crt',
+];
+let pauseIndex = 0;
+
+function syncPauseSelection() {
+  PAUSE_BTN_IDS.forEach((id, idx) => {
+    document.getElementById(id)?.classList.toggle('selected', idx === pauseIndex);
+  });
+}
+
+function activatePauseOption(idx) {
+  if (idx === 0) {
+    resumeRun();
+  } else if (idx === 1) {
+    startRun();
+  } else if (idx === 2) {
+    enterLoadout();
+  } else if (idx === 3) {
+    audio.toggleMusic();
+    if (world) ui.updatePause(world, !audio.bgmMuted);
+    audio.playSelect();
+  } else if (idx === 4) {
+    ui.toggleCrt();
+    audio.playSelect();
+  }
+}
+
+PAUSE_BTN_IDS.forEach((id, idx) => {
+  document.getElementById(id)?.addEventListener('mouseenter', () => {
+    if (gameState === 'PAUSED') {
+      pauseIndex = idx;
+      syncPauseSelection();
+    }
+  });
+});
+
 function pauseRun() {
   if (gameState !== 'PLAYING' || !world) return;
   resetTouchInput();
   gameState = 'PAUSED';
+  pauseIndex = 0;
   audio.setPaused(true);
   audio.playSelect();
   ui.setScreen('PAUSED');
   ui.updatePause(world, !audio.bgmMuted);
+  syncPauseSelection();
 }
 
 function resumeRun() {
@@ -638,8 +681,18 @@ function frame(now) {
     world.renderEntities(ctx);
     stage.renderLightingOverlay(ctx, world);
     world.renderTopBulletLayer(ctx);
-    if (wasPressed('Escape', 'KeyP', 'Enter')) {
+    if (wasPressed('Escape', 'KeyP')) {
       resumeRun();
+    } else if (wasPressed('ArrowUp', 'KeyW')) {
+      pauseIndex = (pauseIndex + PAUSE_BTN_IDS.length - 1) % PAUSE_BTN_IDS.length;
+      syncPauseSelection();
+      audio.playSelect();
+    } else if (wasPressed('ArrowDown', 'KeyS')) {
+      pauseIndex = (pauseIndex + 1) % PAUSE_BTN_IDS.length;
+      syncPauseSelection();
+      audio.playSelect();
+    } else if (wasPressed('Enter', 'Space', 'KeyZ')) {
+      activatePauseOption(pauseIndex);
     } else if (wasPressed('KeyR')) {
       startRun();
     } else if (wasPressed('KeyL')) {
