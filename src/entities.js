@@ -1744,7 +1744,7 @@ export class Player {
   addHeat(amount) {
     if (this.lockoutTimer > 0 || this.overdriveTimer > 0 || this.megaBeamTimer > 0) return;
     const prev = this.heat;
-    this.heat = Math.min(100, this.heat + amount);
+    this.heat = Math.min(100, this.heat + amount * 1.2);
     this.coolDelayTimer = this.mechId === 'juggernaut' ? 0.72 : 0.55;
     if (this.heat >= 80 && prev < 80) {
       this.redZoneCueTimer = 1.65;
