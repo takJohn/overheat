@@ -62,6 +62,13 @@ window.addEventListener(
   },
   { passive: true }
 );
+window.addEventListener(
+  'pointerup',
+  () => {
+    if (sprites) audio.init();
+  },
+  { passive: true }
+);
 
 const ui = new UiController();
 let sprites = null;
@@ -98,6 +105,7 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
+  if (sprites && audio.bgmNeedsPlay) audio.init();
 });
 
 window.addEventListener('blur', () => {

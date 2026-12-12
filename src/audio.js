@@ -88,11 +88,17 @@ class SoundEngine {
     el.playsInline = true;
     el.setAttribute('playsinline', '');
     el.setAttribute('webkit-playsinline', '');
-    el.addEventListener('canplay', () => {
-      if (this.bgmNeedsPlay && this.activeMode && !this.bgmMuted && !this.muted && el.paused) {
+    el.style.display = 'none';
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.appendChild(el);
+    }
+    const retryIfNeeded = () => {
+      if (this.bgmNeedsPlay && this.activeMode && !this.bossSource && !this.bgmMuted && !this.muted && el.paused) {
         this._tryPlayBgm();
       }
-    });
+    };
+    el.addEventListener('loadeddata', retryIfNeeded);
+    el.addEventListener('canplay', retryIfNeeded);
     this.bgmEl = el;
     return el;
   }
