@@ -353,33 +353,33 @@ window.addEventListener('touchcancel', endMoveTouch, { passive: true });
 function bindHoldTouchBtn(id, onChange) {
   const el = document.getElementById(id);
   if (!el) return;
-  let activeTouchId = null;
+  const activeIds = new Set();
   touchBtnResetters.push(() => {
-    activeTouchId = null;
+    activeIds.clear();
   });
   const start = (e) => {
     e.preventDefault();
     audio.init();
-    if (activeTouchId === null && e.changedTouches.length > 0) {
-      activeTouchId = e.changedTouches[0].identifier;
-      el.classList.add('pressed');
-      onChange(true);
+    for (const t of e.changedTouches) {
+      activeIds.add(t.identifier);
     }
+    el.classList.add('pressed');
+    onChange(true);
   };
   const end = (e) => {
-    e.preventDefault();
+    let removed = false;
     for (const t of e.changedTouches) {
-      if (t.identifier === activeTouchId) {
-        activeTouchId = null;
-        el.classList.remove('pressed');
-        onChange(false);
-        break;
-      }
+      if (activeIds.delete(t.identifier)) removed = true;
+    }
+    if (removed && activeIds.size === 0) {
+      el.classList.remove('pressed');
+      onChange(false);
     }
   };
   el.addEventListener('touchstart', start, { passive: false });
-  el.addEventListener('touchend', end, { passive: false });
-  el.addEventListener('touchcancel', end, { passive: false });
+  // Listen on window so sliding off the button or rapid multi-touch never leaves a button stuck or locked!
+  window.addEventListener('touchend', end, { passive: true });
+  window.addEventListener('touchcancel', end, { passive: true });
 }
 
 bindHoldTouchBtn('btn-touch-fire', (down) => {
@@ -409,7 +409,17 @@ if (elTouchOverheat) {
   elTouchOverheat.addEventListener('touchcancel', endOh, { passive: false });
 }
 
-document.getElementById('btn-touch-pause')?.addEventListener('click', () => {
+const btnTouchPause = document.getElementById('btn-touch-pause');
+btnTouchPause?.addEventListener(
+  'touchstart',
+  (e) => {
+    e.preventDefault();
+    audio.init();
+    pauseRun();
+  },
+  { passive: false }
+);
+btnTouchPause?.addEventListener('click', () => {
   audio.init();
   pauseRun();
 });
