@@ -3168,6 +3168,7 @@ export class Stage3Director {
       if (this.phase !== 3) {
         this.phase = 3;
         this.sectionName = 'KRAKEN INTERCEPT';
+        world.clearRegularEnemiesForBoss();
         audio.playMidBossWarning();
         world.showBanner('WARNING // KRAKEN-09', 'WEAVE THROUGH TENTACLE RIBBONS!', 2.8);
       }
@@ -3223,6 +3224,7 @@ export class Stage3Director {
     if (this.phase !== 5) {
       this.phase = 5;
       this.sectionName = 'RIVAL ACE DUEL';
+      world.clearRegularEnemiesForBoss();
       audio.setMusicMode('boss');
       audio.playMidBossWarning();
       world.showBanner('WARNING // VALKYRIE-X & HYDRA CORE', 'STAGE 1/2: DEFEAT VALKYRIE-X TO BREAK CORE SHIELD!', 3.2);

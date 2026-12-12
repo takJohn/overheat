@@ -2660,6 +2660,7 @@ export class Stage2Director {
       if (this.phase !== 3) {
         this.phase = 3;
         this.sectionName = 'SIEGE INTERCEPT';
+        world.clearRegularEnemiesForBoss();
         audio.playMidBossWarning();
         world.showBanner('WARNING // HEAVY SIEGE WALKER', 'TITAN STRIDER — JUMP OVER SIEGE BEAM!', 2.8);
       }
@@ -2722,6 +2723,7 @@ export class Stage2Director {
     if (this.phase !== 5) {
       this.phase = 5;
       this.sectionName = 'SKY FORTRESS';
+      world.clearRegularEnemiesForBoss();
       audio.setMusicMode('boss');
       audio.preloadBgm('stage3');
       audio.playMidBossWarning();

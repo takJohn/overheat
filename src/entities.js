@@ -198,6 +198,25 @@ export class GameWorld {
     audio.playChainKill(this.chain);
   }
 
+  clearRegularEnemiesForBoss() {
+    // When a Mid-Boss or Final Boss enters, clear lingering regular enemies & turrets out of the arena!
+    // Ground/ceiling mounted units scroll briskly off-left at deck speed; flyers break off & retreat off-screen.
+    for (const e of this.enemies) {
+      if (e.dead || e === this.activeBoss || typeof e.getHudHealthRatio === 'function') continue;
+      if (e.constructor?.name === 'FloatingSupplyCrate') continue;
+      e.retreating = true;
+      e.isDeckMounted =
+        e.constructor?.name === 'RailTurret' ||
+        e.constructor?.name === 'ShieldWalker' ||
+        e.constructor?.name === 'CargoCrate' ||
+        e.constructor?.name === 'SkywayMissileTurret' ||
+        e.constructor?.name === 'CitadelWhipTurret' ||
+        e.constructor?.name === 'CeilingSeekerPod' ||
+        e.y >= TRAIN_DECK_Y - 36 ||
+        e.y <= 44;
+    }
+  }
+
   cancelEnemyBullets(bonusPerBullet = 50) {
     // Classic CAVE / Treasure bullet-cancel: converts all active enemy bullets into score sparks!
     let count = 0;
@@ -679,7 +698,35 @@ export class GameWorld {
     // Update Enemies
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
-      e.update(dt, this);
+      if (e.retreating) {
+        // Deck/ceiling mounted units stay bolted and scroll briskly off-left at deck speed; flyers peel off-screen!
+        if (e.isDeckMounted) {
+          e.x -= 240 * dt;
+        } else {
+          const dx = -215 * dt;
+          const dy = (e.y < HEIGHT * 0.45 ? -75 : 55) * dt;
+          e.x += dx;
+          e.y += dy;
+          if (e.segments) {
+            for (const seg of e.segments) {
+              seg.x += dx;
+              seg.y += dy;
+            }
+          }
+          if (e.trail) {
+            for (const pt of e.trail) {
+              pt.x += dx;
+              pt.y += dy;
+            }
+          }
+        }
+        if (e.hitFlash > 0) e.hitFlash -= dt;
+        if (e.x < -90 || e.y < -80 || e.y > HEIGHT + 80) {
+          e.dead = true;
+        }
+      } else {
+        e.update(dt, this);
+      }
       if (e.dead) {
         if (this.activeBoss === e) this.activeBoss = null;
         this.enemies.splice(i, 1);

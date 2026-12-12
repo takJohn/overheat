@@ -2510,6 +2510,7 @@ export class Stage1Director {
       if (this.phase !== 3) {
         this.phase = 3;
         this.sectionName = 'MID-BOSS: KILN-04';
+        world.clearRegularEnemiesForBoss();
         audio.playMidBossWarning();
         world.showBanner('WARNING // KILN-04', 'DESTROY REAR FUEL TANK FOR INSTA-KILL', 2.8);
       }
@@ -2621,6 +2622,7 @@ export class Stage1Director {
     if (this.phase !== 5) {
       this.phase = 5;
       this.sectionName = 'BOSS: LEVIATHAN';
+      world.clearRegularEnemiesForBoss();
       audio.setMusicMode('boss');
       audio.preloadBgm('stage2');
       audio.playMidBossWarning();
