@@ -4,6 +4,8 @@ A 90s pixel-art arcade mech shooter built with **Vite**, **Vanilla JavaScript**,
 
 **[▶ Play Now in Browser (GitHub Pages)](https://takjohn.github.io/overheat/)**
 
+[![Watch OVERHEAT Gameplay Trailer on YouTube](https://img.youtube.com/vi/v7aToDFCYSg/maxresdefault.jpg)](https://youtu.be/v7aToDFCYSg)
+
 ![Stage 1: Scrapyard Express — MK-IV Vanguard battling drones aboard the speeding armored freight train](docs/screenshot.png)
 
 ![Stage 2: Sky Foundry — VX-09 Razorwing soaring through the golden-rose dawn against Spectre drones and shielded missile turrets](docs/screenshot_stage2.png)
