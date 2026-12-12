@@ -1102,27 +1102,22 @@
       transition: background 0.1s ease, border-color 0.1s ease, transform 0.08s ease;
     }
 
-    .pause-btn:hover,
-    .pause-btn.selected {
+    .pause-btn:hover {
       background: rgba(34, 44, 70, 0.98);
       border-color: var(--cyan);
       box-shadow: 0 0 12px rgba(0, 229, 255, 0.35);
       transform: translateY(-1px);
     }
 
-    .pause-btn.primary {
-      background: linear-gradient(180deg, #ff9922, #d44d00);
-      border-color: #ffe066;
+    .pause-btn.primary,
+    #screen-pause .pause-btn.selected,
+    #screen-pause .pause-btn.selected:hover {
+      background: linear-gradient(180deg, #ffaa2b, #d84f00);
+      border-color: #fff099;
+      box-shadow: 0 0 16px rgba(255, 190, 60, 0.55);
       color: #101218;
       font-weight: 900;
-    }
-
-    .pause-btn.primary.selected,
-    .pause-btn.primary:hover {
-      background: linear-gradient(180deg, #ffbb3b, #e85c00);
-      border-color: #ffffff;
-      box-shadow: 0 0 16px rgba(255, 200, 70, 0.55);
-      color: #101218;
+      transform: translateY(-1px);
     }
 
     .new-record-badge {
@@ -1694,7 +1689,7 @@
           <div class="pause-title">PAUSED</div>
           <div id="pause-meta" class="pause-sub">MK-IV VANGUARD · 00:00 · 0 PTS</div>
           <div class="pause-actions">
-            <button id="btn-pause-resume" class="pause-btn primary">▶ RESUME [ESC / P]</button>
+            <button id="btn-pause-resume" class="pause-btn">▶ RESUME [ESC / P]</button>
             <button id="btn-pause-restart" class="pause-btn">↻ RESTART SORTIE [R]</button>
             <button id="btn-pause-mech" class="pause-btn">⚙ CHANGE MECH [L]</button>
             <button id="btn-pause-music" class="pause-btn">♪ MUSIC: ON [M]</button>
