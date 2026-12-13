@@ -1805,12 +1805,12 @@ function hydraWallWaveY(u, isLower, time, firing, damp = 1.0) {
   return Math.sin(time * freq - t * 3.8 + phase) * amp;
 }
 
-// Exact cutout & severed-stump coordinates (in normalized tight-crop u,v) for each of the 4 Hydra Core claws
+// Exact pixel-measured cutout & severed-stump coordinates (in normalized tight-crop u,v) for each of the 4 Hydra Core claws
 const HYDRA_CLAW_CUTOUTS = [
-  { u: 0.228, v: 0.152, ru: 0.092, rv: 0.105, stumpU: 0.320, stumpV: 0.148, lower: false }, // 0: Top claw
-  { u: 0.072, v: 0.355, ru: 0.088, rv: 0.105, stumpU: 0.165, stumpV: 0.368, lower: false }, // 1: Upper-mid claw
-  { u: 0.168, v: 0.648, ru: 0.088, rv: 0.108, stumpU: 0.260, stumpV: 0.625, lower: true },  // 2: Lower-mid claw
-  { u: 0.245, v: 0.872, ru: 0.090, rv: 0.105, stumpU: 0.340, stumpV: 0.895, lower: true },  // 3: Bottom claw
+  { u: 0.228, v: 0.152, ru: 0.092, rv: 0.105, stumpU: 0.324, stumpV: 0.125, lower: false }, // 0: Top claw
+  { u: 0.072, v: 0.355, ru: 0.088, rv: 0.105, stumpU: 0.164, stumpV: 0.351, lower: false }, // 1: Upper-mid claw
+  { u: 0.168, v: 0.648, ru: 0.088, rv: 0.108, stumpU: 0.260, stumpV: 0.587, lower: true },  // 2: Lower-mid claw
+  { u: 0.245, v: 0.872, ru: 0.090, rv: 0.105, stumpU: 0.339, stumpV: 0.903, lower: true },  // 3: Bottom claw
 ];
 
 // Shared pixel-aligned layout for the right-anchored Hydra Core Wall (704x396 native -> 632x396 tight-cropped)
