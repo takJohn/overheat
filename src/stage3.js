@@ -1913,6 +1913,10 @@ class ValkyrieXHydraBoss {
     this.lockedBeamY = null;
     this.afterimages = [];
     this.afterimageCd = 0;
+    this.squashX = 1.0;
+    this.squashY = 1.0;
+    this.dashBurst = 0;
+    this.visorGlint = 0;
   }
 
   getPose() {
@@ -2020,12 +2024,33 @@ class ValkyrieXHydraBoss {
       this.director.hydraWallFiring = this.state === 'tentacle_whip';
     }
 
-    // Thruster afterimages during high-speed rival dashes
+    // Spring squash-and-stretch smoothly back to 1.0 + decay dash burst & cockpit visor glint
+    const spring = Math.min(1, dt * 11.5);
+    this.squashX += (1.0 - this.squashX) * spring;
+    this.squashY += (1.0 - this.squashY) * spring;
+    if (this.dashBurst > 0) this.dashBurst = Math.max(0, this.dashBurst - dt);
+    if (this.visorGlint > 0) this.visorGlint = Math.max(0, this.visorGlint - dt);
+
+    // Thruster afterimages (inheriting live bankTilt!) + jet-dash speed streaks during high-speed rival dashes
     this.afterimageCd -= dt;
     const distToTarget = Math.hypot(this.targetX - this.x, this.targetY - this.y);
+    const livePose = this.getPose();
     if (distToTarget > 18 && this.afterimageCd <= 0) {
-      this.afterimageCd = 0.055;
-      this.afterimages.push({ x: this.x, y: this.y, life: 0.24, maxLife: 0.24 });
+      this.afterimageCd = 0.05;
+      this.afterimages.push({ x: livePose.rx, y: livePose.ry, tilt: livePose.bankTilt, life: 0.24, maxLife: 0.24 });
+    }
+    if ((distToTarget > 24 || this.dashBurst > 0) && Math.random() < 0.55) {
+      const bell = this.getHardpoint(29, Math.random() < 0.5 ? -12 : -1);
+      world.particles.push({
+        x: bell.x,
+        y: bell.y + (Math.random() - 0.5) * 6,
+        vx: 135 + Math.random() * 65,
+        vy: (Math.random() - 0.5) * 18,
+        size: 1.6,
+        color: this.phase === 2 ? '#ffaa44' : '#ff8844',
+        life: 0.16,
+        maxLife: 0.16,
+      });
     }
 
     // Smooth agile rival ace flight movement in front of the Hydra Core Wall
@@ -2051,6 +2076,11 @@ class ValkyrieXHydraBoss {
         this.dashCd = this.phase === 2 ? 1.15 : 1.45;
         this.targetX = 272 + Math.random() * 64;
         this.targetY = clamp(world.player.y + (Math.random() < 0.5 ? -44 : 44), 52, TRAIN_DECK_Y - 38);
+        // Snappy rival ace jet-dash stretch, thruster surge & amber cockpit lock-on glint!
+        this.squashX = 1.12;
+        this.squashY = 0.90;
+        this.dashBurst = 0.30;
+        this.visorGlint = 0.28;
         if (countActiveMissiles(world) < 2) {
           this.missileFlash = 0.18;
           const pod = this.getHardpoint(14, -19);
@@ -2067,6 +2097,8 @@ class ValkyrieXHydraBoss {
         this.rifleCd = this.phase === 2 ? 0.58 : 0.72;
         this.recoil = 4.6;
         this.muzzleFlash = 0.12;
+        this.squashX = 0.93;
+        this.squashY = 1.07;
         const muzzle = this.getHardpoint(-40, 4);
         const breach = this.getHardpoint(-12, 4);
         const aim = Math.atan2(world.player.y - muzzle.y, world.player.x - muzzle.x);
@@ -2144,6 +2176,8 @@ class ValkyrieXHydraBoss {
           this.lockedBeamY = clamp(world.player.y, 52, TRAIN_DECK_Y - 34);
           this.targetX = 328;
           this.targetY = this.lockedBeamY;
+          this.dashBurst = 0.34;
+          this.visorGlint = 0.95;
           audio.playSiegeCharge?.(0.98);
           world.addFloatingText(this.x - 24, this.y - 36, 'RAIL-LASER DUEL!', '#ffaa33', 1.0);
         } else {
@@ -2161,6 +2195,8 @@ class ValkyrieXHydraBoss {
         this.beamDuration = 0.95;
         this.stateTimer = this.beamDuration;
         this.recoil = 7.0;
+        this.squashX = 0.86;
+        this.squashY = 1.14;
         audio.playSiegeFire?.(this.beamDuration);
         world.addShake(9.0, -1, 0);
         world.triggerFlash(0.24, '#ffd080');
@@ -2197,13 +2233,15 @@ class ValkyrieXHydraBoss {
     const muzzleX = muzzle.x;
     const muzzleY = muzzle.y;
 
-    // Rival jet-dash afterimages
+    // Rival jet-dash afterimages (matching exact live bankTilt!)
     for (const a of this.afterimages) {
-      const alpha = (a.life / a.maxLife) * 0.42;
+      const alpha = (a.life / a.maxLife) * 0.44;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.globalCompositeOperation = 'lighter';
-      ctx.drawImage(spr, Math.round(a.x - sw / 2), Math.round(a.y - sh / 2), sw, sh);
+      ctx.translate(Math.round(a.x), Math.round(a.y));
+      ctx.rotate(a.tilt || 0);
+      ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
       ctx.restore();
     }
 
@@ -2232,16 +2270,19 @@ class ValkyrieXHydraBoss {
       ctx.restore();
     }
 
-    // Clean whole-sprite piloted Valkyrie-X rendering (zero slice masking seams!) with banking, hover bob & dual thrusters
+    // Clean whole-sprite piloted Valkyrie-X rendering with banking, hover bob, elastic squash/stretch & surging dual thrusters
+    const distToTarget = Math.hypot(this.targetX - this.x, this.targetY - this.y);
+    const thrustSurge = clamp(this.dashBurst / 0.30, 0, 1) * 0.55 + clamp((distToTarget - 14) / 48, 0, 1) * 0.35;
     ctx.save();
     ctx.translate(rx, ry);
     ctx.rotate(pose.bankTilt);
+    ctx.scale(this.squashX, this.squashY);
 
-    // Dual animated jetpack thruster flames aligned to her twin rear thruster bells
+    // Dual animated jetpack thruster flames aligned to her twin rear thruster bells (surging on dashes!)
     const tSpr = world.sprites.fxThrusterOrange;
     if (tSpr && this.dyingTimer <= 0) {
       for (const [tx, ty, ang, baseSc] of [[28, -12, -0.18, 0.44], [27, -1, 0.18, 0.44]]) {
-        const sc = baseSc * (0.86 + 0.22 * Math.sin(this.age * 48 + ty));
+        const sc = baseSc * (1 + thrustSurge) * (0.86 + 0.22 * Math.sin(this.age * 48 + ty));
         const tw = Math.round(tSpr.width * 0.5 * sc);
         const th = Math.round(tSpr.height * 0.5 * sc);
         ctx.save();
@@ -2255,6 +2296,15 @@ class ValkyrieXHydraBoss {
     }
 
     ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+
+    // Amber cockpit visor glint (subtle breathing sheen, flaring into a sharp lock-on glint on dashes & Rail-Laser charge!)
+    if (this.dyingTimer <= 0) {
+      const glintFrac = this.state === 'beam_charge'
+        ? 0.55 + 0.45 * Math.sin(this.age * 28)
+        : clamp(this.visorGlint / 0.28, 0, 1);
+      const baseSheen = 0.22 + 0.12 * Math.sin(this.age * 7.0);
+      drawPlasmaMuzzleFlare(ctx, -4, -10, baseSheen, glintFrac * 0.72, 'amber', 4.6);
+    }
 
     if (this.hitFlash > 0) {
       const wm = world.sprites.whiteMasks?.bossValkyrieHydra || spr;
