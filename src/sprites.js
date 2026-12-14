@@ -54,9 +54,9 @@ function loadImage(src) {
 
 // Removes #00FF00 chroma-key green background cleanly (including JPEG compression halo)
 // and crops tightly to the opaque sprite bounds, then scales crisply to target dimensions.
-function processChromaSprite(img, targetW, targetH, preserveAspect = true, clearInteriorGreen = true, strictBg = false) {
-  // Work at max 512px for fast, clean flood-fill & despill
-  const workScale = Math.min(1, 512 / Math.max(img.width, img.height));
+function processChromaSprite(img, targetW, targetH, preserveAspect = true, clearInteriorGreen = true, strictBg = false, workLimit = 512) {
+  // Keep the full source for large artwork such as the title wordmark.
+  const workScale = Math.min(1, workLimit / Math.max(img.width, img.height));
   const sw = Math.max(1, Math.round(img.width * workScale));
   const sh = Math.max(1, Math.round(img.height * workScale));
 
@@ -261,7 +261,7 @@ export async function loadSprites(onProgress = null) {
     '/assets/fx_thruster_orange.jpg',
     '/assets/fx_thruster_cyan.jpg',
     '/assets/fx_muzzle_flash.jpg',
-    '/assets/logo_overheat.jpg',
+    '/assets/title-overheat.png',
     '/assets/fx_solar_beam.jpg',
     '/assets/player_grenade.jpg',
     '/assets/fx_crosshair.jpg',
@@ -466,7 +466,7 @@ export async function loadSprites(onProgress = null) {
   sprites.fxThrusterOrangeHiRes = processChromaSprite(fxThrusterOrangeImg, 124, 66, true, true);
   sprites.fxThrusterCyanHiRes = processChromaSprite(fxThrusterCyanImg, 124, 66, true, true);
   sprites.fxMuzzleFlash = processChromaSprite(fxMuzzleFlashImg, 52, 42, true, true);
-  sprites.titleLogo = processChromaSprite(titleLogoImg, 960, 260, true, true);
+  sprites.titleLogo = titleLogoImg;
   sprites.fxSolarBeam = processChromaSprite(fxSolarBeamImg, 920, 128, false, true);
   sprites.playerGrenade = processChromaSprite(playerGrenadeImg, 40, 24, true, true);
   sprites.fxCrosshair = processChromaSprite(fxCrosshairImg, 56, 56, true, true);

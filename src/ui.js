@@ -1,3 +1,4 @@
+import { TitleFire } from './titleFire.js';
 import { MECH_ROSTER, clamp } from './entities.js';
 
 const HIGHSCORE_STORAGE_KEY = 'overheat_highscores_v1';
@@ -58,24 +59,286 @@ export function calculateRank(world) {
   return { grade: 'C', color: '#8b99b5' };
 }
 
+// Native 5×7 lettering for the cockpit. Each row is a 5-bit mask, left to right.
+// Cache complete strips at their final sizes so no text is resampled in play.
+const TYPE = {
+  A: [14,17,17,31,17,17,17], B: [30,17,17,30,17,17,30], C: [15,16,16,16,16,16,15],
+  D: [30,17,17,17,17,17,30], E: [31,16,16,30,16,16,31], F: [31,16,16,30,16,16,16],
+  G: [15,16,16,23,17,17,15], H: [17,17,17,31,17,17,17], I: [14,4,4,4,4,4,14],
+  J: [7,2,2,2,2,18,12], K: [17,18,20,24,20,18,17], L: [16,16,16,16,16,16,31],
+  M: [17,27,21,21,17,17,17], N: [17,25,25,21,19,19,17], O: [14,17,17,17,17,17,14],
+  P: [30,17,17,30,16,16,16], Q: [14,17,17,17,21,18,13], R: [30,17,17,30,20,18,17],
+  S: [15,16,16,14,1,1,30], T: [31,4,4,4,4,4,4], U: [17,17,17,17,17,17,14],
+  V: [17,17,17,17,17,10,4], W: [17,17,17,21,21,21,10], X: [17,17,10,4,10,17,17],
+  Y: [17,17,10,4,4,4,4], Z: [31,1,2,4,8,16,31],
+  0: [14,17,17,17,17,17,14], 1: [4,12,4,4,4,4,14], 2: [30,1,1,14,16,16,31],
+  3: [30,1,1,14,1,1,30], 4: [2,6,10,18,31,2,2], 5: [31,16,16,30,1,1,30],
+  6: [14,16,16,30,17,17,14], 7: [31,1,2,4,8,8,8], 8: [14,17,17,14,17,17,14],
+  9: [14,17,17,15,1,1,14], '%': [25,25,2,4,8,19,19], '!': [4,4,4,4,4,0,4],
+  ':': [0,4,4,0,4,4,0], '/': [1,1,2,4,8,16,16], '-': [0,0,0,31,0,0,0],
+  '.': [0,0,0,0,0,4,4], '+': [0,4,4,31,4,4,0], '&': [12,18,20,8,21,18,13],
+};
+
+const INK = '#060912';
+const WHITE = '#fffaf0';
+const ICE = '#76f6ff';
+const GOLD = '#ffd34c';
+const ALARM = '#ff7058';
+const SLATE = '#abc4d5';
+const glyphCache = new Map();
+
+function letters(ctx, label, x, y, color = WHITE, size = 1, align = 'left') {
+  const step = size * 6 + (size === 1 ? 1 : 0);
+  const width = step * label.length - 1;
+  if (align === 'center') x -= Math.floor(width / 2);
+  if (align === 'right') x -= width;
+
+  const key = color + size;
+  let atlas = glyphCache.get(key);
+  const stride = step + 5;
+  const height = size * 7 + 5;
+  if (!atlas) {
+    atlas = document.createElement('canvas');
+    atlas.width = stride * 64;
+    atlas.height = height;
+    const g = atlas.getContext('2d');
+    for (const [char, rows] of Object.entries(TYPE)) {
+      const start = (char.charCodeAt(0) - 32) * stride + 2;
+      for (const outline of [true, false]) {
+        const pad = outline ? 1 : 0;
+        for (let row = 0; row < 7; row++) {
+          g.fillStyle = outline ? INK : color;
+          for (let col = 0; col < 5; col++) {
+            if (!(rows[row] & (16 >> col))) continue;
+            g.fillRect(start + col * size - pad, 2 + row * size - pad,
+              size + 2 * pad + (size > 1 ? 1 : 0), size + 3 * pad);
+          }
+        }
+      }
+    }
+    glyphCache.set(key, atlas);
+  }
+  for (let i = 0; i < label.length; i++) {
+    const idx = label.charCodeAt(i) - 32;
+    if (idx > 0 && idx < 64) {
+      ctx.drawImage(atlas, idx * stride, 0, stride, height, x + step * i - 2, y - 2, stride, height);
+    }
+  }
+}
+
+function slat(ctx, x, y, w, h, slope, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x + slope, y);
+  ctx.lineTo(x + w + slope, y);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function trim(ctx, x, y, w, h, filled, color, dim = '#293847') {
+  slat(ctx, x - 2, y - 2, w + 4, h + 4, 4, INK);
+  slat(ctx, x, y, w, h, 4, dim);
+  const length = Math.round(w * clamp(filled, 0, 1));
+  if (!length) return;
+  slat(ctx, x, y, length, h, 4, color);
+  slat(ctx, x + 3, y, length, 2, 1, '#ffffff9c');
+  slat(ctx, x, y + h - 2, length, 2, 1, '#15051d69');
+}
+
+function bossObjective(boss) {
+  if (boss.dyingTimer > 0) return 'TARGET DOWN';
+  const phase1 = boss.phase === 1;
+  if (boss.name.includes('KILN')) return 'TARGET THE REAR FUEL TANK';
+  if (boss.name.includes('TITAN')) return 'DODGE THE SWEEPING BEAM';
+  if (boss.name.includes('KRAKEN')) return 'WEAVE BETWEEN THE TENTACLES';
+  if (boss.name.includes('VALKYRIE')) return 'BEAT ACE TO DROP SHIELD';
+  if (boss.name.includes('HYDRA')) return phase1 ? 'DESTROY THE CORE' : 'DODGE THE REACTOR BEAM';
+  if (boss.name.includes('DREADNOUGHT')) {
+    if (!phase1) return 'DESTROY THE EXPOSED BOW CORE';
+    if (!boss.upperAlive) return 'BREAK THE LOWER TURBINE';
+    if (!boss.lowerAlive) return 'BREAK THE UPPER TURBINE';
+    return 'BREAK BOTH WING TURBINES';
+  }
+  if (!phase1) return 'DESTROY THE EXPOSED CORE';
+  if (!boss.gatlingAlive) return 'BREAK THE MISSILE POD';
+  if (!boss.missileAlive) return 'BREAK THE GATLING MOUNT';
+  return 'BREAK BOTH WEAPON MOUNTS';
+}
+
+function drawBanner(ctx, world, compact) {
+  const intro = world.bannerText.match(/^STAGE (\d+): (.+)/);
+  const sector = world.bannerText.match(/^SECTOR (\d+) \/\/ (.+)/);
+  const warning = world.bannerText.startsWith('WARNING');
+  const accent = warning ? ALARM : GOLD;
+  const title = intro?.[2] || sector?.[2] || world.bannerText.replace(/^WARNING \/\/ /, '');
+  const caption = intro ? 'STAGE 0' + intro[1] : sector ? 'SECTOR 0' + sector[1] : warning ? 'WARNING' : '';
+  const subtitle = world.bannerSub.replaceAll('—', '-').replaceAll('·', '-')
+    .replace(/^STAGE [12]\/2[: /]+/, '');
+  // Use the deck area for events after deployment to keep moving targets visible.
+  const y = intro ? 95 : compact ? 438 : 461;
+  const scale = title.length > 24 ? 2 : 3;
+  const w = Math.max(300, title.length * 6 * scale + 54, subtitle.length * (compact ? 12 : 7) + 44);
+  ctx.save();
+  ctx.globalAlpha = clamp(world.bannerTimer * 2.2, 0, 1);
+  const shade = ctx.createLinearGradient(480 - w * 0.75, 0, 480 + w * 0.75, 0);
+  shade.addColorStop(0, '#05091400');
+  shade.addColorStop(0.23, '#050914bb');
+  shade.addColorStop(0.5, '#050914e6');
+  shade.addColorStop(0.77, '#050914bb');
+  shade.addColorStop(1, '#05091400');
+  ctx.fillStyle = shade;
+  ctx.fillRect(480 - w * 0.75, y - 11, w * 1.5, 71);
+  if (caption) {
+    letters(ctx, caption, 480, y - 1, accent, 2, 'center');
+    const edge = caption.length * 6 + 10;
+    for (let i = 0; i < 4; i++) {
+      slat(ctx, 480 - edge - 8 - i * 10, y, 6, 11, 4, accent);
+      slat(ctx, 480 + edge + i * 10, y, 6, 11, 4, accent);
+    }
+  }
+  letters(ctx, title, 480, y + (caption ? 19 : 7), WHITE, scale, 'center');
+  letters(ctx, subtitle, 480, y + (caption ? 47 : 37), caption ? SLATE : accent, compact ? 2 : 1, 'center');
+  ctx.restore();
+}
+
+// Mid-boss fights can run long. Use the director's actual restart time as
+// soon as it is known so the progress bar still tracks the final approach.
+const ROUTES = {
+  1: { sector: 45, midBoss: 90, restart: 'bridgeStart', earliest: 118.5, approach: 31.5 },
+  2: { sector: 40, midBoss: 76, restart: 'stormStart', earliest: 108, approach: 28 },
+  3: { sector: 38, midBoss: 72, restart: 'innerStart', earliest: 102, approach: 26 },
+};
+
+// The HUD is a transparent, unshaken layer in the same 960×540 space as the art.
+export function drawHud(ctx, world, stage, touch = false, compact = touch) {
+  // Never downsample one-pixel strokes into a smaller viewport.
+  const labelSize = compact ? 2 : 1;
+  const gaugeX = compact ? 86 : 62;
+  const valueX = gaugeX + 154;
+  const p = world.player;
+  const ready = p.isOverheatReady();
+  const red = p.isRedZone();
+  const lock = p.lockoutTimer > 0;
+  const active = p.overdriveTimer > 0 || p.megaBeamTimer > 0;
+  const heat = clamp(p.heat, 0, 100);
+  const pulse = Math.sin(world.stageTime * 7) > 0;
+  const danger = p.hp <= 1;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  const shade = ctx.createLinearGradient(0, 0, 0, 73);
+  shade.addColorStop(0, '#040913cf');
+  shade.addColorStop(0.5, '#04091362');
+  shade.addColorStop(1, '#04091300');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 960, 73);
+
+  // Paired hull and heat gauges. Empty armor cells remain visible after a hit.
+  letters(ctx, 'ARMOR', 17, compact ? 12 : 16, danger ? ALARM : ICE, labelSize);
+  const cell = Math.floor(144 / p.maxHp);
+  for (let i = 0; i < p.maxHp; i++) {
+    trim(ctx, gaugeX + cell * i, 14, cell - 4, 11, i < p.hp ? 1 : 0,
+      danger ? (pulse ? WHITE : ALARM) : p.hitFlashTimer > 0 ? WHITE : '#30dcfa');
+  }
+  letters(ctx, p.hp + '/' + p.maxHp, valueX, 11, danger ? ALARM : ICE, 2);
+  const heatColor = lock || p.overdriveTimer > 0 ? ICE : red && !ready ? ALARM : GOLD;
+  letters(ctx, 'HEAT', 17, compact ? 32 : 36, heatColor, labelSize);
+  const lit = ready ? (pulse ? WHITE : '#ffe567') : heatColor;
+  trim(ctx, gaugeX, 33, 140, 13, heat / 100, lit);
+  if (!lock && !active && !ready && !red) slat(ctx, gaugeX + 112, 33, 28, 13, 4, '#8a3133');
+  for (let i = 1; i < 20; i++) {
+    slat(ctx, gaugeX + i * 7, 33, 1, 13, 4, i === 16 ? WHITE : '#06091280');
+  }
+  letters(ctx, Math.floor(heat) + '%', valueX, 32, ready ? WHITE : heatColor, 2);
+  if (ready || active || lock || red) {
+    const trigger = world.usingPad ? 'LB' : 'SPACE';
+    const prompt = touch ? 'TAP OVERHEAT' : trigger + ' / ' + (compact ? 'OVERHEAT' : p.mech.specialName);
+    const status = active ? p.mech.specialName + ' ' + Math.max(p.overdriveTimer, p.megaBeamTimer).toFixed(1) + 'S'
+      : lock ? 'VENTING ' + p.lockoutTimer.toFixed(1) + 'S'
+        : ready ? prompt : 'RED ZONE / 2X SCORE';
+    const height = compact ? 22 : 15;
+    slat(ctx, 15, 51, 13 + status.length * (compact ? 12 : 7), height, 5, '#060912d9');
+    slat(ctx, 12, 51, 4, height, 5, lit);
+    letters(ctx, status, 24, 55, lit, labelSize);
+  }
+
+  const boss = world.activeBoss;
+  if (boss && !boss.dead) {
+    const ratio = clamp(boss.getHudHealthRatio(), 0, 1);
+    const name = boss.name.replace(/^.*?: /, '').replace(' (ACE)', '');
+    letters(ctx, name, 333, 11, WHITE, 2);
+    letters(ctx, Math.ceil(ratio * 100) + '%', 627, 11, ALARM, 2, 'right');
+    trim(ctx, 332, 31, 292, 9, ratio, '#ff4c59', '#422132');
+    for (let i = 1; i < 10; i++) slat(ctx, 332 + Math.round(29.2 * i), 31, 2, 9, 4, INK);
+    const objective = bossObjective(boss);
+    const width = objective.length * (compact ? 12 : 7) + 20;
+    slat(ctx, 478 - Math.floor(width / 2), 43, width, compact ? 22 : 15, 5, '#060912d9');
+    letters(ctx, objective, 480, 47, GOLD, labelSize, 'center');
+  } else {
+    const id = world.stageNum || 1;
+    const route = ROUTES[id];
+    const restart = stage[route.restart] || route.earliest;
+    const dur = restart + route.approach;
+    const y = compact ? 9 : 14;
+    letters(ctx, (compact ? 'S0' : 'STAGE 0') + id, compact ? 314 : 348, y, GOLD, labelSize);
+    letters(ctx, stage.sectionName, compact ? 469 : 490, y, WHITE, labelSize, 'center');
+    letters(ctx, formatTime(world.stageTime), compact ? 646 : 612, y, SLATE, labelSize, 'right');
+    trim(ctx, 348, 28, 260, 5, world.stageTime / dur, ICE);
+    for (const gate of [route.sector, route.midBoss, restart]) {
+      const x = 348 + Math.round(260 * gate / dur);
+      slat(ctx, x - 1, 26, 5, 9, 3, INK);
+      slat(ctx, x, 27, 3, 7, 3, world.stageTime >= gate ? WHITE : SLATE);
+    }
+  }
+
+  // Tabular score with muted leading zeroes and a chain countdown on kills.
+  const score = String(world.score);
+  const padding = '0'.repeat(Math.max(0, 8 - score.length));
+  letters(ctx, 'SCORE', 783, compact ? 15 : 18, GOLD, labelSize, 'right');
+  letters(ctx, padding, 943 - score.length * 18, 11, '#6b849a', 3, 'right');
+  letters(ctx, score, 943, 11, WHITE, 3, 'right');
+  // The red zone doubles the current chain, including at full charge.
+  const chaining = world.chainTimer > 0 && world.chain > 1;
+  if (chaining || red) {
+    const chainColor = red ? ALARM : GOLD;
+    const label = red ? (chaining ? (compact ? 'CHAIN+HEAT' : 'CHAIN + HEAT') : 'HEAT') : 'CHAIN';
+    if (chaining) trim(ctx, compact ? 697 : 730, 43, 65, 7, world.chainTimer / 2, chainColor);
+    letters(ctx, label, 896, compact ? 39 : 43, WHITE, labelSize, 'right');
+    letters(ctx, 'X' + world.chain * (red ? 2 : 1), 943, 39, chainColor, 2, 'right');
+  }
+
+  // Equipment sits below the playable deck line, out of the flight path.
+  const cooldown = Math.max(0, p.shoulderCd, p.lockoutTimer, p.megaBeamTimer);
+  const gun = p.mech.shoulder === 'missiles' ? 'MISSILES' : p.mech.shoulder === 'grenade' ? 'MORTAR' : 'RAILGUN';
+  const available = cooldown <= 0;
+  const rigColor = available ? GOLD : SLATE;
+  const width = compact ? (touch ? 254 : 310) : 222;
+  const top = compact ? 497 : 500;
+  slat(ctx, 10, top, width, 530 - top, 9, '#050913dd');
+  slat(ctx, 9, top, 4, 530 - top, 9, rigColor);
+  letters(ctx, 'LV' + p.weaponLevel, 25, 508, p.weaponLevel > 1 ? GOLD : WHITE, 2);
+  letters(ctx, (touch ? '' : world.usingPad ? 'RB / ' : 'X / ') + gun, 74, top + 5, WHITE, labelSize);
+  letters(ctx, available ? 'READY' : (Math.ceil(cooldown * 10) / 10).toFixed(1) + 'S', width, top + 5, rigColor, labelSize, 'right');
+  trim(ctx, 72, 519, width - 76, 5, 1 - cooldown / p.shoulderMaxCd, rigColor);
+
+  if (world.bannerTimer > 0) drawBanner(ctx, world, compact);
+  ctx.restore();
+}
+
 export class UiController {
   constructor() {
     this.elTitle = document.getElementById('screen-title');
+    this.elDeploy = document.getElementById('btn-deploy');
     this.elTitleLogoCanvas = document.getElementById('title-logo-canvas');
     this.titleLogoCtx = this.elTitleLogoCanvas ? this.elTitleLogoCanvas.getContext('2d') : null;
-    this.logoScratch = document.createElement('canvas');
-    this.logoScratch.width = 960;
-    this.logoScratch.height = 260;
-    this.logoScratchCtx = this.logoScratch.getContext('2d');
-    this.logoEmbers = [];
-    this.lastLogoTime = 0;
-    this.elHighScoresList = document.getElementById('title-highscores-list');
+    this.titleFire = null;
     this.elLoadout = document.getElementById('screen-loadout');
     this.elHud = document.getElementById('hud-overlay');
     this.elPause = document.getElementById('screen-pause');
     this.elPauseMeta = document.getElementById('pause-meta');
-    this.elPauseMusicBtn = document.getElementById('btn-pause-music');
-    this.elPauseCrtBtn = document.getElementById('btn-pause-crt');
+    this.elMusicState = document.getElementById('music-state');
+    this.elCrtState = document.getElementById('crt-state');
     this.elCrtScanlines = document.getElementById('crt-scanlines');
     this.crtEnabled = true;
     try {
@@ -88,34 +351,13 @@ export class UiController {
     this.elResults = document.getElementById('screen-results');
 
     // Mech Select elements
-    this.elLoadoutTimer = document.getElementById('loadout-timer');
+    this.elMechDescription = document.getElementById('mech-description');
+    this.stageButtons = Array.from(document.querySelectorAll('.stage-pill'));
     this.elLoadoutSlots = document.getElementById('loadout-slots');
     this.mechPreviewCanvases = [];
 
-    // HUD elements
-    this.elHeatBox = document.getElementById('hud-heat-box');
-    this.elHeatStatus = document.getElementById('hud-heat-status');
-    this.elHeatPct = document.getElementById('hud-heat-pct');
-    this.elHeatFill = document.getElementById('hud-heat-fill');
-    this.elShoulderName = document.getElementById('hud-shoulder-name');
-    this.elShoulderState = document.getElementById('hud-shoulder-state');
-    this.elShoulderFill = document.getElementById('hud-shoulder-fill');
-
-    this.elCenterBox = document.getElementById('hud-center-box');
-    this.elSectorName = document.getElementById('hud-sector-name');
-    this.elStageTime = document.getElementById('hud-stage-time');
-    this.elProgressFill = document.getElementById('hud-progress-fill');
-    this.elSectorSub = document.getElementById('hud-sector-sub');
-
-    this.elScore = document.getElementById('hud-score');
-    this.elArmorPips = document.getElementById('hud-armor-pips');
-    this.elChainRow = document.getElementById('hud-chain-row');
-    this.elChainVal = document.getElementById('hud-chain-val');
-    this.elChainFill = document.getElementById('hud-chain-fill');
-
-    this.elBanner = document.getElementById('hud-banner');
-    this.elBannerTitle = document.getElementById('hud-banner-title');
-    this.elBannerSub = document.getElementById('hud-banner-sub');
+    this.hudCtx = document.getElementById('hud-canvas').getContext('2d');
+    this.compactHud = window.matchMedia?.('(max-width: 959px), (max-height: 539px)');
     this.elDamageVignette = document.getElementById('damage-vignette');
     this.elTouchOverheat = document.getElementById('btn-touch-overheat');
     this.elTouchShoulder = document.getElementById('btn-touch-shoulder');
@@ -134,119 +376,30 @@ export class UiController {
 
   renderTitleLogo(sprites, time = 0) {
     if (!this.titleLogoCtx || !sprites?.titleLogo) return;
-    const ctx = this.titleLogoCtx;
-    const sctx = this.logoScratchCtx;
-    const spr = sprites.titleLogo;
-    const dt = Math.min(0.05, Math.max(0, time - this.lastLogoTime));
-    this.lastLogoTime = time;
-
-    // Spawn rising hand-drawn flame/smoke embers along the fiery bottom of the wordmark
-    if (dt > 0 && Math.random() < 0.35 && this.logoEmbers.length < 18) {
-      this.logoEmbers.push({
-        x: 155 + Math.random() * 650,
-        y: 190 + Math.random() * 24,
-        vx: (Math.random() - 0.5) * 28,
-        vy: -42 - Math.random() * 48,
-        size: 16 + Math.random() * 14,
-        rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 3,
-        isSmoke: Math.random() < 0.35,
-        life: 0.9 + Math.random() * 0.6,
-        maxLife: 1.5,
-      });
-    }
-
-    ctx.clearRect(0, 0, 960, 260);
-    ctx.imageSmoothingEnabled = false;
-
-    // 1. Subtle heavy hover bob + draw base logo onto scratch canvas for alpha-masked chrome sweep
-    const bob = Math.round(Math.sin(time * 2.6) * 4);
-    const lx = Math.round((960 - spr.width) / 2);
-    const ly = Math.round((260 - spr.height) / 2) + bob;
-
-    sctx.clearRect(0, 0, 960, 260);
-    sctx.imageSmoothingEnabled = false;
-    sctx.globalCompositeOperation = 'source-over';
-    sctx.drawImage(spr, lx, ly);
-
-    // 2. Diagonal Neo-Geo chrome glint sweep every 3.4 seconds (strictly masked to logo pixels!)
-    const cycle = time % 3.4;
-    if (cycle < 0.85) {
-      const p = cycle / 0.85;
-      const sx = -180 + p * 1320;
-      sctx.save();
-      sctx.globalCompositeOperation = 'source-atop';
-      const grad = sctx.createLinearGradient(sx - 70, 0, sx + 70, 120);
-      grad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-      grad.addColorStop(0.45, 'rgba(255, 245, 210, 0.52)');
-      grad.addColorStop(0.55, 'rgba(255, 255, 255, 0.72)');
-      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      sctx.fillStyle = grad;
-      sctx.fillRect(0, 0, 960, 260);
-      sctx.restore();
-    }
-
-    // 3. Draw composited logo + gentle molten heat pulse
-    ctx.drawImage(this.logoScratch, 0, 0);
-    const heatPulse = 0.08 + 0.08 * Math.sin(time * 7.5);
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = heatPulse;
-    ctx.drawImage(spr, lx, ly);
-    ctx.restore();
-
-    // 4. Update & draw rising hand-drawn pixel-art flame embers & heat smoke wisps
-    for (let i = this.logoEmbers.length - 1; i >= 0; i--) {
-      const e = this.logoEmbers[i];
-      e.life -= dt;
-      if (e.life <= 0) {
-        this.logoEmbers.splice(i, 1);
-        continue;
-      }
-      e.x += e.vx * dt;
-      e.y += e.vy * dt;
-      e.rot += e.vrot * dt;
-      const alpha = clamp(e.life / e.maxLife, 0, 1);
-      const eSpr = e.isSmoke ? sprites.explosionSmoke : sprites.bulletFlame;
-      if (!eSpr) continue;
-      const sz = Math.round(e.size * (e.isSmoke ? 1.0 + (1 - alpha) * 0.7 : 0.65 + alpha * 0.45));
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = alpha * (e.isSmoke ? 0.28 : 0.72);
-      ctx.translate(Math.round(e.x), Math.round(e.y));
-      ctx.rotate(e.rot);
-      ctx.drawImage(eSpr, Math.round(-sz / 2), Math.round(-sz / 2), sz, sz);
-      ctx.restore();
-    }
+    this.titleFire ??= new TitleFire(sprites.titleLogo);
+    this.titleFire.draw(this.titleLogoCtx, time);
   }
 
   renderHighScores() {
-    if (!this.elHighScoresList) return;
+    const list = document.getElementById('title-highscores-list');
     const scores = loadHighScores();
-    if (scores.length === 0) {
-      this.elHighScoresList.innerHTML =
-        '<span class="hs-empty">NO RECORDED SORTIES YET — DEPLOY TO SET THE BENCHMARK</span>';
-      return;
+    list.parentElement.classList.toggle('hidden', scores.length === 0);
+    list.replaceChildren();
+    for (const [index, score] of scores.entries()) {
+      const entry = document.createElement('span');
+      entry.className = 'hs-entry';
+      const rank = document.createElement('b');
+      rank.textContent = String(index + 1).padStart(2, '0');
+      entry.append(rank, ' ' + score.mechCode + '  ' + Number(score.score).toLocaleString('en-US') + '  ' + score.rank);
+      list.append(entry);
     }
-    this.elHighScoresList.innerHTML = scores
-      .map(
-        (s, i) => `
-          <span class="hs-entry">
-            <span class="hs-rank">#${i + 1} ${s.rank}</span>
-            <span class="hs-mech">${s.mechCode}</span>
-            <span>${Number(s.score).toLocaleString('en-US')}</span>
-          </span>`
-      )
-      .join('');
   }
 
   applyCrtSetting() {
     if (this.elCrtScanlines) {
       this.elCrtScanlines.classList.toggle('hidden', !this.crtEnabled);
     }
-    if (this.elPauseCrtBtn) {
-      this.elPauseCrtBtn.textContent = `▦ CRT SCANLINES: ${this.crtEnabled ? 'ON' : 'OFF'} [V]`;
-    }
+    this.elCrtState.textContent = this.crtEnabled ? 'ON' : 'OFF';
   }
 
   toggleCrt() {
@@ -265,15 +418,16 @@ export class UiController {
       const m = world.player.mech;
       this.elPauseMeta.textContent = `${m.code} ${m.name} · ${formatTime(world.stageTime)} · ${world.score.toLocaleString('en-US')} PTS`;
     }
-    if (this.elPauseMusicBtn) {
-      this.elPauseMusicBtn.textContent = `♪ MUSIC: ${isMusicOn ? 'ON' : 'OFF'} [M]`;
-    }
+    this.elMusicState.textContent = isMusicOn ? 'ON' : 'OFF';
     this.applyCrtSetting();
   }
 
   setScreen(state) {
     if (this.lastScreen === state) return;
     this.lastScreen = state;
+    if (state === 'TITLE') this.renderHighScores();
+    else this.titleFire = null;
+    if (state !== 'PLAYING' && state !== 'PAUSED') this.elDamageVignette.style.opacity = '0';
     this.elTitle.classList.toggle('hidden', state !== 'TITLE');
     this.elLoadout.classList.toggle('hidden', state !== 'LOADOUT');
     this.elHud.classList.toggle('hidden', state !== 'PLAYING' && state !== 'PAUSED');
@@ -285,35 +439,29 @@ export class UiController {
     if (this.mechCardsReady) return;
     this.mechCardsReady = true;
 
-    const makeBars = (val, color) => {
-      let html = '';
-      for (let i = 0; i < 5; i++) {
-        html += `<span class="stat-pip ${i < val ? 'on' : ''}" style="${i < val ? `background:${color};box-shadow:0 0 6px ${color}88` : ''}"></span>`;
-      }
-      return html;
-    };
+    const stat = (label, value) => `
+      <span class="mech-stat">
+        ${label}
+        <span class="stat-pips" aria-label="${value} of 5">
+          ${Array.from({ length: 5 }, (_, i) => `<span class="stat-pip${i < value ? ' on' : ''}"></span>`).join('')}
+        </span>
+      </span>`;
 
     this.elLoadoutSlots.innerHTML = MECH_ROSTER.map((m, i) => `
-        <div class="glass-panel mech-card" data-mech-idx="${i}">
-          <div class="mech-selected-pill">★ SELECTED</div>
-          <div class="mech-card-top">
-            <span class="mech-name">${m.code} ${m.name}</span>
-            <span class="mech-role">${m.role}</span>
-          </div>
-          <canvas class="mech-preview-canvas" data-mech-canvas="${i}" width="340" height="320"></canvas>
-          <div class="mech-stats-row">
-            <div class="mech-stat"><span>ARMOR (${m.maxHp})</span><div class="stat-pips">${makeBars(m.stats.armor, '#00ff88')}</div></div>
-            <div class="mech-stat"><span>SPEED</span><div class="stat-pips">${makeBars(m.stats.speed, '#00e5ff')}</div></div>
-            <div class="mech-stat"><span>ATTACK</span><div class="stat-pips">${makeBars(m.stats.attack, '#ff6a1a')}</div></div>
-          </div>
-          <div class="mech-kit-line">
-            <strong>${m.mainGunName}</strong> + ${m.shoulderName}
-          </div>
-          <div class="mech-special-line" style="color:${m.accent}">
-            ⚡ ${m.specialName}
-            <span class="mech-special-sub">${m.specialDesc}</span>
-          </div>
-        </div>`).join('');
+      <button class="mech-card" data-mech-idx="${i}" style="--accent:${m.accent}">
+        <span class="mech-selected-pill">SELECTED</span>
+        <span class="mech-code">${m.code}</span>
+        <span class="mech-name">${m.name}</span>
+        <span class="mech-role">${m.role.replace(' // ', ' · ')}</span>
+        <canvas class="mech-preview-canvas" data-mech-canvas="${i}" width="340" height="320"></canvas>
+        <span class="mech-stats-row">
+          ${stat('ARMOR ' + m.maxHp, m.stats.armor)}
+          ${stat('SPEED', m.stats.speed)}
+          ${stat('ATTACK', m.stats.attack)}
+        </span>
+        <span class="mech-kit-line">${m.mainGunName} + ${m.shoulderName}</span>
+        <span class="mech-special-line">${m.specialName}</span>
+      </button>`).join('');
 
     this.mechCardEls = Array.from(this.elLoadoutSlots.querySelectorAll('.mech-card'));
     this.mechPreviewCanvases = Array.from(this.elLoadoutSlots.querySelectorAll('.mech-preview-canvas')).map((c) => {
@@ -328,39 +476,25 @@ export class UiController {
   }
 
   updateLoadout(loadoutState, sprites, time) {
-    if (this.elLoadoutTimer) {
-      this.elLoadoutTimer.textContent = 'HANGAR READY';
-      this.elLoadoutTimer.classList.remove('urgent');
-    }
+    if (!this.mechCardsReady) this.initLoadoutCards(null);
 
-    if (!this.mechCardsReady) {
-      this.initLoadoutCards(null);
-    }
-
+    if (this.elDeploy.textContent !== 'DEPLOY') this.elDeploy.textContent = 'DEPLOY';
     const activeIdx = loadoutState.mechIndex || 0;
-    const sig = `mech-${activeIdx}`;
-
+    const stage = loadoutState.stageNum || 1;
+    const sig = `${activeIdx}-${stage}`;
     if (sig !== this.lastLoadoutSig) {
       this.lastLoadoutSig = sig;
-      MECH_ROSTER.forEach((m, i) => {
-        const card = this.mechCardEls[i];
-        if (!card) return;
-        const selected = i === activeIdx;
-        card.classList.toggle('active', selected);
-        card.style.borderTopColor = selected ? m.accent : '';
-        card.style.borderColor = selected ? m.accent : '';
-        card.style.boxShadow = selected ? `0 0 28px ${m.accent}55, inset 0 0 18px ${m.accent}22` : '';
-        const pill = card.querySelector('.mech-selected-pill');
-        if (pill) {
-          pill.classList.toggle('show', selected);
-          pill.style.background = selected ? m.accent : '';
-          pill.style.color = selected ? '#0a0d16' : '';
-        }
-        const nameEl = card.querySelector('.mech-name');
-        if (nameEl) {
-          nameEl.style.color = selected ? m.accent : '#eef3ff';
-        }
+      this.mechCardEls.forEach((card, i) => {
+        card.classList.toggle('active', i === activeIdx);
+        card.setAttribute('aria-pressed', String(i === activeIdx));
       });
+      this.stageButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(i + 1 === stage)));
+      const descriptions = {
+        nova: 'Blast nearby enemies and erase bullets.',
+        overdrive: 'Clear bullets and fire triple plasma for 4.5s.',
+        megaBeam: 'Sweep away bullets with a 1.3s plasma beam.',
+      };
+      this.elMechDescription.textContent = descriptions[MECH_ROSTER[activeIdx].specialId];
     }
 
     // Animate ALL 3 Mechs simultaneously with full unclipped framing!
@@ -427,169 +561,61 @@ export class UiController {
   }
 
   updateHud(world, stage) {
-    const p = world.player;
-    const red = p.isRedZone();
-    const lock = p.lockoutTimer > 0;
-
-    // Heat Gauge
-    const ready = p.isOverheatReady();
-    this.elHeatBox.classList.toggle('red-zone', red && !ready);
-    this.elHeatBox.classList.toggle('lockout', lock);
-    this.elHeatBox.classList.toggle('overheat-ready', ready);
-    this.elHeatFill.classList.toggle('red-zone', red && !ready);
-    this.elHeatFill.classList.toggle('lockout', lock);
-    this.elHeatFill.classList.toggle('overheat-ready', ready);
-    if (this.elTouchOverheat) {
-      this.elTouchOverheat.classList.toggle('ready', ready);
+    const touch = document.body.classList.contains('is-touch');
+    this.hudCtx.clearRect(0, 0, 960, 540);
+    drawHud(this.hudCtx, world, stage, touch, !!this.compactHud?.matches);
+    if (touch) {
+      const p = world.player;
+      const label = p.mech.shoulder === 'missiles' ? 'MISSILE' : p.mech.shoulder === 'grenade' ? 'MORTAR' : 'RAILGUN';
+      if (this.elTouchShoulder.textContent !== label) this.elTouchShoulder.textContent = label;
+      this.elTouchOverheat.classList.toggle('ready', p.isOverheatReady());
+      this.elTouchShoulder.classList.toggle('cooling', p.shoulderCd > 0 || p.lockoutTimer > 0 || p.megaBeamTimer > 0);
     }
-    if (this.elTouchShoulder) {
-      this.elTouchShoulder.textContent =
-        p.mech.shoulder === 'missiles' ? 'MISSILE' : p.mech.shoulder === 'grenade' ? 'MORTAR' : 'RAILGUN';
-    }
-
-    if (p.overdriveTimer > 0) {
-      this.elHeatStatus.textContent = `⚡ HYPER OVERDRIVE ${p.overdriveTimer.toFixed(1)}s`;
-      this.elHeatStatus.style.color = '#00f5ff';
-    } else if (p.megaBeamTimer > 0) {
-      this.elHeatStatus.textContent = `🔥 SOLAR OBLITERATOR ${p.megaBeamTimer.toFixed(1)}s`;
-      this.elHeatStatus.style.color = '#fff2a6';
-    } else if (lock) {
-      this.elHeatStatus.textContent = `❄ VENT LOCKOUT ${p.lockoutTimer.toFixed(1)}s`;
-      this.elHeatStatus.style.color = '#00f5ff';
-    } else if (p.isOverheatReady()) {
-      this.elHeatStatus.textContent = `⚡ ${p.mech.specialName} [SPACE]`;
-      this.elHeatStatus.style.color = '#ffffff';
-    } else if (red) {
-      this.elHeatStatus.textContent = '🔥 RED ZONE · 2X SCORE';
-      this.elHeatStatus.style.color = '#fff2a6';
-    } else {
-      this.elHeatStatus.textContent = `${p.mech.code} REACTOR HEAT`;
-      this.elHeatStatus.style.color = '#eef3ff';
-    }
-
-    this.elHeatPct.textContent = `${Math.round(p.heat)}%`;
-    this.elHeatFill.style.width = `${clamp(p.heat, 0, 100)}%`;
-
-    // Shoulder Weapon cooldown bar (Overheat is unified directly into the main Reactor Heat bar!)
-    this.elShoulderName.textContent = `${p.mech.shoulderName} [X]`;
-    const sRatio = 1 - clamp(p.shoulderCd / p.shoulderMaxCd, 0, 1);
-    this.elShoulderFill.style.width = `${Math.round(sRatio * 100)}%`;
-    this.elShoulderState.textContent = p.shoulderCd <= 0 && !lock ? 'READY' : `${Math.max(0, p.shoulderCd).toFixed(1)}s`;
-
-    // Center Stage Progress or Boss HP
-    if (world.activeBoss && !world.activeBoss.dead) {
-      this.elCenterBox.classList.add('boss-mode');
-      this.elProgressFill.classList.add('boss-hp');
-      this.elSectorName.textContent = world.activeBoss.name;
-      this.elStageTime.textContent = `${Math.round(world.activeBoss.getHudHealthRatio() * 100)}%`;
-      this.elProgressFill.style.width = `${Math.round(world.activeBoss.getHudHealthRatio() * 100)}%`;
-      this.elSectorSub.textContent =
-        world.activeBoss.name.includes('KILN')
-          ? 'WEAKPOINT: REAR YELLOW FUEL TANK'
-          : world.activeBoss.name.includes('TITAN')
-            ? 'JUMP OVER, THEN DUCK UNDER SWEEPING BEAM!'
-            : world.activeBoss.name.includes('KRAKEN')
-              ? 'WEAVE TENTACLE RIBBONS & CORE PLASMA BEAM!'
-              : world.activeBoss.name.includes('VALKYRIE')
-                ? world.activeBoss.phase === 1
-                  ? 'STAGE 1/2 · DEFEAT VALKYRIE-X TO BREAK CORE SHIELD!'
-                  : 'STAGE 1/2 · VALKYRIE OVERDRIVE — BREAK CORE SHIELD!'
-                : world.activeBoss.name.includes('HYDRA CORE')
-                  ? world.activeBoss.phase === 1
-                    ? 'STAGE 2/2 · SHIELD SHATTERED — DESTROY HYDRA CORE!'
-                    : 'STAGE 2/2 · CORE MELTDOWN — DODGE REACTOR BEAM!'
-                  : world.activeBoss.name.includes('DREADNOUGHT')
-                  ? world.activeBoss.phase === 1
-                    ? 'PHASE 1 · DESTROY WING TURBINES'
-                    : 'PHASE 2 · DESTROY TWIN BOW CORES'
-                  : world.activeBoss.phase === 1
-                    ? 'PHASE 1 · SHEAR OFF WEAPON MOUNTS'
-                    : 'PHASE 2 · DESTROY EXPOSED REACTOR CORE';
-    } else {
-      this.elCenterBox.classList.remove('boss-mode');
-      this.elProgressFill.classList.remove('boss-hp');
-      this.elSectorName.textContent = stage.sectionName;
-      this.elStageTime.textContent = formatTime(world.stageTime);
-      const totalDur = stage.stageNum === 3 ? 132 : stage.stageNum === 2 ? 140 : 165;
-      const pct = clamp((world.stageTime / totalDur) * 100, 0, 100);
-      this.elProgressFill.style.width = `${pct.toFixed(1)}%`;
-      this.elSectorSub.textContent = stage.stageTitle || 'STAGE 1 · SCRAPYARD EXPRESS';
-    }
-
-    // Score, Armor & Chain
-    this.elScore.textContent = world.score.toLocaleString('en-US');
-
-    const compact = p.maxHp > 6;
-    let pipsHtml = '';
-    for (let i = 0; i < p.maxHp; i++) {
-      const cls = i < p.hp ? (p.hp <= 1 ? 'armor-pip critical' : 'armor-pip active') : 'armor-pip';
-      pipsHtml += `<div class="${cls}${compact ? ' compact' : ''}"></div>`;
-    }
-    this.elArmorPips.innerHTML = pipsHtml;
-
-    if (world.chain > 1 || world.chainTimer > 0) {
-      this.elChainRow.style.opacity = '1';
-      this.elChainVal.textContent = `WPN LV${p.weaponLevel} · CHAIN x${world.chain}`;
-      this.elChainFill.style.width = `${Math.round(clamp(world.chainTimer / 2.0, 0, 1) * 100)}%`;
-    } else {
-      this.elChainRow.style.opacity = p.weaponLevel > 1 ? '0.9' : '0.5';
-      this.elChainVal.textContent = `WPN LV${p.weaponLevel} · CHAIN x1`;
-      this.elChainFill.style.width = '0%';
-    }
-
-    // Crimson screen-edge damage vignette pulse on hull hit
-    if (this.elDamageVignette) {
-      this.elDamageVignette.style.opacity = String(clamp(world.damageVignette || 0, 0, 1));
-    }
-
-    // Center Banner
-    if (world.bannerTimer > 0) {
-      this.elBanner.classList.remove('hidden');
-      this.elBanner.style.opacity = String(clamp(world.bannerTimer * 1.4, 0, 1));
-      this.elBannerTitle.textContent = world.bannerText;
-      this.elBannerSub.textContent = world.bannerSub;
-    } else {
-      this.elBanner.classList.add('hidden');
-    }
+    this.elDamageVignette.style.opacity = String(clamp(world.damageVignette || 0, 0, 1));
   }
 
   showResults(world, isGameOver) {
     const stageNum = world.stageNum || 1;
     const hasNextStage = !isGameOver && stageNum < 3;
     this.elResultsCard.classList.toggle('gameover', isGameOver);
-    this.elResultsHeader.textContent = isGameOver
-      ? 'MECH DESTROYED // SORTIE FAILED'
-      : stageNum === 3
-        ? 'ALL STAGES CLEAR // REACTOR CITADEL LIBERATED!'
-        : stageNum === 2
-          ? 'STAGE 2 CLEAR // SKY FOUNDRY CONQUERED!'
-          : 'STAGE 1 CLEAR // SCRAPYARD EXPRESS';
+    this.elResultsHeader.textContent = isGameOver ? 'MECH DESTROYED' : hasNextStage ? 'STAGE CLEAR' : 'ALL STAGES CLEAR';
+    const p = world.player;
+    const boss = world.activeBoss;
+    const touch = document.body.classList.contains('is-touch');
+    const names = ['SCRAPYARD EXPRESS', 'SKY FOUNDRY', 'REACTOR CITADEL'];
+    document.getElementById('result-stage').textContent =
+      `STAGE 0${stageNum}  /  ${names[stageNum - 1]}  /  ${p.mech.name}`;
+    const next = document.getElementById('btn-results-next');
+    const retry = document.getElementById('btn-results-restart');
+    next.classList.toggle('hidden', !hasNextStage);
+    const hint = (key, pad) => touch ? '' : world.usingPad ? (pad ? ' [' + pad + ']' : '') : ' [' + key + ']';
+    next.textContent = 'NEXT STAGE';
+    retry.textContent = 'RETRY STAGE ' + stageNum + hint('R');
+    document.getElementById('btn-results-mech').textContent = 'CHANGE MECH' + hint('L', 'BACK');
 
-    const elNextBtn = document.getElementById('btn-results-next');
-    const elRestartBtn = document.getElementById('btn-results-restart');
-    const elFooter = document.getElementById('results-footer');
-    if (elNextBtn) {
-      elNextBtn.classList.toggle('hidden', !hasNextStage);
-      if (stageNum === 1) {
-        elNextBtn.textContent = '▶ STAGE 2: SKY FOUNDRY [ENTER]';
-      } else if (stageNum === 2) {
-        elNextBtn.textContent = '▶ STAGE 3: REACTOR CITADEL [ENTER]';
-      }
+    let headline;
+    const detail = document.createElement('span');
+    if (hasNextStage) {
+      const hp = Math.min(p.maxHp, p.hp + 1);
+      headline = `${names[stageNum]}  /  ARMOR ${hp}/${p.maxHp}  /  WEAPON LV${p.weaponLevel}`;
+      detail.textContent = 'YOUR SCORE CARRIES OVER. RETRY STARTS A FRESH RUN.';
+    } else if (isGameOver && boss && !boss.dead && !(boss.dyingTimer > 0)) {
+      headline = boss.name.replace(/^.*?: /, '') + '  /  ' + Math.ceil(boss.getHudHealthRatio() * 100) + '% LEFT';
+      detail.textContent = bossObjective(boss);
+    } else if (isGameOver) {
+      const key = touch ? 'TAP OVERHEAT' : world.usingPad ? 'PRESS LB' : 'PRESS SPACE';
+      headline = 'RETRY TIP  /  ' + p.mech.specialName;
+      detail.textContent = key + ' AT 100% HEAT TO CLEAR INCOMING BULLETS.';
+    } else {
+      headline = 'MISSION COMPLETE';
+      detail.textContent = 'RETRY STAGE 3 OR SELECT A NEW STAGE IN THE HANGAR.';
     }
-    if (elRestartBtn) elRestartBtn.classList.toggle('primary', !hasNextStage);
-    if (elFooter) {
-      elFooter.innerHTML =
-        stageNum === 1 && hasNextStage
-          ? 'PRESS [ENTER] FOR STAGE 2: SKY FOUNDRY · [R] RETRY STAGE 1<span>PRESS [L] TO CHANGE MECH</span>'
-          : stageNum === 2 && hasNextStage
-            ? 'PRESS [ENTER] FOR STAGE 3: REACTOR CITADEL · [R] RETRY STAGE 2<span>PRESS [L] TO CHANGE MECH</span>'
-            : 'PRESS [R] OR [ENTER] FOR INSTANT RESTART<span>PRESS [L] TO CHANGE MECH</span>';
-    }
+    document.getElementById('results-footer').replaceChildren(headline, detail);
 
     const stats = [
       ['TOTAL SCORE', world.score.toLocaleString('en-US')],
-      ['TIME', formatTime(world.clearTime || world.stageTime)],
-      ['HITS TAKEN', `${world.hitsTaken}`],
+      ['STAGE TIME', formatTime(world.clearTime || world.stageTime)],
+      ['STAGE HITS', `${world.hitsTaken}`],
       ['MAX KILL CHAIN', `x${world.maxChain}`],
       ['BULLETS GRAZED', `${world.grazeCount}`],
       ['PART BREAKS', `${world.partBreaks}`],
@@ -607,7 +633,6 @@ export class UiController {
       cleared: !isGameOver,
       time: Math.round(world.clearTime || world.stageTime),
     });
-    this.renderHighScores();
 
     this.elResultsRankBox.style.borderColor = rank.color;
     this.elResultsRankLetter.textContent = rank.grade;

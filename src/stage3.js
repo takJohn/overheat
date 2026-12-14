@@ -1,9 +1,10 @@
 import { PALETTE } from './sprites.js';
 import { WIDTH, HEIGHT, TRAIN_DECK_Y, clamp } from './entities.js';
-import { FloatingSupplyCrate } from './stage1.js';
+import { FloatingSupplyCrate, drawArrival, signalArrival } from './stage1.js';
 import {
   EnemyHomingMissile,
   drawSoftBeamCharge,
+  drawSweepWarning,
   drawSoftPlasmaBeam,
   SIEGE_AMBER_PALETTE,
 } from './stage2.js';
@@ -24,18 +25,30 @@ const HYDRA_MAGENTA_PALETTE = {
   beamMid: 'rgba(255, 120, 210, 0.86)',
 };
 
+// Both sweep bosses share the same pivot and angle in the warning, beam and
+// collision passes. The moving chevrons mark the side that is about to burn.
+const SWEEP_ANGLE = 0.26;
+
+function beamHeight(boss, height) {
+  const fade = clamp(boss.stateTimer * 4 / boss.beamDuration, 0, 1);
+  return Math.max(6, Math.round(height * fade * (0.92 + 0.1 * Math.sin(boss.age * 55))));
+}
+
+function collideBeam(world, boss, x, y, height, angle = 0) {
+  const p = world.player;
+  if (world.gameOver || p.isDying || p.invulnTimer > 0 || boss.stateTimer <= 0) return;
+  const dx = x - p.x, dy = y - p.y;
+  const along = dx * Math.cos(angle) + dy * Math.sin(angle);
+  const across = Math.abs(dx * Math.sin(angle) - dy * Math.cos(angle));
+  if (along > 0 && along < 520 && across <= 4 + beamHeight(boss, height) * 0.4) {
+    p.takeHit(p.x, p.y, 'bullet');
+  }
+}
+
 function countActiveMissiles(world) {
   let n = 0;
   for (const e of world.enemies) {
     if (!e.dead && e instanceof EnemyHomingMissile) n++;
-  }
-  return n;
-}
-
-function countActiveByClass(world, Cls) {
-  let n = 0;
-  for (const e of world.enemies) {
-    if (!e.dead && e instanceof Cls) n++;
   }
   return n;
 }
@@ -45,6 +58,9 @@ function countActiveByClass(world, Cls) {
  * rotation angle, and optional scale (sx, sy).
  */
 function transformHardpoint(ax, ay, lx, ly, rot = 0, sx = 1, sy = 1) {
+  // The sprite anchor is pixel-snapped before rotation in every render pass.
+  ax = Math.round(ax);
+  ay = Math.round(ay);
   const slx = lx * sx;
   const sly = ly * sy;
   if (rot === 0) return { x: ax + slx, y: ay + sly };
@@ -303,7 +319,8 @@ class HydraSentinelDrone {
     this.maxHp = 34;
     this.radius = 13;
     this.age = 0;
-    this.fireCd = 0.75 + Math.random() * 0.45;
+    this.fireCd = 1.05;
+    this.swimDelay = 0;
     this.burstLeft = 0;
     this.burstStep = 0;
     this.burstCd = 0;
@@ -347,7 +364,7 @@ class HydraSentinelDrone {
     const prevY = this.y;
     const spd = this.x > 330 ? 142 : this.x > 180 ? 86 : 155;
     this.x -= spd * dt;
-    this.y = clamp(this.baseY + Math.sin(this.age * 3.1) * 34 * this.swoopDir, 34, TRAIN_DECK_Y - 30);
+    this.y = clamp(this.baseY + Math.sin((this.age - this.swimDelay) * 2.7) * 38 * this.swoopDir, 34, TRAIN_DECK_Y - 30);
     this.vy = (this.y - prevY) / Math.max(0.001, dt);
 
     // Fires a curling 3-orb plasma whip-tendril from its front cyan/magenta plasma nozzle!
@@ -362,19 +379,22 @@ class HydraSentinelDrone {
     if (this.burstLeft > 0) {
       this.burstCd -= dt;
       if (this.burstCd <= 0) {
+        this.recoil = 2.6;
         const pitch = clamp(-this.vy * 0.0022, -0.28, 0.28);
         const swim = Math.sin(this.age * 8.5);
-        const sx = 1 + swim * 0.05;
-        const sy = 1 - swim * 0.04;
+        const sx = 0.975 + swim * 0.025;
+        const sy = 0.98 - swim * 0.02;
         const { lx, ly } = this.getMuzzleLocal(world);
         const muzzle = transformHardpoint(this.x + this.recoil, this.y, lx, ly, pitch, sx, sy);
-        const aim = Math.atan2(world.player.y - muzzle.y, world.player.x - muzzle.x);
-        const whipOff = Math.sin(this.burstStep * 1.1) * 0.16 * this.swoopDir;
+        // Commit the whole whip to the initial sightline. A single sidestep
+        // now dodges the tail of the burst instead of dragging it across you.
+        if (this.burstStep === 0) this.whipAim = Math.atan2(world.player.y - muzzle.y, world.player.x - muzzle.x);
+        const aim = this.whipAim;
+        const whipOff = (this.burstStep - 1) * 0.076 * this.swoopDir;
         const spdB = 132 + this.burstStep * 6;
         const shotColor = this.burstStep === 1 ? 'cyan' : 'magenta';
         this.lastShotColor = shotColor;
         this.muzzleFlash = 0.095;
-        this.recoil = 2.6;
         world.spawnEnemyBullet(
           muzzle.x,
           muzzle.y,
@@ -385,7 +405,7 @@ class HydraSentinelDrone {
         );
         this.burstStep++;
         this.burstLeft--;
-        this.burstCd = 0.09;
+        this.burstCd = 0.115;
       }
     }
 
@@ -401,8 +421,8 @@ class HydraSentinelDrone {
     const pitch = clamp(-this.vy * 0.0022, -0.28, 0.28);
     // Rhythmic squid-propulsion swimming pulse
     const swim = Math.sin(this.age * 8.5);
-    const sx = 1 + swim * 0.05;
-    const sy = 1 - swim * 0.04;
+    const sx = 0.975 + swim * 0.025;
+    const sy = 0.98 - swim * 0.02;
     const { lx, ly } = this.getMuzzleLocal(world);
     const canTelegraph = this.x < WIDTH - 12 && this.x > world.player.x + 30;
     const chargeFrac =
@@ -653,8 +673,8 @@ class HydraWheelDrone {
   }
 }
 
-// 3. Conduit Mechanical Dragon-Serpent: R-Type multi-part destructible armored serpent!
-// Each vertebra segment (6x 54 HP) AND the armored dragon head (165 HP) must be destroyed!
+// 3. Conduit serpent. A charge travels up the five armored links toward
+// the jaw. Blowing the lit link dumps that charge into nearby enemy fire.
 class ConduitTentacleSerpent {
   constructor(yBase = 96, amp = 34) {
     this.x = WIDTH + 34;
@@ -676,6 +696,23 @@ class ConduitTentacleSerpent {
     this.headRecoil = 0;
     this.mouthFlash = 0;
     this.dead = false;
+  }
+
+  chargedLink() {
+    // The last quarter-second belongs to the glowing mouth.
+    if (this.fireCd < 0.25 || this.fireCd > 1.3 || !this.segments.length) return -1;
+    return Math.min(this.segments.length - 1, Math.floor((this.fireCd - 0.25) * this.segments.length / 1.05));
+  }
+
+  discharge(seg, world) {
+    const radius = 96;
+    for (let i = world.enemyBullets.length - 1; i >= 0; i--) {
+      const b = world.enemyBullets[i];
+      if ((b.x - seg.x) ** 2 + (b.y - seg.y) ** 2 <= radius ** 2) world.eraseBullet(i, 'ice');
+    }
+    world.shockwaves.push({ x: seg.x, y: seg.y, r: 4, maxR: radius, life: 0.26, speed: 360, isCyan: true });
+    this.fireCd = 1.55;
+    audio.playArmorBreak();
   }
 
   getHeadAngle() {
@@ -720,7 +757,9 @@ class ConduitTentacleSerpent {
       if (seg.hp <= 0) {
         world.spawnExplosion(seg.x, seg.y, 13, false);
         world.partBreaks = (world.partBreaks || 0) + 1;
-        world.registerKill(seg.x, seg.y, 220, 'SEGMENT SHATTER');
+        const charged = hitSegIdx === this.chargedLink();
+        if (charged) this.discharge(seg, world);
+        world.registerKill(seg.x, seg.y, charged ? 440 : 220, charged ? 'SHORT CIRCUIT' : 'LINK');
         this.segments.splice(hitSegIdx, 1);
       }
     } else {
@@ -750,7 +789,7 @@ class ConduitTentacleSerpent {
     if (this.headRecoil > 0) this.headRecoil = Math.max(0, this.headRecoil - dt * 18);
     if (this.mouthFlash > 0) this.mouthFlash -= dt;
 
-    // Steady R-Type sinusoidal weave across the arena so player can systematically shatter each vertebra!
+    // Each link follows the same path with a short delay.
     this.x -= 74 * dt;
     this.y = clamp(this.baseY + Math.sin(this.age * 3.1) * this.amp, 32, TRAIN_DECK_Y - 26);
 
@@ -801,6 +840,29 @@ class ConduitTentacleSerpent {
     const segH = segSpr.height * 0.5;
     const tailW = tailSpr.width * 0.5;
     const tailH = tailSpr.height * 0.5;
+    const liveLink = this.chargedLink();
+    // The armature stays visible through the gaps between plated joints,
+    // especially at the steepest point in the serpent's turn.
+    if (this.segments.length) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(this.x, this.y);
+      for (const seg of this.segments) ctx.lineTo(seg.x, seg.y);
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = '#100e19';
+      ctx.stroke();
+      ctx.lineWidth = 4.5;
+      ctx.strokeStyle = '#48404a';
+      ctx.stroke();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#211e2a';
+      ctx.stroke();
+      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = '#a34945';
+      ctx.stroke();
+      ctx.restore();
+    }
     for (let i = this.segments.length - 1; i >= 0; i--) {
       const cur = this.segments[i];
       const prev = i === 0 ? { x: this.x, y: this.y } : this.segments[i - 1];
@@ -827,6 +889,20 @@ class ConduitTentacleSerpent {
           ctx.drawImage(segWm, Math.round(-dw / 2), Math.round(-dh / 2), dw, dh);
         }
       }
+      if (i === liveLink) {
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'lighter';
+        heatBloom(ctx, 0, 0, 14, '15,185,255', 0.94);
+        ctx.strokeStyle = '#84fbff';
+        ctx.lineWidth = 1.1;
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(-5, side * 4);
+          ctx.lineTo(-2, side * 7);
+          ctx.lineTo(3, side * 7);
+          ctx.stroke();
+        }
+      }
       ctx.restore();
     }
 
@@ -847,7 +923,7 @@ class ConduitTentacleSerpent {
       ctx.drawImage(headWm, Math.round(-hw / 2), Math.round(-hh / 2), hw, hh);
     }
     // Plasma throat charge swell & open-jaw discharge flash synced to the dragon's mouth!
-    drawPlasmaMuzzleFlare(ctx, -11.5, 3.5, chargeFrac, flashFrac, 'magenta', 5.2);
+    drawPlasmaMuzzleFlare(ctx, -13, 3.5, chargeFrac, flashFrac, 'magenta', 5.2);
     ctx.restore();
   }
 }
@@ -953,10 +1029,11 @@ class CitadelWhipTurret {
     const sh = spr.height * 0.5;
     const rx = Math.round(this.x + this.recoil);
 
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-    ctx.beginPath();
-    ctx.ellipse(rx, TRAIN_DECK_Y, 22, 2.5, 0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.save();
+    ctx.translate(rx, TRAIN_DECK_Y);
+    ctx.scale(1, 0.14);
+    heatBloom(ctx, 0, 0, 23, '0,0,0', 0.6);
+    ctx.restore();
 
     // Subtle hydraulic rock-back on recoil while base stays bolted to the deck
     ctx.save();
@@ -1031,6 +1108,7 @@ class MaelstromDiscCarrier {
     this.age = 0;
     this.discCd = 1.25;
     this.gunCd = 2.1;
+    this.bank = 0;
     this.volleyToggle = 0;
     this.recoil = 0;
     this.discFlash = 0;
@@ -1040,7 +1118,7 @@ class MaelstromDiscCarrier {
   }
 
   getBankTilt() {
-    return Math.cos(this.age * 1.95) * 0.075 + this.recoil * 0.022;
+    return this.bank + this.recoil * 0.012;
   }
 
   getSpriteSize(world) {
@@ -1085,6 +1163,10 @@ class MaelstromDiscCarrier {
 
     const { sw, sh } = this.getSpriteSize(world);
 
+    const attackTilt = Math.atan2(this.y + sh * 0.23 - world.player.y, Math.max(60, this.x - world.player.x));
+    const bank = this.gunCd <= 0.48 ? clamp(attackTilt, -0.36, 0.36) : Math.cos(this.age * 1.95) * 0.075;
+    this.bank += (bank - this.bank) * Math.min(1, dt * 9);
+
     // Front magnetic plasma ring launches rapidly spinning oval plasma discs!
     this.discCd -= dt;
     if (this.discCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 36) {
@@ -1116,9 +1198,8 @@ class MaelstromDiscCarrier {
       const tilt = this.getBankTilt();
       const gun = transformHardpoint(this.x + this.recoil, this.y, -sw * 0.24, sh * 0.23, tilt);
       const breach = transformHardpoint(this.x + this.recoil, this.y, -sw * 0.08, sh * 0.23, tilt);
-      const aim = Math.atan2(world.player.y - gun.y, world.player.x - gun.x);
-      for (const off of [-0.1, 0.1]) {
-        world.spawnEnemyBullet(gun.x, gun.y, Math.cos(aim + off) * 138, Math.sin(aim + off) * 138, 'tracer', 3.4);
+      for (const speed of [133, 150]) {
+        world.spawnEnemyBullet(gun.x, gun.y, -Math.cos(tilt) * speed, -Math.sin(tilt) * speed, 'tracer', 3.4);
       }
       if (world.casings) {
         for (let k = 0; k < 2; k++) {
@@ -1415,7 +1496,7 @@ function drawKrakenAnimated(ctx, img, sw, sh, age, isWhip) {
       srcH - syCut,
       x0 + lx,
       y0 + sh * domeCutV + dy,
-      w + 0.4,
+      w,
       sh * (1 - domeCutV)
     );
   }
@@ -1427,7 +1508,7 @@ function drawKrakenAnimated(ctx, img, sw, sh, age, isWhip) {
     const dy = krakenTentacleWaveY(u, age, isWhip);
     const sx = (lx / sw) * srcW;
     const sStripW = (w / sw) * srcW;
-    ctx.drawImage(img, sx, 0, sStripW, srcH, x0 + lx, y0 + dy, w + 0.4, sh);
+    ctx.drawImage(img, sx, 0, sStripW, srcH, x0 + lx, y0 + dy, w, sh);
   }
 }
 
@@ -1455,7 +1536,12 @@ class Kraken09MidBoss {
     this.recoil = 0;
     this.cycleCount = 0;
     this.enragedAnnounced = false;
-    this.liveTentacles = [];
+    this.clawTips = [
+      { ox: -44, oy: -4, u: 0.08 },
+      { ox: -36, oy: 11, u: 0.14 },
+      { ox: -40, oy: 23, u: 0.11 },
+      { ox: -20, oy: 30, u: 0.32 },
+    ];
     this.clawFlash = [0, 0, 0, 0];
     this.clawColor = ['magenta', 'magenta', 'magenta', 'magenta'];
     this.missileFlash = 0;
@@ -1472,6 +1558,12 @@ class Kraken09MidBoss {
   getHardpoint(ox, oy) {
     const pose = this.getPose();
     return transformHardpoint(pose.rx, pose.ry, ox, oy, pose.sway);
+  }
+
+  getClawTip(index) {
+    const tip = this.clawTips[index];
+    const whipping = this.state === 'whip' || this.state === 'lash';
+    return this.getHardpoint(tip.ox, tip.oy + krakenTentacleWaveY(tip.u, this.age, whipping));
   }
 
   getHpRatio() {
@@ -1531,20 +1623,6 @@ class Kraken09MidBoss {
       world.spawnSmoke(this.x + 14, this.y - 18, -42, -16, 5.2);
     }
 
-    // Exact hand-drawn magenta plasma claw coordinates on boss_kraken_core.jpg, synced to live raster-strip tentacle wave + pose!
-    const isWhip = this.state === 'whip' || this.state === 'lash';
-    const rawClaws = [
-      { ox: -44, oy: -4, u: 0.08 },
-      { ox: -36, oy: 11, u: 0.14 },
-      { ox: -40, oy: 23, u: 0.11 },
-      { ox: -20, oy: 30, u: 0.32 },
-    ];
-    this.clawTips = rawClaws.map((c) => {
-      const localY = c.oy + krakenTentacleWaveY(c.u, this.age, isWhip);
-      const wp = this.getHardpoint(c.ox, localY);
-      return { x: wp.x, y: wp.y, ox: c.ox, oy: c.oy, localY, u: c.u };
-    });
-
     this.stateTimer -= dt;
 
     if (this.state === 'enter') {
@@ -1571,7 +1649,7 @@ class Kraken09MidBoss {
         const spd = enraged ? 132 : 122;
         for (let k = 0; k < 2; k++) {
           const clawIdx = k === 0 ? 0 : 2;
-          const tip = this.clawTips[clawIdx];
+          const tip = this.getClawTip(clawIdx);
           const shotColor = k === 0 ? 'magenta' : 'cyan';
           this.clawFlash[clawIdx] = 0.14;
           this.clawColor[clawIdx] = shotColor;
@@ -1629,25 +1707,12 @@ class Kraken09MidBoss {
       const frac = clamp(elapsed / this.beamDuration, 0, 1);
       const sweepFrac = clamp((frac - 0.16) / 0.84, 0, 1);
       const sweepDir = this.beamSweepDir || 1;
-      this.beamSweep = sweepFrac * 0.26 * sweepDir;
+      this.beamSweep = sweepFrac * SWEEP_ANGLE * sweepDir;
 
       const muzzle = this.getHardpoint(-24, -4);
       const muzzleX = muzzle.x;
       const muzzleY = muzzle.y;
-      const beamAng = Math.PI + this.beamSweep;
-      const dirX = Math.cos(beamAng);
-      const dirY = Math.sin(beamAng);
-
-      const p = world.player;
-      if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
-        const vx = p.x - muzzleX;
-        const vy = p.y - muzzleY;
-        const proj = vx * dirX + vy * dirY;
-        if (proj > 0 && proj < 520) {
-          const perp = Math.abs(vx * -dirY + vy * dirX);
-          if (perp <= 13) p.takeHit(p.x, p.y, 'bullet');
-        }
-      }
+      collideBeam(world, this, muzzleX, muzzleY, 24, this.beamSweep);
 
       if (this.stateTimer <= 0) {
         this.beamSweep = 0;
@@ -1664,16 +1729,17 @@ class Kraken09MidBoss {
       this.y += (ty - this.y) * Math.min(1, dt * 2.8);
 
       this.lashCd -= dt;
-      if (!this.lashLocked && this.lashCount === 0 && this.lashCd <= 0.32) {
+      if (!this.lashLocked && this.lashCount < (enraged ? 3 : 2) && this.lashCd <= 0.32) {
         this.lashLocked = true;
         audio.playMissileLock?.();
       }
       if (this.lashCd <= 0) {
         this.lashCd = enraged ? 0.68 : 0.82;
         this.lashCount++;
+        this.lashLocked = false;
         // Alternating wide 5-way claw plasma spread from its 4 hand-drawn magenta claws + homing seekers!
         const clawIdx = this.lashCount % this.clawTips.length;
-        const tip = this.clawTips[clawIdx];
+        const tip = this.getClawTip(clawIdx);
         this.clawFlash[clawIdx] = 0.18;
         this.clawColor[clawIdx] = 'magenta';
         const aim = Math.atan2(world.player.y - tip.y, world.player.x - tip.x);
@@ -1713,10 +1779,10 @@ class Kraken09MidBoss {
     // Central plasma cannon telegraph / sweeping beam
     if (this.state === 'beam_charge') {
       const frac = 1 - clamp(this.stateTimer / 1.05, 0, 1);
+      drawSweepWarning(ctx, muzzleX, muzzleY, SWEEP_ANGLE * (this.beamSweepDir || 1), frac, this.age, HYDRA_MAGENTA_PALETTE);
       drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, this.stateTimer <= 0.4, this.age, HYDRA_MAGENTA_PALETTE);
     } else if (this.state === 'beam_fire') {
-      const ratio = clamp(this.stateTimer / this.beamDuration, 0, 1);
-      const beamH = Math.max(6, Math.round(24 * Math.min(1, ratio * 4.0) * (0.92 + 0.1 * Math.sin(this.age * 55))));
+      const beamH = beamHeight(this, 24);
       drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, this.age, HYDRA_MAGENTA_PALETTE, this.beamSweep);
     }
 
@@ -1776,7 +1842,7 @@ class Kraken09MidBoss {
 
     // Dorsal seeker launcher lock-on glint & launch flash
     const dorsalLock =
-      this.state === 'lash' && this.lashCount === 0 && this.lashCd > 0 && this.lashCd <= 0.32
+      this.state === 'lash' && this.lashLocked && this.lashCd > 0 && this.lashCd <= 0.32
         ? 1 - clamp(this.lashCd / 0.32, 0, 1)
         : 0;
     const mFlash = this.missileFlash > 0 ? clamp(this.missileFlash / 0.18, 0, 1) : 0;
@@ -1822,7 +1888,7 @@ function computeHydraWallLayout(world, progress, time = 0, firing = false, upper
   // Smooth cubic ease-out slide into the right edge of the Inner Reactor Chamber
   const ease = 1 - Math.pow(1 - clamp(progress, 0, 1), 3);
   const targetX = WIDTH - wallW + 38; // Tuck extra outer piping flush off right edge
-  const wallX = targetX + (1 - ease) * (wallW + 24);
+  const wallX = Math.round(targetX + (1 - ease) * (wallW + 24));
   const wallY = Math.round(20 + (TRAIN_DECK_Y - 18 - wallH) * 0.5);
   const claws = [
     { x: wallX + wallW * 0.223, y: wallY + wallH * 0.155 + hydraWallWaveY(0.223, false, time, firing, upperDamp) }, // Top claw
@@ -1875,9 +1941,9 @@ function drawHydraWallAnimated(ctx, wall, time, firing) {
     const dyBot = hydraWallWaveY(u, true, time, firing, wall.lowerDamp ?? 1.0);
 
     // Upper pair
-    ctx.drawImage(img, sx, 0, sStripW, halfH, wx + lx, wy + dyTop, w + 0.4, logicalHalfH);
+    ctx.drawImage(img, sx, 0, sStripW, halfH, wx + lx, wy + dyTop, w, logicalHalfH);
     // Lower pair
-    ctx.drawImage(img, sx, halfH, sStripW, srcH - halfH, wx + lx, wy + logicalHalfH + dyBot, w + 0.4, logicalHalfH);
+    ctx.drawImage(img, sx, halfH, sStripW, srcH - halfH, wx + lx, wy + logicalHalfH + dyBot, w, logicalHalfH);
   }
 }
 
@@ -1902,7 +1968,9 @@ class ValkyrieXHydraBoss {
     this.state = 'enter'; // 'enter' | 'rifle_dash' | 'tentacle_whip' | 'beam_charge' | 'beam_fire'
     this.stateTimer = 1.65;
     this.rifleCd = 0.35;
-    this.rifleBurst = 0;
+    this.rifleTilt = 0;
+    this.dashIndex = 0;
+    this.dashLocked = false;
     this.whipCd = 0.2;
     this.whipStep = 0;
     this.dashCd = 1.5;
@@ -1924,13 +1992,15 @@ class ValkyrieXHydraBoss {
     return {
       rx: this.x + this.recoil,
       ry: this.y + Math.sin(this.age * 6.0) * 1.8,
-      bankTilt: clamp(dyVel * 0.0042, -0.2, 0.2) + this.recoil * 0.012,
+      bankTilt: this.state === 'rifle_dash' ? this.rifleTilt
+        : this.state === 'beam_charge' || this.state === 'beam_fire' ? 0
+        : clamp(dyVel * 0.0042, -0.2, 0.2) + this.recoil * 0.012,
     };
   }
 
   getHardpoint(ox, oy) {
     const pose = this.getPose();
-    return transformHardpoint(pose.rx, pose.ry, ox, oy, pose.bankTilt);
+    return transformHardpoint(pose.rx, pose.ry, ox, oy, pose.bankTilt, this.squashX, this.squashY);
   }
 
   getHpRatio() {
@@ -2072,24 +2142,31 @@ class ValkyrieXHydraBoss {
     } else if (this.state === 'rifle_dash') {
       // Athletic mech-vs-mech aerial repositioning + twin-rail rifle bursts + seeker missile
       this.dashCd -= dt;
+      const angle = Math.atan2(this.y + 4 - world.player.y, Math.max(60, this.x - world.player.x));
+      this.rifleTilt += (clamp(angle, -0.45, 0.45) - this.rifleTilt) * Math.min(1, dt * 11);
+      if (this.dashCd <= 0.32 && !this.dashLocked && this.dashCd <= this.stateTimer && countActiveMissiles(world) < 2) {
+        this.dashLocked = true;
+        audio.playMissileLock?.();
+      }
       if (this.dashCd <= 0) {
         this.dashCd = this.phase === 2 ? 1.15 : 1.45;
-        this.targetX = 272 + Math.random() * 64;
-        this.targetY = clamp(world.player.y + (Math.random() < 0.5 ? -44 : 44), 52, TRAIN_DECK_Y - 38);
+        const high = this.dashIndex++ % 2 === 0;
+        this.targetX = high ? 286 : 328;
+        this.targetY = clamp(world.player.y + (high ? -56 : 56), 52, TRAIN_DECK_Y - 38);
         // Snappy rival ace jet-dash stretch, thruster surge & amber cockpit lock-on glint!
-        this.squashX = 1.12;
+        this.squashX = 1.0;
         this.squashY = 0.90;
         this.dashBurst = 0.30;
         this.visorGlint = 0.28;
-        if (countActiveMissiles(world) < 2) {
+        if (this.dashLocked && countActiveMissiles(world) < 2) {
           this.missileFlash = 0.18;
           const pod = this.getHardpoint(14, -19);
-          audio.playMissileLock?.();
-          world.enemies.push(new EnemyHomingMissile(pod.x, pod.y, Math.PI + 0.55));
+          world.enemies.push(new EnemyHomingMissile(pod.x, pod.y, Math.PI + 0.55 + this.rifleTilt));
           world.spawnSmoke(pod.x, pod.y, -14, -22, 4.0, true);
           world.spawnSmoke(pod.x + 2, pod.y - 2, -8, -14, 3.0, false);
           audio.playMissileLaunch();
         }
+        this.dashLocked = false;
       }
 
       this.rifleCd -= dt;
@@ -2098,17 +2175,18 @@ class ValkyrieXHydraBoss {
         this.recoil = 4.6;
         this.muzzleFlash = 0.12;
         this.squashX = 0.93;
-        this.squashY = 1.07;
+        this.squashY = 1.0;
         const muzzle = this.getHardpoint(-40, 4);
         const breach = this.getHardpoint(-12, 4);
-        const aim = Math.atan2(world.player.y - muzzle.y, world.player.x - muzzle.x);
-        // Twin-rail rifle fires crisp 3-shot aimed tracer bursts + ejects brass casings!
-        for (const off of [-0.16, 0, 0.16]) {
+        // The entire rig pitches before release. Spacing along the barrel
+        // axis creates a three-round burst with one committed dodge lane.
+        const aim = Math.PI + this.rifleTilt;
+        for (const speed of [135, 155, 178]) {
           world.spawnEnemyBullet(
             muzzle.x,
             muzzle.y,
-            Math.cos(aim + off) * 148,
-            Math.sin(aim + off) * 148,
+            Math.cos(aim) * speed,
+            Math.sin(aim) * speed,
             'tracer',
             3.5
           );
@@ -2146,27 +2224,7 @@ class ValkyrieXHydraBoss {
         this.whipCd = this.phase === 2 ? 0.21 : 0.25;
         this.whipStep++;
         const wall = this.director?.getHydraWallLayout?.(world);
-        if (wall && wall.claws.length === 4) {
-          const wave = Math.sin(this.whipStep * 0.44) * 0.56;
-          const spd = this.phase === 2 ? 128 : 118;
-          // Alternate between outer pair (claws 0 & 3) and inner pair (claws 1 & 2) for readable weaving lanes!
-          const pair = this.whipStep % 2 === 0 ? [0, 3] : [1, 2];
-          for (let k = 0; k < 2; k++) {
-            const clawIdx = pair[k];
-            const tip = wall.claws[clawIdx];
-            const shotColor = k === 0 ? 'magenta' : 'cyan';
-            this.director?.triggerHydraClawFlash?.(clawIdx, shotColor, 0.16);
-            const ang = Math.PI + (k === 0 ? 0.16 + wave : -0.16 - wave);
-            world.spawnEnemyBullet(
-              tip.x,
-              tip.y,
-              Math.cos(ang) * spd,
-              Math.sin(ang) * spd,
-              shotColor,
-              3.5
-            );
-          }
-        }
+        if (wall) this.director.fireHydraRibbon(world, wall, this.whipStep, this.phase === 2);
       }
 
       if (this.stateTimer <= 0) {
@@ -2196,7 +2254,7 @@ class ValkyrieXHydraBoss {
         this.stateTimer = this.beamDuration;
         this.recoil = 7.0;
         this.squashX = 0.86;
-        this.squashY = 1.14;
+        this.squashY = 1.0;
         audio.playSiegeFire?.(this.beamDuration);
         world.addShake(9.0, -1, 0);
         world.triggerFlash(0.24, '#ffd080');
@@ -2205,12 +2263,8 @@ class ValkyrieXHydraBoss {
       const muzzle = this.getHardpoint(-40, 4);
       const muzzleX = muzzle.x;
       const muzzleY = muzzle.y;
-      const p = world.player;
-      if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
-        if (p.x < muzzleX && Math.abs(p.y - muzzleY) <= 15) {
-          p.takeHit(p.x, muzzleY, 'bullet');
-        }
-      }
+      collideBeam(world, this, muzzleX, muzzleY, 24);
+
       if (this.stateTimer <= 0) {
         this.lockedBeamY = null;
         this.state = 'rifle_dash';
@@ -2246,12 +2300,11 @@ class ValkyrieXHydraBoss {
     }
 
     // Phase 2 Rival Charged Rail-Laser Telegraph / Beam from twin-rail rifle muzzle
-    if (this.state === 'beam_charge') {
+    if (this.dyingTimer <= 0 && this.state === 'beam_charge') {
       const frac = 1 - clamp(this.stateTimer / 1.0, 0, 1);
       drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, this.stateTimer <= 0.38, this.age, SIEGE_AMBER_PALETTE);
-    } else if (this.state === 'beam_fire') {
-      const ratio = clamp(this.stateTimer / this.beamDuration, 0, 1);
-      const beamH = Math.max(6, Math.round(24 * Math.min(1, ratio * 4.0) * (0.92 + 0.1 * Math.sin(this.age * 55))));
+    } else if (this.dyingTimer <= 0 && this.state === 'beam_fire') {
+      const beamH = beamHeight(this, 24);
       drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, this.age, SIEGE_AMBER_PALETTE, 0);
     }
 
@@ -2319,6 +2372,9 @@ class ValkyrieXHydraBoss {
       drawBallisticMuzzleFlash(ctx, world, -40, 4, clamp(this.muzzleFlash / 0.12, 0, 1), 0.44);
     }
 
+    if (this.dashLocked && this.state === 'rifle_dash') {
+      drawPlasmaMuzzleFlare(ctx, 14, -19, 1 - clamp(this.dashCd / 0.32, 0, 1), 0, 'crimson', 5.2);
+    }
     // Shoulder seeker missile pod launch flash!
     if (this.missileFlash > 0) {
       drawPlasmaMuzzleFlare(ctx, 14, -19, 0, clamp(this.missileFlash / 0.18, 0, 1), 'amber', 5.2);
@@ -2364,6 +2420,7 @@ class HydraCoreWallBoss {
     this.salvoCount = 0;
     this.beamDuration = 1.35;
     this.beamSweep = 0;
+    this.beamSweepDir = 1;
     this.cycleCount = 0;
 
     // 4 independently destructible tentacle claws (active in Stage 2/2 once core shield shatters!)
@@ -2438,6 +2495,17 @@ class HydraCoreWallBoss {
     return false;
   }
 
+  breakClaw(world, claw) {
+    claw.hp = 0;
+    claw.alive = false;
+    const debris = this.director.severHydraClaw(world, claw.idx);
+    if (debris) {
+      world.spawnDebrisSprite(debris, claw.x, claw.y, -72 - Math.random() * 35, claw.idx < 2 ? -95 : -45, 0.5);
+    }
+    world.spawnExplosion(claw.x, claw.y, 20, true, false);
+    world.spawnSparks(claw.stumpX, claw.stumpY, 12, PALETTE.c2, -80, (Math.random() - 0.5) * 90);
+  }
+
   takeDamage(dmg, world, heavy = false, hx = null, hy = null) {
     if (this.dead || this.dyingTimer > 0) return;
 
@@ -2476,25 +2544,10 @@ class HydraCoreWallBoss {
         // Bleed 15% structural damage into the core so breaking claws still progresses the main bar!
         this.hp = Math.max(1, this.hp - dmg * 0.15);
         if (hitClaw.hp <= 0) {
-          hitClaw.hp = 0;
-          hitClaw.alive = false;
-          // Physically shear the pixel-art claw off the Hydra Wall canvas and launch it tumbling as debris!
-          const severedChunk = this.director?.severHydraClaw?.(world, hitClaw.idx);
-          if (severedChunk && world.spawnDebrisSprite) {
-            world.spawnDebrisSprite(
-              severedChunk,
-              hitClaw.x,
-              hitClaw.y,
-              -72 - Math.random() * 35,
-              hitClaw.idx < 2 ? -95 : -45,
-              0.5
-            );
-          }
+          this.breakClaw(world, hitClaw);
           audio.playArmorBreak();
           world.triggerHitstop(2);
           world.triggerFlash(0.22, '#ff80d0');
-          world.spawnExplosion(hitClaw.x, hitClaw.y, 20, true, false);
-          world.spawnSparks(hitClaw.stumpX, hitClaw.stumpY, 12, PALETTE.c2, -80, (Math.random() - 0.5) * 90);
           world.partBreaks = (world.partBreaks || 0) + 1;
           world.registerKill(hitClaw.x, hitClaw.y, 2500, 'CLAW SEVERED!');
           // If all 4 claws are destroyed, trigger desperate Core Meltdown immediately!
@@ -2584,6 +2637,11 @@ class HydraCoreWallBoss {
 
     if (this.dyingTimer > 0) {
       this.dyingTimer -= dt;
+      // Blow the outer couplings, then the two inner ones. Only claws
+      // actually destroyed by the player earn part breaks and bonus points.
+      for (const c of this.claws) {
+        if (c.alive && this.dyingTimer <= 2.02 - [0, 2, 3, 1][c.idx] * 0.33) this.breakClaw(world, c);
+      }
       this.dyingBlastCd -= dt;
       if (this.director) this.director.hydraWallFiring = false;
       if (this.dyingBlastCd <= 0) {
@@ -2598,6 +2656,9 @@ class HydraCoreWallBoss {
       if (this.dyingTimer <= 0) {
         this.dead = true;
         world.cancelEnemyBullets(100);
+        world.triggerFlash(0.42, '#fff4bc');
+        world.addShake(9.5, -1, 0);
+        world.spawnSparks(this.x - 8, this.y, 26, PALETTE.y3, -140, -30);
         world.spawnExplosion(this.x, this.y, 34, true);
         world.registerKill(this.x, this.y, 25000, 'HYDRA CORE DESTROYED!');
         world.clearTime = world.stageTime;
@@ -2628,43 +2689,19 @@ class HydraCoreWallBoss {
       if (this.whipCd <= 0) {
         this.whipCd = aliveCount === 0 ? 0.38 : enraged ? 0.19 : 0.23;
         this.whipStep++;
-        if (wall && wall.claws.length === 4) {
-          const wave = Math.sin(this.whipStep * 0.46) * 0.58;
-          const spd = enraged ? 132 : 122;
-          const pair = this.whipStep % 2 === 0 ? [0, 3] : [1, 2];
-          let firedAny = false;
-          for (let k = 0; k < 2; k++) {
-            const clawIdx = pair[k];
-            if (!this.claws[clawIdx].alive) continue;
-            firedAny = true;
-            const tip = wall.claws[clawIdx];
-            const shotColor = k === 0 ? 'magenta' : 'cyan';
-            this.director?.triggerHydraClawFlash?.(clawIdx, shotColor, 0.16);
-            const ang = Math.PI + (k === 0 ? 0.16 + wave : -0.16 - wave);
+        if (wall && !this.director.fireHydraRibbon(world, wall, this.whipStep, enraged)) {
+          // A destroyed pair opens a longer breather between the eye's fans.
+          const aim = Math.atan2(world.player.y - this.y, world.player.x - (this.x - 16));
+          const spread = aliveCount === 0 ? [-0.42, -0.21, 0, 0.21, 0.42] : [-0.22, 0, 0.22];
+          const speed = enraged ? 140 : 130;
+          for (const off of spread) {
             world.spawnEnemyBullet(
-              tip.x,
-              tip.y,
-              Math.cos(ang) * spd,
-              Math.sin(ang) * spd,
-              shotColor,
-              3.5
+              this.x - 16, this.y,
+              Math.cos(aim + off) * speed, Math.sin(aim + off) * speed,
+              this.whipStep % 2 === 0 ? 'magenta' : 'cyan', 3.5
             );
           }
-          // If the active claw pair is severed (or all 4 severed), the molten reactor eye fires direct desperate bursts!
-          if (!firedAny) {
-            const aim = Math.atan2(world.player.y - this.y, world.player.x - (this.x - 16));
-            const spread = aliveCount === 0 ? [-0.36, -0.18, 0, 0.18, 0.36] : [-0.22, 0, 0.22];
-            for (const off of spread) {
-              world.spawnEnemyBullet(
-                this.x - 16,
-                this.y,
-                Math.cos(aim + off) * (spd + 8),
-                Math.sin(aim + off) * (spd + 8),
-                this.whipStep % 2 === 0 ? 'magenta' : 'cyan',
-                3.5
-              );
-            }
-          }
+          this.whipCd = Math.max(this.whipCd, 0.46);
         }
       }
       if (this.stateTimer <= 0) {
@@ -2761,24 +2798,11 @@ class HydraCoreWallBoss {
       const frac = clamp(elapsed / this.beamDuration, 0, 1);
       const sweepFrac = clamp((frac - 0.16) / 0.84, 0, 1);
       const sweepDir = this.beamSweepDir || 1;
-      this.beamSweep = sweepFrac * 0.26 * sweepDir;
+      this.beamSweep = sweepFrac * SWEEP_ANGLE * sweepDir;
 
       const muzzleX = this.x - 16;
       const muzzleY = this.y;
-      const beamAng = Math.PI + this.beamSweep;
-      const dirX = Math.cos(beamAng);
-      const dirY = Math.sin(beamAng);
-
-      const p = world.player;
-      if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
-        const vx = p.x - muzzleX;
-        const vy = p.y - muzzleY;
-        const proj = vx * dirX + vy * dirY;
-        if (proj > 0 && proj < 520) {
-          const perp = Math.abs(vx * -dirY + vy * dirX);
-          if (perp <= 15) p.takeHit(p.x, p.y, 'bullet');
-        }
-      }
+      collideBeam(world, this, muzzleX, muzzleY, 28, this.beamSweep);
 
       if (this.stateTimer <= 0) {
         this.beamSweep = 0;
@@ -2792,9 +2816,9 @@ class HydraCoreWallBoss {
 
   render(ctx, world) {
     const wall = this.director?.getHydraWallLayout?.(world);
-    if (!wall) return;
-    const cx = Math.round(wall.core.x);
-    const cy = Math.round(wall.core.y);
+    if (!wall || this.dyingTimer > 0) return;
+    const cx = wall.core.x;
+    const cy = wall.core.y;
 
     // 1. Invulnerable Energy Shield Dome over the molten reactor eye while Valkyrie-X is alive!
     if (this.shielded && wall.ease > 0.25) {
@@ -2929,10 +2953,10 @@ class HydraCoreWallBoss {
     const muzzleY = cy;
     if (this.state === 'beam_charge') {
       const frac = 1 - clamp(this.stateTimer / 1.05, 0, 1);
+      drawSweepWarning(ctx, muzzleX, muzzleY, SWEEP_ANGLE * (this.beamSweepDir || 1), frac, this.age, SIEGE_AMBER_PALETTE);
       drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, this.stateTimer <= 0.4, this.age, SIEGE_AMBER_PALETTE);
     } else if (this.state === 'beam_fire') {
-      const ratio = clamp(this.stateTimer / this.beamDuration, 0, 1);
-      const beamH = Math.max(6, Math.round(28 * Math.min(1, ratio * 4.0) * (0.92 + 0.1 * Math.sin(this.age * 55))));
+      const beamH = beamHeight(this, 28);
       drawSoftPlasmaBeam(ctx, muzzleX, muzzleY, beamH, this.age, SIEGE_AMBER_PALETTE, this.beamSweep);
     }
   }
@@ -2942,27 +2966,511 @@ class HydraCoreWallBoss {
 // STAGE 3 DIRECTOR: "REACTOR CITADEL"
 // =========================================================
 
+// A turbine is built once at the same 2x density as the game. Its pressure
+// housing stays bolted to the wall while the impeller spins behind the ribs.
+const FURNACE = ['#491526', '#a52b21', '#f45826', '#ffb24e', '245,67,18'];
+const COOLANT = ['#14204d', '#174374', '#158097', '#63d4cb', '15,150,224'];
+const BREACH = ['#42103a', '#8d1b52', '#dc345b', '#ff8869', '225,24,98'];
+
+function machinePlate(w, h, paint) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w * 2;
+  canvas.height = h * 2;
+  const g = canvas.getContext('2d');
+  g.scale(2, 2);
+  g.translate(w / 2, h / 2);
+  paint(g);
+  return canvas;
+}
+
+function heatBloom(g, x, y, radius, rgb, alpha) {
+  const glow = g.createRadialGradient(x, y, 0, x, y, radius);
+  glow.addColorStop(0, 'rgba(' + rgb + ',' + alpha + ')');
+  glow.addColorStop(1, 'rgba(' + rgb + ',0)');
+  g.fillStyle = glow;
+  g.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+}
+
+function buildTurbine(colors, sprites) {
+  const [coal, red, hot, light] = colors;
+  const steel = '#30283b', black = '#0c0c19', edge = '#654454';
+  const circumference = Math.PI * 2;
+  const blade = (g, fill, points) => {
+    g.fillStyle = fill;
+    g.beginPath();
+    g.moveTo(points[0], points[1]);
+    for (let i = 2; i < points.length; i += 2) g.lineTo(points[i], points[i + 1]);
+    g.closePath();
+    g.fill();
+  };
+  const ring = (g, r, width, color) => {
+    g.beginPath();
+    g.arc(0, 0, r, 0, circumference);
+    g.lineWidth = width;
+    g.strokeStyle = color;
+    g.stroke();
+  };
+  const impeller = machinePlate(202, 202, (g) => {
+    const furnace = g.createRadialGradient(0, 0, 22, 0, 0, 100);
+    furnace.addColorStop(0, coal);
+    furnace.addColorStop(0.29, red);
+    furnace.addColorStop(0.82, hot);
+    furnace.addColorStop(1, coal);
+    g.fillStyle = furnace;
+    g.beginPath();
+    g.arc(0, 0, 98, 0, circumference);
+    g.fill();
+    for (let i = 0; i < 28; i++) {
+      g.rotate(circumference / 28);
+      blade(g, black, [21,-4, 52,-2, 77,6, 95,21, 89,32, 66,17, 43,6, 21,4]);
+      blade(g, coal, [47,1, 75,7, 90,20, 88,23, 70,11]);
+      blade(g, light, [62,1, 77,5, 93,18, 91,18, 75,6]);
+      blade(g, red, [45,4, 64,8, 68,11, 52,7]);
+    }
+    ring(g, 78, 1, red);
+    ring(g, 49, 1, black);
+    ring(g, 47, 1, hot);
+  });
+  const stator = machinePlate(276, 276, (g) => {
+    // Offset cast-iron ribs, stacked bearing races, bolted segmented shroud.
+    for (const [r, w, col] of [[104,26,black],[115,2,steel],[108,9,coal],[106,1,edge],
+        [99,2,steel],[94,2,hot],[91,2,black],[85,0.8,red],[63,4,black],[61,1,hot]]) {
+      ring(g, r, w, col);
+    }
+    for (let i = 0; i < 16; i++) {
+      g.rotate(circumference / 16);
+      blade(g, black, [88,-12, 119,-21, 127,-16, 127,11, 113,15, 91,8]);
+      blade(g, steel, [93,-10, 114,-16, 121,-14, 121,7, 115,11, 95,7]);
+      blade(g, edge, [93,-10, 114,-16, 121,-14, 115,-14, 94,-8]);
+      blade(g, '#191728', [102,-7, 119,-11, 119,4, 112,7, 102,4]);
+      blade(g, i % 4 === 0 ? light : red, [95,-7, 98,-8, 98,5, 95,4]);
+      for (let j = 0; j < 4; j++) {
+        blade(g, '#493142', [104+j*3,-5, 105+j*3,-5, 105+j*3,4, 104+j*3,4]);
+      }
+      if (i % 2 === 0) {
+        blade(g, black, [23,-5, 67,-7, 86,-10, 98,-7, 98,7, 65,4, 20,5]);
+        blade(g, steel, [38,-3, 89,-7, 89,3, 36,1]);
+        blade(g, red, [35,-4, 86,-8, 82,-6, 36,-3]);
+        blade(g, black, [44,-2, 85,-4, 85,1, 44,0]);
+        blade(g, hot, [73,-3, 84,-3, 84,-2, 73,-2]);
+      }
+    }
+    ring(g, 22, 42, black);
+    ring(g, 39, 2, red);
+    ring(g, 35, 4, steel);
+    ring(g, 29, 3, edge);
+    ring(g, 26, 2, coal);
+    ring(g, 22, 3, hot);
+    ring(g, 19, 1, light);
+    for (let i = 0; i < 12; i++) {
+      g.rotate(circumference / 12);
+      blade(g, black, [23,-3, 33,-5, 37,-3, 37,3, 23,3]);
+      blade(g, steel, [26,-2, 34,-3, 34,2, 26,2]);
+      blade(g, red, [30,-1, 32,-1, 32,1, 30,1]);
+    }
+    // The factory's own steel, bolts and paint wear show through the frame.
+    // Shade the metal now so there is no compositing cost during play.
+    const wall = sprites?.bossHydraWall;
+    if (wall) {
+      g.save();
+      g.globalCompositeOperation = 'source-atop';
+      g.globalAlpha = 0.45;
+      for (let i = 0; i < 16; i++) {
+        g.rotate(circumference / 16);
+        g.drawImage(wall, wall.width - 77, 0, 74, 86, 92, -21, 37, 43);
+        if (i % 2 === 0) g.drawImage(wall, wall.width - 121, 224, 118, 24, 33, -7, 59, 12);
+      }
+      g.globalAlpha = 0.25;
+      g.drawImage(wall, wall.width - 180, 6, 170, 170, -42.5, -42.5, 85, 85);
+      g.restore();
+    }
+    for (let i = 0; i < 16; i++) {
+      g.rotate(circumference / 16);
+      for (const dy of [-12, 7]) {
+        g.fillStyle = black;
+        g.fillRect(114, dy, 3, 3);
+        g.fillStyle = '#826757';
+        g.fillRect(114.5, dy, 2, 1);
+      }
+      blade(g, '#826757', [120,-13, 121,-13, 121,5, 120,7]);
+      blade(g, red, [90,-9, 92,-10, 92,7, 90,7]);
+    }
+    // Central stack of partially open louvers.
+    for (let i = -3; i <= 3; i++) {
+      const d = Math.round(Math.sqrt(16 - i * i) * 4);
+      const y = i * 4;
+      blade(g, i < 0 ? red : hot, [-d,y, d,y, d-1,y+2, -d+1,y+2]);
+      blade(g, edge, [-d,y+2, d,y+2, d-1,y+3, -d+1,y+3]);
+      g.fillStyle = light;
+      g.fillRect(-d + 2, y + 1, d * 1.4, 0.5);
+    }
+  });
+  return { impeller, stator };
+}
+
+// Foreshadow Kraken in the coolant vaults. These silhouettes hang *behind*
+// the glass, with hoses, moving caustics and a cold light from the footplate.
+function buildIncubator(sprites) {
+  return machinePlate(154, 238, (g) => {
+    const glass = g.createLinearGradient(-62, 0, 62, 0);
+    for (const [position, color] of [
+      [0, '#071626'], [0.04, '#1a6580'], [0.1, '#082338'], [0.4, '#13455a'],
+      [0.64, '#124157'], [0.9, '#0a2137'], [0.97, '#1f6986'], [1, '#050e21'],
+    ]) glass.addColorStop(position, color);
+    g.fillStyle = glass;
+    g.fillRect(-62, -89, 124, 178);
+    heatBloom(g, 0, 69, 115, '17,171,184', 0.83);
+    const bg = sprites?.bgReactorCitadel;
+    const collar = sprites?.citadelCeiling;
+    for (const sign of [-1, 1]) {
+      g.save();
+      g.scale(sign, sign);
+      if (bg) g.drawImage(bg, 330, 0, 30, 500, -77, -116, 15, 232);
+      if (collar) g.drawImage(collar, 6, 0, 300, collar.height, -75, -103, 150, collar.height / 2);
+      g.fillStyle = '#061220';
+      g.fillRect(-65, -84, 130, 7);
+      g.fillStyle = '#36798a';
+      g.fillRect(-61, -80, 122, 1);
+      for (let i = -4; i <= 4; i++) {
+        g.fillStyle = i % 2 ? '#61d3c8' : '#187e96';
+        g.fillRect(i * 13 - 4, -80, 8, 1);
+      }
+      g.restore();
+    }
+  });
+}
+
+function drawIncubators(ctx, director, world) {
+  if (!director.incubator) director.incubator = buildIncubator(world.sprites);
+  const specimen = world.sprites?.bossKrakenCore;
+  const spacing = 235;
+  const distance = director.hallDistance;
+  for (let x = 92 - distance % spacing; x < WIDTH + 85; x += spacing) {
+    if (x < -85) continue;
+    const slot = Math.round((x + distance - 92) / spacing);
+    const occupied = specimen && slot % 3 !== 0;
+    const t = director.hydraWallTime + slot * 1.7;
+    ctx.save();
+    ctx.translate(Math.round(x), 118);
+    ctx.drawImage(director.incubator, -77, -119, 154, 238);
+    for (let j = 0; j < 5; j++) {
+      const d = (j - 2) * 21;
+      ctx.beginPath();
+      ctx.moveTo(d, -78);
+      const endX = occupied ? 2 : d * 0.77 + Math.sin(t + j) * 6;
+      const endY = occupied ? 7 : -31 + Math.sin(t + j * 2) * 13;
+      ctx.bezierCurveTo(d * 1.3, -34, d * 0.42, -48 + Math.sin(t) * 4, endX, endY);
+      ctx.lineWidth = j % 2 ? 5 : 3;
+      ctx.strokeStyle = '#071e2c';
+      ctx.stroke();
+      ctx.lineWidth = 0.6;
+      ctx.strokeStyle = '#337081';
+      ctx.stroke();
+      if (!occupied) {
+        ctx.fillStyle = '#0b1527';
+        ctx.fillRect(Math.round(endX) - 3, Math.round(endY) - 2, 6, 7);
+        ctx.fillStyle = '#335069';
+        ctx.fillRect(Math.round(endX) - 2, Math.round(endY), 4, 1);
+      }
+    }
+    if (occupied) {
+      ctx.save();
+      ctx.translate(0, Math.round(Math.sin(t * 1.6) * 5));
+      if (slot % 2) ctx.scale(-1, 1);
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.drawImage(specimen, -specimen.width / 4, -specimen.height / 4, specimen.width / 2, specimen.height / 2);
+      ctx.restore();
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    heatBloom(ctx, 0, 68, 70, '16,152,160', 0.5 + 0.14 * Math.cos(t * 3));
+    ctx.strokeStyle = '#56c6d7';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    for (let j = 0; j < 32; j++) {
+      const age = (t * (0.18 + j % 5 * 0.026) + j * 0.41) % 1;
+      const bx = (j * 37) % 106 - 53 + Math.sin(j * 1.7 + age * 12) * 4;
+      const by = 72 - age * 142;
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + 0.5, by - 1.3);
+    }
+    ctx.globalAlpha = 0.52;
+    ctx.stroke();
+    const shine = ctx.createLinearGradient(0, -74, 0, 80);
+    shine.addColorStop(0, '#185565');
+    shine.addColorStop(0.46, '#051525');
+    shine.addColorStop(1, '#38aebb');
+    ctx.fillStyle = shine;
+    ctx.fillRect(-50, -76, 4, 152);
+    ctx.fillRect(-44, -76, 1, 152);
+    ctx.fillRect(44, -76, 2, 152);
+    ctx.restore();
+  }
+}
+
+function drawPressureHall(ctx, director, world) {
+  const time = director.hydraWallTime;
+  const boss = director.hydraCoreBoss;
+  const phase = director.phase;
+  const colors = phase === 2 ? COOLANT : phase === 3 || (phase === 5 && boss?.shielded) ? BREACH : FURNACE;
+  const blend = phase === 4 ? director.reactorBlend : 1;
+  const rgb = blend < 1
+    ? [225 + 20 * blend, 24 + 43 * blend, 98 - 80 * blend].map(Math.round).join(',')
+    : colors[4];
+  if (phase !== 2 && director.machineColors !== colors) {
+    if (phase === 4) director.previousTurbine = director.turbine;
+    director.machineColors = colors;
+    director.turbine = buildTurbine(colors, world.sprites);
+  }
+  if (blend >= 1) director.previousTurbine = null;
+  const previous = director.previousTurbine;
+  const pressure = Math.pow(Math.max(0, Math.cos(time * (boss?.phase === 2 ? 5.4 : 2.8))), 3);
+  const travelling = director.hallDistance;
+  const fallout = boss?.dead ? 1 : boss?.dyingTimer > 0 ? 1 - boss.dyingTimer / 2.2 : 0;
+
+  ctx.save();
+  // Cool ambient light separates the dark steel from the hot blast furnaces.
+  const fog = ctx.createLinearGradient(0, 18, 0, HEIGHT);
+  fog.addColorStop(0, 'rgba(8,14,34,0.55)');
+  fog.addColorStop(0.45, 'rgba(25,24,52,0.32)');
+  fog.addColorStop(1, 'rgba(' + rgb + ',0.48)');
+  ctx.fillStyle = fog;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  const pitch = 410;
+  const y = 117;
+  const x0 = 316 - (travelling % pitch);
+  // Fade the rear plant into silhouette as the Hydra bulkhead takes over.
+  const light = (1 - fallout) * (1 - director.hydraWallProgress * 0.65);
+  if (phase === 2) {
+    drawIncubators(ctx, director, world);
+  } else {
+    for (let x = x0 - pitch; x < WIDTH + 160; x += pitch) {
+      const { impeller, stator } = director.turbine;
+      if (x < -160) continue;
+      ctx.save();
+      ctx.translate(Math.round(x), y);
+      heatBloom(ctx, 0, 0, 158, rgb, 0.39 * light);
+      ctx.save();
+      ctx.rotate(director.turbineAngle);
+      ctx.globalAlpha = 0.44 + 0.40 * light;
+      if (previous) {
+        ctx.drawImage(previous.impeller, -101, -101, 202, 202);
+        ctx.globalAlpha *= blend;
+      }
+      ctx.drawImage(impeller, -101, -101, 202, 202);
+      ctx.restore();
+      if (previous) {
+        ctx.drawImage(previous.stator, -138, -138, 276, 276);
+        ctx.globalAlpha = blend;
+      }
+      ctx.drawImage(stator, -138, -138, 276, 276);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'lighter';
+      heatBloom(ctx, 0, 0, 108, rgb, (0.31 + 0.3 * pressure) * light);
+      heatBloom(ctx, 0, 0, 27, rgb, (0.42 + 0.44 * pressure) * light);
+      heatBloom(ctx, -9, 85, 86, rgb, (0.42 + 0.13 * pressure) * light);
+      ctx.restore();
+    }
+  }
+  ctx.fillStyle = 'rgba(8,9,26,' + (0.24 + (1 - light) * 0.48) + ')';
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+  // Scavenge a full-height service column from the native background. Twin
+  // conduits hang from the flange and carry a moving pulse of coolant.
+  const bg = world.sprites?.bgReactorCitadel;
+  const module = 328;
+  for (let x = 56 - Math.round(director.scrollMid % module); x < WIDTH + 116; x += module) {
+    for (let i = 0; i < 3; i++) {
+      const d = i * 9;
+      ctx.beginPath();
+      ctx.moveTo(x - 122 + d, 4);
+      ctx.bezierCurveTo(x - 97, 73 + d, x - 44, 43 + d, x + 4, 16 + d);
+      ctx.lineWidth = i === 0 ? 7 : 3;
+      ctx.strokeStyle = '#0b0b16';
+      ctx.stroke();
+      ctx.lineWidth = i === 0 ? 1.6 : 0.7;
+      ctx.strokeStyle = i === 2 ? colors[0] : '#3d3040';
+      ctx.stroke();
+    }
+    if (bg) ctx.drawImage(bg, 319, 0, 72, 540, x - 18, 0, 36, 270);
+    const top = 56 + Math.sin(time * 2.8 + x * 0.001) * 18;
+    const conduit = ctx.createLinearGradient(0, 44, 0, 204);
+    conduit.addColorStop(0, colors[0]);
+    conduit.addColorStop((top + 22) / 160, colors[2]);
+    conduit.addColorStop((top + 42) / 160, colors[0]);
+    conduit.addColorStop(1, colors[1]);
+    ctx.fillStyle = conduit;
+    ctx.fillRect(x - 8, 47, 1, 110);
+    ctx.fillRect(x - 6, 47, 0.5, 110);
+    for (const cy of [47, 158, 182]) {
+      ctx.fillStyle = '#11111d';
+      ctx.fillRect(x - 13, cy - 3, 14, 6);
+      ctx.fillStyle = '#584250';
+      ctx.fillRect(x - 13, cy - 3, 14, 0.5);
+      ctx.fillStyle = colors[2];
+      ctx.fillRect(x - 11, cy - 1, 4, 1);
+      ctx.fillRect(x - 6, cy - 1, 2, 1);
+      ctx.globalCompositeOperation = 'lighter';
+      heatBloom(ctx, x - 8, cy, 10, rgb, 0.56 * light);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+
+  // Glowing pits are visible between the cross braces of the deck.
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 6; i++) {
+    const x = i * 132 - (Math.round(director.scrollMid) % 132);
+    heatBloom(ctx, x, 245, 79, rgb, (0.53 + pressure * 0.24) * light);
+  }
+  // Embers stay tiny and travel against the scroll, well below bullet values.
+  ctx.lineWidth = 0.7;
+  for (let i = 0; i < 42; i++) {
+    const age = (i * 0.618 + time * (0.21 + (i % 7) * 0.027)) % 1;
+    const x = ((i * 71 + 1600 - (travelling * 1.8) % 530 - age * 70) % 530) - 25;
+    const y = 230 - age * (72 + (i * 29) % 116);
+    ctx.globalAlpha = (1 - age) * 0.8 * light;
+    ctx.strokeStyle = colors[i % 2 + 2];
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 1.2, y + 0.5 + (i % 3));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// A pressure lock separates both boss arenas from the moving plant. The
+// warning also stands down the preceding formation so the entry stays clear.
+function approachLock(stage, world, at, name, hint) {
+  if (world.stageTime < at - 1.9 || stage.arrivalAt >= at) return;
+  signalArrival(stage, world, at, name, hint);
+  world.clearRegularEnemiesForBoss();
+  for (const enemy of world.enemies) {
+    if (enemy.retreating) enemy.noBodyDamage = true;
+  }
+  world.cancelEnemyBullets(25);
+}
+
+function drawPressureLock(ctx, stage, world) {
+  const left = stage.arrivalAt - world.stageTime;
+  if (!(left > -0.65 && left < 1.75)) return;
+  const closed = clamp(Math.min((1.75 - left) / 1.4, (left + 0.65) / 0.65), 0, 1);
+  const offset = Math.round(108 * closed * closed * (3 - 2 * closed));
+  if (!stage.shutter) stage.shutter = machinePlate(WIDTH, 108, (g) => {
+    g.translate(-WIDTH / 2, -54);
+    const wall = world.sprites?.bgReactorCitadel;
+    g.fillStyle = '#10131d';
+    g.fillRect(0, 0, WIDTH, 108);
+    for (let x = 0; x < WIDTH; x += 120) {
+      if (wall) g.drawImage(wall, 137, 128, 240, 184, x, 0, 120, 92);
+      g.fillStyle = '#090c17';
+      g.fillRect(x, 0, 2, 92);
+      g.fillStyle = '#473445';
+      g.fillRect(x + 2, 0, 1, 92);
+    }
+    const steel = g.createLinearGradient(0, 0, 0, 108);
+    steel.addColorStop(0, '#17192dc9');
+    steel.addColorStop(0.7, '#17142130');
+    steel.addColorStop(0.82, '#82252c8a');
+    steel.addColorStop(0.84, '#2f1929');
+    steel.addColorStop(0.98, '#090917');
+    g.fillStyle = steel;
+    g.fillRect(0, 0, WIDTH, 108);
+    for (let x = -12; x < WIDTH; x += 14) {
+      g.fillStyle = '#a86a28';
+      g.beginPath();
+      g.moveTo(x, 103);
+      g.lineTo(x + 7, 95);
+      g.lineTo(x + 14, 95);
+      g.lineTo(x + 7, 103);
+      g.fill();
+    }
+    g.fillStyle = '#845145';
+    g.fillRect(0, 91, WIDTH, 1);
+    g.fillStyle = '#c13b29';
+    g.fillRect(0, 106, WIDTH, 1);
+  });
+  ctx.save();
+  ctx.translate(WIDTH / 2, 117);
+  for (let i = 0; i < 2; i++) {
+    ctx.rotate(Math.PI);
+    ctx.drawImage(stage.shutter, -WIDTH / 2, offset - 216, WIDTH, 108);
+    for (let x = -180; x < WIDTH / 2; x += 120) {
+      heatBloom(ctx, x, offset - 110, 42, '255,50,10', 0.65);
+    }
+  }
+  ctx.restore();
+}
+
+// Times are local to each sector. The first pass teaches one formation at a
+// time. In the coolant hall the serpents reflect each other across a gap,
+// then the last run combines that pattern with pressure from the gantries.
+const CONDUIT = [
+  [0.35, 'flight', 142, -1, 4],
+  [2.9, 'serpent', 84, 35],
+  [4.65, 'pod'],
+  [6.8, 'flight', 148, -1, 3],
+  [9.1, 'wheel', 108, 6],
+  [12.9, 'turret'],
+  [14.7, 'serpent', 80, 34],
+  [17.5, 'carrier', 128],
+  [20.2, 'flight', 75, 1, 4],
+  [22.8, 'pod'],
+  [24.0, 'serpent', 144, -31],
+  [26.4, 'wheel', 96, 5],
+  [29.4, 'turret'],
+  [31.6, 'flight', 90, 1, 4],
+  [34.0, 'serpent', 123, 44],
+];
+const COOLING_HALL = [
+  [0.35, 'split', 18],
+  [3.3, 'flight', 119, -1, 3],
+  [5.8, 'pod'],
+  [7.0, 'carrier', 138],
+  [10.4, 'wheel', 91, 6],
+  [13.6, 'turret'],
+  [15.1, 'serpent', 77, 31],
+  [16.5, 'serpent', 133, -43],
+  [19.4, 'flight', 118, 1, 4],
+  [21.3, 'pod'],
+  [22.6, 'carrier', 144],
+  [25.6, 'wheel', 92, 6],
+  [28.1, 'turret'],
+  [29.5, 'split', -20],
+];
+const INNER_REACTOR = [
+  [0.6, 'wheel', 110, 6],
+  [3.35, 'turret'],
+  [4.5, 'flight', 84, 1, 4],
+  [6.3, 'pod'],
+  [7.8, 'serpent', 136, -42],
+  [10.1, 'carrier', 94],
+  [12.8, 'flight', 149, -1, 4],
+  [15.0, 'wheel', 102, 6],
+  [17.7, 'turret'],
+  [19.4, 'pod'],
+  [21.2, 'split', 22],
+];
+
 export class Stage3Director {
   constructor() {
     this.stageNum = 3;
     this.stageTitle = 'STAGE 3 · REACTOR CITADEL';
     this.scrollFar = 0;
     this.scrollMid = 0;
+    this.hallDistance = 0;
     this.scrollTrain = 0;
     this.scrollScale = 1.0;
     this.hydraWallProgress = 0;
     this.hydraWallFiring = false;
     this.hydraWallTime = 0;
+    this.turbineAngle = 0;
+    this.reactorBlend = 0;
     this.hydraClawFlash = [0, 0, 0, 0];
     this.hydraClawCharge = [0, 0, 0, 0];
     this.hydraClawColor = ['magenta', 'magenta', 'magenta', 'magenta'];
 
     this.phase = 0;
-    this.waveTimer = 1.4;
-    this.turretTimer = 5.4;
-    this.ceilingPodTimer = 4.2;
+    this.nextFormation = 0;
     this.supplyTimer = 13.5;
-    this.firstWheelSpawned = false;
     this.wheelSpinToggle = 1;
     this.krakenSpawned = false;
     this.krakenDefeated = false;
@@ -3039,6 +3547,27 @@ export class Stage3Director {
     );
   }
 
+  // Opposite claws have different reaches. Synchronize their arrival at
+  // the rear flight lane so two colored ribbons frame one moving opening.
+  fireHydraRibbon(world, wall, step, enraged) {
+    const inner = step % 2 === 1;
+    const first = inner ? 1 : 0;
+    const travel = enraged ? 1.15 : 1.36;
+    const middle = 117 + Math.sin((step - 1) * 0.46) * (enraged ? 49 : 42);
+    const gap = inner ? (enraged ? 32 : 36) : 53;
+    let fired = false;
+    for (const i of [first, 3 - first]) {
+      if (!this.hydraCoreBoss.claws[i].alive) continue;
+      const tip = wall.claws[i];
+      const targetY = middle + (i < 2 ? -gap : gap);
+      const color = i < 2 ? 'magenta' : 'cyan';
+      this.triggerHydraClawFlash(i, color, 0.16);
+      world.spawnEnemyBullet(tip.x, tip.y, (82 - tip.x) / travel, (targetY - tip.y) / travel, color, 3.5);
+      fired = true;
+    }
+    return fired;
+  }
+
   triggerHydraClawFlash(idx, color = 'magenta', dur = 0.18) {
     if (idx < 0 || idx > 3) return;
     this.hydraClawFlash[idx] = Math.max(this.hydraClawFlash[idx], dur);
@@ -3082,8 +3611,51 @@ export class Stage3Director {
     }
   }
 
+  runFormations(world, script, elapsed) {
+    while (this.nextFormation < script.length && elapsed >= script[this.nextFormation][0]) {
+      const [, type, y, direction, count] = script[this.nextFormation++];
+      switch (type) {
+        case 'flight':
+          for (let i = 0; i < count; i++) {
+            const drone = new HydraSentinelDrone(WIDTH + 26 + i * 38, y, direction);
+            drone.swimDelay = i * 0.26;
+            drone.fireCd = 1.05 + i * 0.39;
+            world.enemies.push(drone);
+          }
+          break;
+        case 'split':
+          // Even at maximum compression the two 15px heads leave at
+          // least 30px of negative space. Stagger their shots by half a beat.
+          const lower = new ConduitTentacleSerpent(168, -y);
+          lower.fireCd += 0.65;
+          world.enemies.push(new ConduitTentacleSerpent(64, y), lower);
+          break;
+        case 'serpent':
+          world.enemies.push(new ConduitTentacleSerpent(y, direction));
+          break;
+        case 'wheel':
+          this.spawnHydraWheel(world, direction, 358, y, 49);
+          break;
+        case 'turret':
+          world.enemies.push(new CitadelWhipTurret(WIDTH + 28));
+          break;
+        case 'pod':
+          world.enemies.push(new CeilingSeekerPod(WIDTH + 30));
+          break;
+        case 'carrier':
+          world.enemies.push(new MaelstromDiscCarrier(y));
+          break;
+      }
+    }
+  }
+
   update(dt, world) {
+    if (world.hitstop > 0) return;
     this.hydraWallTime += dt;
+    // Preserve the blade positions as the machinery reverses after Kraken.
+    if (this.phase === 4) this.reactorBlend = Math.min(1, this.reactorBlend + dt / 2);
+    const spin = this.phase === 4 ? .28 - .74 * this.reactorBlend : .28;
+    this.turbineAngle += spin * dt;
     for (let i = 0; i < 4; i++) {
       if (this.hydraClawFlash[i] > 0) this.hydraClawFlash[i] = Math.max(0, this.hydraClawFlash[i] - dt);
       if (this.hydraClawCharge[i] > 0) this.hydraClawCharge[i] = Math.max(0, this.hydraClawCharge[i] - dt * 5.0);
@@ -3095,19 +3667,25 @@ export class Stage3Director {
     }
 
     this.scrollFar = (this.scrollFar + 22 * dt * this.scrollScale) % (WIDTH * 2);
-    this.scrollMid = (this.scrollMid + 110 * dt * this.scrollScale) % 220;
-    const deckW = (world && world.sprites && world.sprites.citadelDeck ? world.sprites.citadelDeck.width * 0.5 : 190) - 2;
-    this.scrollTrain = (this.scrollTrain + 245 * dt * this.scrollScale) % deckW;
+    this.hallDistance += 39 * dt * this.scrollScale;
+    this.scrollMid += 105 * dt * this.scrollScale;
+    // Ceiling and floor tiles have different lengths. Each wraps its own
+    // offset at draw time so the ceiling never jumps when the deck loops.
+    this.scrollTrain += 245 * dt * this.scrollScale;
 
-    if (world.stageClear || world.gameOver) return;
+    if (world.stageClear || world.gameOver || this.hydraCoreBoss?.dyingTimer > 0 || this.hydraCoreBoss?.dead) return;
 
     // Periodic Floating Supply Crates
     this.supplyTimer -= dt;
     if (this.supplyTimer <= 0) {
       this.supplyTimer = 14.5 + Math.random() * 3.5;
-      const needHp = world.player.hp <= 3;
-      const needPwr = world.player.weaponLevel < 3;
-      const dropType = needHp && (!needPwr || Math.random() < 0.7) ? 'health' : needPwr ? 'power' : 'health';
+      // Razorwing has three armor at full health. Reserve repair drops for
+      // actual damage until the primary weapon is fully upgraded.
+      const { hp, maxHp, weaponLevel } = world.player;
+      const damaged = hp < maxHp;
+      const critical = hp <= 1 || hp <= maxHp * 0.4;
+      const repair = damaged && (critical || (hp <= 3 && Math.random() < 0.7));
+      const dropType = weaponLevel === 3 || repair ? 'health' : 'power';
       world.enemies.push(new FloatingSupplyCrate(WIDTH + 22, 54 + Math.random() * 124, dropType));
     }
 
@@ -3120,96 +3698,20 @@ export class Stage3Director {
         this.sectionName = 'CONDUIT BREACH';
         world.showBanner('STAGE 3: REACTOR CITADEL', 'SECTOR 1 // CONDUIT BREACH', 2.8);
       }
-      if (t < 36.0) {
-        this.waveTimer -= dt;
-        if (this.waveTimer <= 0) {
-          this.waveTimer = 2.6;
-          const roll = Math.random();
-          const serpents = countActiveByClass(world, ConduitTentacleSerpent);
-          const wheels = countActiveByClass(world, HydraWheelDrone);
-          const maelstroms = countActiveByClass(world, MaelstromDiscCarrier);
-          if (!this.firstWheelSpawned && t >= 10.0 && wheels === 0) {
-            this.firstWheelSpawned = true;
-            this.waveTimer = 3.2;
-            this.spawnHydraWheel(world, 6, 354, 108, 48);
-          } else if (t > 6 && roll < 0.34 && serpents < 2) {
-            world.enemies.push(new ConduitTentacleSerpent(62 + Math.random() * 88, 28 + Math.random() * 16));
-          } else if (t > 14 && roll < 0.58 && maelstroms < 1) {
-            world.enemies.push(new MaelstromDiscCarrier(62 + Math.random() * 64));
-          } else if (t > 18 && roll < 0.74 && wheels === 0) {
-            this.waveTimer = 3.1;
-            this.spawnHydraWheel(world, 5, 346 + Math.random() * 24, 96 + Math.random() * 24, 46);
-          } else {
-            const yBase = 54 + Math.random() * 100;
-            const dir = yBase < TRAIN_DECK_Y * 0.5 ? 1 : -1;
-            for (let i = 0; i < 3; i++) {
-              world.enemies.push(new HydraSentinelDrone(WIDTH + 20 + i * 32, clamp(yBase + (i - 1) * 22, 38, TRAIN_DECK_Y - 30), dir));
-            }
-          }
-        }
-        this.turretTimer -= dt;
-        if (this.turretTimer <= 0) {
-          this.turretTimer = 6.8 + Math.random() * 2.0;
-          if (countActiveByClass(world, CitadelWhipTurret) < 1) {
-            world.enemies.push(new CitadelWhipTurret(WIDTH + 28));
-          }
-        }
-        this.ceilingPodTimer -= dt;
-        if (this.ceilingPodTimer <= 0) {
-          this.ceilingPodTimer = 6.4 + Math.random() * 2.2;
-          if (countActiveByClass(world, CeilingSeekerPod) < 1) {
-            world.enemies.push(new CeilingSeekerPod(WIDTH + 30));
-          }
-        }
-      }
+      this.runFormations(world, CONDUIT, t);
       return;
     }
 
     // PHASE 2: 0:38–1:12 (TENDRIL CORRIDOR)
+    approachLock(this, world, 72, 'KRAKEN-09', 'WEAVE BETWEEN THE TENTACLES');
     if (t < 72) {
       if (this.phase !== 2) {
         this.phase = 2;
+        this.nextFormation = 0;
         this.sectionName = 'TENDRIL CORRIDOR';
-        world.showBanner('SECTOR 2 // TENDRIL CORRIDOR', 'SEVER CONDUIT TENTACLES!', 2.5);
+        world.showBanner('SECTOR 2 // TENDRIL CORRIDOR', 'BREAK LIT LINKS TO CANCEL NEARBY SHOTS', 2.5);
       }
-      if (t < 69.0) {
-        this.waveTimer -= dt;
-        if (this.waveTimer <= 0) {
-          this.waveTimer = 2.45;
-          const roll = Math.random();
-          const serpents = countActiveByClass(world, ConduitTentacleSerpent);
-          const wheels = countActiveByClass(world, HydraWheelDrone);
-          const maelstroms = countActiveByClass(world, MaelstromDiscCarrier);
-          if (roll < 0.30 && wheels === 0) {
-            this.waveTimer = 3.0;
-            this.spawnHydraWheel(world, 6, 348 + Math.random() * 24, 102 + Math.random() * 22, 50);
-          } else if (roll < 0.58 && serpents < 2) {
-            world.enemies.push(new ConduitTentacleSerpent(54 + Math.random() * 44, 30));
-            world.enemies.push(new ConduitTentacleSerpent(132 + Math.random() * 28, 24));
-          } else if (roll < 0.80 && maelstroms < 2) {
-            world.enemies.push(new MaelstromDiscCarrier(56 + Math.random() * 72));
-          } else {
-            const yBase = 52 + Math.random() * 98;
-            for (let i = 0; i < 4; i++) {
-              world.enemies.push(new HydraSentinelDrone(WIDTH + 20 + i * 28, clamp(yBase + (i - 1.5) * 18, 36, TRAIN_DECK_Y - 30), i % 2 === 0 ? 1 : -1));
-            }
-          }
-        }
-        this.turretTimer -= dt;
-        if (this.turretTimer <= 0) {
-          this.turretTimer = 6.2 + Math.random() * 2.0;
-          if (countActiveByClass(world, CitadelWhipTurret) < 2) {
-            world.enemies.push(new CitadelWhipTurret(WIDTH + 28));
-          }
-        }
-        this.ceilingPodTimer -= dt;
-        if (this.ceilingPodTimer <= 0) {
-          this.ceilingPodTimer = 5.6 + Math.random() * 2.0;
-          if (countActiveByClass(world, CeilingSeekerPod) < 2) {
-            world.enemies.push(new CeilingSeekerPod(WIDTH + 30));
-          }
-        }
-      }
+      this.runFormations(world, COOLING_HALL, t - 38);
       return;
     }
 
@@ -3218,9 +3720,6 @@ export class Stage3Director {
       if (this.phase !== 3) {
         this.phase = 3;
         this.sectionName = 'KRAKEN INTERCEPT';
-        world.clearRegularEnemiesForBoss();
-        audio.playMidBossWarning();
-        world.showBanner('WARNING // KRAKEN-09', 'WEAVE THROUGH TENTACLE RIBBONS!', 2.8);
       }
       if (!this.krakenSpawned) {
         this.krakenSpawned = true;
@@ -3231,42 +3730,21 @@ export class Stage3Director {
         this.krakenDefeated = true;
         world.activeBoss = null;
         world.stageTime = Math.max(world.stageTime, 102);
+        this.innerStart = world.stageTime;
       }
       return;
     }
 
     // PHASE 4: 1:42–2:08 (INNER REACTOR APPROACH)
-    if (t < 128) {
+    approachLock(this, world, this.innerStart + 26, 'VALKYRIE-X & HYDRA CORE', 'DEFEAT VALKYRIE-X TO DROP THE SHIELD');
+    if (t < this.innerStart + 26) {
       if (this.phase !== 4) {
         this.phase = 4;
         this.sectionName = 'INNER REACTOR';
-        this.waveTimer = 2.0;
+        this.nextFormation = 0;
         world.showBanner('SECTOR 4 // INNER REACTOR', 'FINAL DUEL INBOUND — HOLD FAST!', 2.5);
       }
-      if (t < 125.0) {
-        this.waveTimer -= dt;
-        if (this.waveTimer <= 0) {
-          this.waveTimer = 2.3;
-          const roll = Math.random();
-          const serpents = countActiveByClass(world, ConduitTentacleSerpent);
-          const wheels = countActiveByClass(world, HydraWheelDrone);
-          const turrets = countActiveByClass(world, CitadelWhipTurret);
-          if (roll < 0.30 && wheels === 0) {
-            this.waveTimer = 2.9;
-            this.spawnHydraWheel(world, 6, 344 + Math.random() * 24, 100 + Math.random() * 22, 50);
-          } else if (roll < 0.62 && serpents < 2) {
-            world.enemies.push(new ConduitTentacleSerpent(60 + Math.random() * 88, 34));
-            if (turrets < 2) world.enemies.push(new CitadelWhipTurret(WIDTH + 34));
-            if (countActiveByClass(world, CeilingSeekerPod) < 2) {
-              world.enemies.push(new CeilingSeekerPod(WIDTH + 48));
-            }
-          } else {
-            for (let i = 0; i < 4; i++) {
-              world.enemies.push(new HydraSentinelDrone(WIDTH + 20 + i * 26, 46 + i * 36, i % 2 === 0 ? 1 : -1));
-            }
-          }
-        }
-      }
+      this.runFormations(world, INNER_REACTOR, t - this.innerStart);
       return;
     }
 
@@ -3274,10 +3752,7 @@ export class Stage3Director {
     if (this.phase !== 5) {
       this.phase = 5;
       this.sectionName = 'RIVAL ACE DUEL';
-      world.clearRegularEnemiesForBoss();
       audio.setMusicMode('boss');
-      audio.playMidBossWarning();
-      world.showBanner('WARNING // VALKYRIE-X & HYDRA CORE', 'STAGE 1/2: DEFEAT VALKYRIE-X TO BREAK CORE SHIELD!', 3.2);
     }
     if (!this.valkyrieSpawned) {
       this.valkyrieSpawned = true;
@@ -3315,27 +3790,45 @@ export class Stage3Director {
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
     }
 
-    // 2. Subtle pulsing molten reactor underglow rising from the abyss below the gantry
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const glowGrad = ctx.createLinearGradient(0, TRAIN_DECK_Y - 24, 0, HEIGHT);
-    glowGrad.addColorStop(0, 'rgba(255, 70, 20, 0)');
-    glowGrad.addColorStop(0.6, 'rgba(255, 80, 25, 0.14)');
-    glowGrad.addColorStop(1, 'rgba(255, 110, 35, 0.24)');
-    ctx.fillStyle = glowGrad;
-    ctx.fillRect(0, TRAIN_DECK_Y - 24, WIDTH, HEIGHT - (TRAIN_DECK_Y - 24));
-    ctx.restore();
+    drawPressureHall(ctx, this, world);
+    drawPressureLock(ctx, this, world);
+    // Cool only the distant scenery under the mech. Keep the Hydra, shots
+    // and pickups at full brightness even when they cross the player.
+    if (world.player) {
+      ctx.save();
+      heatBloom(ctx, world.player.x, world.player.y, 106, '5,10,27', 0.74);
+      ctx.restore();
+    }
 
     // 2.5 Colossal right-anchored Hydra Core Wall inside the stationary Inner Reactor Chamber (Phase 5!)
     // Drawn BEFORE the floor & ceiling gantries so its armored bulkhead tucks seamlessly into the chamber framing!
     const wall = this.getHydraWallLayout(world);
     if (wall) {
+      const core = this.hydraCoreBoss;
+      const collapse = core?.dead ? 1 : core?.dyingTimer > 0 ? 1 - core.dyingTimer / 2.2 : 0;
+      ctx.save();
+      ctx.globalAlpha = 1 - 0.58 * collapse;
       drawHydraWallAnimated(ctx, wall, this.hydraWallTime, this.hydraWallFiring);
+      ctx.restore();
+      if (core?.dead) {
+        // Cool the incandescent eye to a burnt-out socket after the final flash.
+        heatBloom(ctx, wall.core.x, wall.core.y, 52, '4,4,12', 1);
+        heatBloom(ctx, wall.core.x, wall.core.y, 32, '4,4,12', 1);
+      } else if (collapse > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        heatBloom(ctx, wall.core.x, wall.core.y, 62 + collapse * 140, '255,54,8', 0.35 + collapse * 0.5);
+        drawPlasmaMuzzleFlare(ctx, wall.core.x, wall.core.y, collapse, collapse * collapse, 'amber', 21);
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.globalAlpha = 1 - collapse;
 
       // Pulsing molten amber-magenta reactor core eye glow
-      ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const corePulse = 0.72 + 0.28 * Math.sin(this.hydraWallTime * 5.2);
+      const meltdown = core?.phase === 2;
+      const corePulse = 0.72 + 0.28 * Math.sin(this.hydraWallTime * (meltdown ? 10.4 : 5.2));
+      if (meltdown) heatBloom(ctx, wall.core.x, wall.core.y, 114, '255,52,6', 0.45 * corePulse);
       const coreRad = (this.hydraWallFiring ? 34 : 26) * corePulse;
       const cg = ctx.createRadialGradient(wall.core.x, wall.core.y, 2, wall.core.x, wall.core.y, coreRad);
       cg.addColorStop(0, 'rgba(255, 245, 210, 0.52)');
@@ -3388,7 +3881,8 @@ export class Stage3Director {
     }
   }
 
-  renderLightingOverlay(ctx) {
+  renderLightingOverlay(ctx, world) {
+    drawArrival(ctx, this, world);
     // Subtle crimson-amber industrial reactor ceiling vignette (keeps enemy bullets razor-sharp!)
     const g = ctx.createLinearGradient(0, 0, 0, HEIGHT);
     g.addColorStop(0, 'rgba(22, 6, 18, 0.24)');

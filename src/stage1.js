@@ -1,3 +1,5 @@
+import { glow } from './combatFx.js';
+import { renderTrack, renderYard } from './stage1Scenery.js';
 import { PALETTE } from './sprites.js';
 import { WIDTH, HEIGHT, TRAIN_DECK_Y, clamp } from './entities.js';
 import { audio } from './audio.js';
@@ -5,6 +7,28 @@ import { audio } from './audio.js';
 // =========================================================
 // ENEMY CLASSES
 // =========================================================
+
+// Muzzle coordinates in the local frame of the final, cropped sprites.
+const droneEmitter = { x: -15.5, y: 6.5 };
+const interceptorEmitter = { x: -18.5, y: 6.5 };
+const walkerBarrel = { x: -4.5, y: -20.5 };
+
+function hardpoint(x, y, angle, local) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return [x + local.x * cos - local.y * sin, y + local.x * sin + local.y * cos];
+}
+
+function emitterLight(ctx, point, color, charge, flash) {
+  if (charge <= 0 && flash <= 0) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const r = flash > 0 ? 6 + flash * 7 : 4 + charge * 5;
+  const brightness = flash > 0 ? flash : .45 + charge * .55;
+  glow(ctx, color, point.x, point.y, r, r, brightness);
+  glow(ctx, color, point.x, point.y, r * .42, r * .42, brightness);
+  ctx.restore();
+}
 
 class ScoutDrone {
   constructor(x, y, variant = 'sine') {
@@ -25,6 +49,7 @@ class ScoutDrone {
   }
 
   hitTest(x, y, r) {
+    if (this.untargetable) return false;
     const dx = x - this.x;
     const dy = y - this.y;
     return dx * dx + dy * dy <= (this.radius + r) ** 2;
@@ -48,7 +73,15 @@ class ScoutDrone {
     if (this.muzzleFlash > 0) this.muzzleFlash = Math.max(0, this.muzzleFlash - dt);
 
     const prevY = this.y;
-    if (this.variant === 'swooper') {
+    if (this.formation) {
+      // Accelerate into view, brake into firing range, then break past the mech.
+      const { delay, path, lane } = this.formation;
+      const u = this.age - delay;
+      const speed = u < .58 ? 175 : u < 2.5 ? 77 : 148;
+      this.x -= speed * dt;
+      this.y = clamp(path(Math.max(0, u), lane), 39, 192);
+      this.untargetable = this.x > WIDTH - 7;
+    } else if (this.variant === 'swooper') {
       this.x -= 135 * dt;
       this.y = this.baseY + Math.sin(this.age * 4.2) * 32;
     } else {
@@ -58,19 +91,14 @@ class ScoutDrone {
     this.vy = (this.y - prevY) / Math.max(0.001, dt);
 
     this.fireCd -= dt;
-    if (this.fireCd <= 0 && this.x > world.player.x + 16 && this.x < WIDTH - 14) {
-      this.fireCd = this.variant === 'swooper' ? 1.25 : 1.55;
+    if (this.fireCd <= 0 && this.x > world.player.x + 56 && this.x < WIDTH - 14) {
+      this.fireCd = this.formation ? Infinity : this.variant === 'swooper' ? 1.25 : 1.55;
       this.recoil = 3.5;
       this.muzzleFlash = 0.12;
       // Align shot spawn to the exact chin emitter barrel tip (matching bob & pitch)
       const bob = Math.sin(this.age * 10) * 1.5;
       const pitch = clamp(-this.vy * 0.0022, -0.26, 0.26);
-      const lx = -14;
-      const ly = 7;
-      const cosP = Math.cos(pitch);
-      const sinP = Math.sin(pitch);
-      const mx = this.x + lx * cosP - ly * sinP;
-      const my = this.y + bob + lx * sinP + ly * cosP;
+      const [mx, my] = hardpoint(Math.round(this.x + this.recoil), Math.round(this.y + bob), pitch, droneEmitter);
       const ang = Math.atan2(world.player.y - my, world.player.x - mx);
       const spd = 112;
       world.spawnEnemyBullet(
@@ -118,39 +146,9 @@ class ScoutDrone {
 
     // Pre-fire plasma emitter charge glow & release flash right on the chin emitter tip
     const isCyan = this.variant === 'swooper';
-    const inFireZone = this.x > world.player.x + 16 && this.x < WIDTH - 14;
-    const charging = inFireZone && this.fireCd < 0.28;
-    if (charging || this.muzzleFlash > 0) {
-      const ex = Math.round(-sw * 0.45);
-      const ey = Math.round(sh * 0.28);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      if (charging) {
-        const prog = clamp(1 - this.fireCd / 0.28, 0, 1);
-        const rad = 3.5 + prog * 5.0;
-        const cg = ctx.createRadialGradient(ex, ey, 0.5, ex, ey, rad);
-        cg.addColorStop(0, `rgba(255, 255, 255, ${(0.55 + prog * 0.45).toFixed(3)})`);
-        cg.addColorStop(0.45, isCyan ? `rgba(0, 240, 255, ${(0.4 + prog * 0.45).toFixed(3)})` : `rgba(255, 42, 133, ${(0.4 + prog * 0.45).toFixed(3)})`);
-        cg.addColorStop(1, isCyan ? 'rgba(0, 229, 255, 0)' : 'rgba(255, 42, 133, 0)');
-        ctx.fillStyle = cg;
-        ctx.beginPath();
-        ctx.arc(ex, ey, rad, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (this.muzzleFlash > 0) {
-        const fRatio = clamp(this.muzzleFlash / 0.12, 0, 1);
-        const rad = 6 + fRatio * 6;
-        const fg = ctx.createRadialGradient(ex - 1, ey, 0.8, ex - 1, ey, rad);
-        fg.addColorStop(0, `rgba(255, 255, 255, ${(fRatio * 0.98).toFixed(3)})`);
-        fg.addColorStop(0.4, isCyan ? `rgba(110, 252, 255, ${(fRatio * 0.85).toFixed(3)})` : `rgba(255, 130, 195, ${(fRatio * 0.85).toFixed(3)})`);
-        fg.addColorStop(1, isCyan ? 'rgba(0, 229, 255, 0)' : 'rgba(255, 42, 133, 0)');
-        ctx.fillStyle = fg;
-        ctx.beginPath();
-        ctx.arc(ex - 1, ey, rad, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
+    const inFireZone = this.x > world.player.x + 56 && this.x < WIDTH - 14;
+    const charge = inFireZone ? clamp(1 - this.fireCd / .28, 0, 1) : 0;
+    emitterLight(ctx, droneEmitter, isCyan ? 'ice' : 'pink', charge, this.muzzleFlash / .12);
 
     if (this.hitFlash > 0) {
       const wm = world.sprites.whiteMasks?.scoutDrone || spr;
@@ -192,7 +190,7 @@ class CargoCrate {
 
   update(dt) {
     if (this.hitFlash > 0) this.hitFlash -= dt;
-    this.x -= 64 * dt;
+    this.x -= TRAIN_SPEED * dt;
     if (this.x < -30) this.dead = true;
   }
 
@@ -347,7 +345,93 @@ export class FloatingSupplyCrate {
   }
 }
 
-// Armored Rail-Turret firing readable Ikaruga-style geometric cyan/magenta patterns
+// A volley sweeps one shot at a time. The pivot and barrel length are measured
+// on the cropped sprites below, and shared by physics, flash and recoil.
+class SweepingMount {
+  constructor(length, delay) {
+    this.length = length;
+    this.pitch = 0;
+    this.delay = delay;
+    this.round = 0;
+    this.angles = [];
+    this.kick = 0;
+    this.flash = 0;
+    this.charge = 0;
+  }
+
+  update(dt, world, x, y, pattern, age) {
+    this.kick = Math.max(0, this.kick - 32 * dt);
+    this.flash = Math.max(0, this.flash - dt);
+    this.delay -= dt;
+    if (x < world.player.x + 72 || x > WIDTH - 12) {
+      this.angles.length = 0;
+      this.delay = Math.max(.28, this.delay);
+      this.charge = 0;
+      return;
+    }
+    if (this.angles.length === 0 && this.delay <= .29) {
+      const aim = Math.atan2(y - world.player.y, x - world.player.x);
+      const alternate = this.round++ % 2 === 1;
+      if (pattern === 'gunship') {
+        const center = clamp(aim, -.48, .43);
+        this.angles = alternate ? [-.65, -.35, -.05, .25, .55] : [center - .17, center, center + .17];
+        this.rest = alternate ? 1.22 : 1.06;
+      } else if (pattern === 'fan') {
+        const center = clamp(aim, .41, .87);
+        this.angles = [-.4, -.2, 0, .2, .4].map(a => center + a);
+        this.rest = .94;
+      } else if (pattern === 'ring') {
+        this.angles = [.02, .26, .5, .74, .98, 1.22];
+        if (alternate) this.angles.reverse();
+        this.rest = 1.19;
+      } else {
+        const sweep = .51 + Math.sin(age * 2.4) * .24;
+        this.angles = [sweep, sweep + .18];
+        this.rest = .37;
+      }
+    }
+    if (this.angles.length === 0) return;
+    const target = this.angles[0];
+    this.pitch += clamp(target - this.pitch, -dt * 5.4, dt * 5.4);
+    this.charge = clamp(1 - this.delay / .29, 0, 1);
+    if (this.delay > 0 || Math.abs(target - this.pitch) > .001) return;
+    this.kick = 2.6;
+    this.flash = .085;
+    this.charge = 0;
+    const dx = -Math.cos(this.pitch);
+    const dy = -Math.sin(this.pitch);
+    const mx = x + dx * (this.length - this.kick);
+    const my = y + dy * (this.length - this.kick);
+    world.spawnEnemyBullet(mx, my, dx * 120, dy * 120, 'tracer', 3.4);
+    world.spawnSmoke(mx, my, dx * 26, dy * 22 - 10, 3, true);
+    world.casings.push({
+      x, y, vx: 32 + Math.random() * 22, vy: -44 - Math.random() * 24,
+      rot: Math.random() * 6, vrot: 10 + Math.random() * 7, life: .72,
+    });
+    this.angles.shift();
+    this.delay = this.angles.length ? .089 : this.rest;
+  }
+
+  render(c, sprites, x, y, sprite, cropY, width, height, pivotY) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(this.pitch);
+    c.translate(this.kick, 0);
+    c.drawImage(sprite, 0, cropY, width, height, -this.length, -pivotY, width / 2, height / 2);
+    c.globalCompositeOperation = 'lighter';
+    if (this.charge > 0) glow(c, 'brass', -this.length, 0, 7, 5, .8 * this.charge);
+    if (this.flash > 0) {
+      c.globalAlpha = this.flash / .085;
+      c.translate(-this.length, 0);
+      c.scale(-1, this.round % 2 ? 1 : -1);
+      glow(c, 'brass', 0, 0, 12, 9, .95);
+      const mf = sprites.fxMuzzleFlash;
+      if (mf) c.drawImage(mf, -3, -mf.height * .21, mf.width * .42, mf.height * .42);
+    }
+    c.restore();
+  }
+}
+
 class RailTurret {
   constructor(x, pattern = 'fan') {
     this.x = x;
@@ -357,11 +441,8 @@ class RailTurret {
     this.radius = 16;
     this.pattern = pattern; // 'fan' | 'ring' | 'spiral'
     this.age = 0;
-    this.fireCd = 0.65;
-    this.phaseToggle = 0;
+    this.mount = new SweepingMount(23, .93);
     this.hitFlash = 0;
-    this.recoil = 0;
-    this.muzzleFlash = 0;
     this.dead = false;
   }
 
@@ -382,147 +463,26 @@ class RailTurret {
   update(dt, world) {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
-    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 20);
-    if (this.muzzleFlash > 0) this.muzzleFlash = Math.max(0, this.muzzleFlash - dt);
-    // Scroll slowly along the speeding train roof, pausing briefly in firing zone
     const spd = this.x > 330 ? 68 : this.x > 160 ? 28 : 52;
     this.x -= spd * dt;
-
-    this.fireCd -= dt;
-    if (this.fireCd <= 0 && this.x < WIDTH - 20 && this.x > world.player.x + 16) {
-      this.recoil = 4.2;
-      this.muzzleFlash = 0.11;
-      this.phaseToggle++;
-
-      // Exact twin-barrel muzzle tip coordinates (matches sprite left barrels at dy + sh*0.50 = TRAIN_DECK_Y - 16)
-      const mx = this.x - 17;
-      const my = this.y;
-
-      // Eject spinning brass shell casings from the twin-barrel breech
-      if (world.casings) {
-        const casingCount = this.pattern === 'spiral' ? 1 : 2;
-        for (let c = 0; c < casingCount; c++) {
-          world.casings.push({
-            x: this.x + 4 + c * 3,
-            y: this.y - 3,
-            vx: 26 + Math.random() * 26,
-            vy: -48 - Math.random() * 24,
-            rot: Math.random() * 6,
-            vrot: 9 + Math.random() * 7,
-            life: 0.72,
-          });
-        }
-      }
-      world.spawnSmoke(mx - 2, my, -24, -10, 3.2, true);
-
-      if (this.pattern === 'fan') {
-        this.fireCd = 1.15;
-        const rawAim = Math.atan2(world.player.y - my, world.player.x - mx);
-        // Normalize into [0, 2*PI) and keep every shot at or above horizontal left (never into the train roof!)
-        const normAim = rawAim < 0 ? rawAim + Math.PI * 2 : rawAim;
-        const clampedAim = clamp(normAim, Math.PI + 0.24, Math.PI * 1.42);
-        const count = 5;
-        for (let i = 0; i < count; i++) {
-          const a = Math.max(Math.PI + 0.01, clampedAim + (i - (count - 1) / 2) * 0.18);
-          world.spawnEnemyBullet(mx, my, Math.cos(a) * 116, Math.sin(a) * 116, 'tracer', 3.4);
-        }
-      } else if (this.pattern === 'ring') {
-        this.fireCd = 1.45;
-        const count = 6;
-        const stagger = (this.phaseToggle % 2) * 0.08;
-        // Clean upward-left anti-air ballistic fan (horizontal left -> 72 deg skyward, zero shots into floor!)
-        for (let i = 0; i < count; i++) {
-          const a = Math.PI + 0.02 + (i / (count - 1)) * (Math.PI * 0.38) + stagger;
-          world.spawnEnemyBullet(mx, my, Math.cos(a) * 114, Math.sin(a) * 114, 'tracer', 3.4);
-        }
-      } else {
-        // Sweeping twin-barrel anti-air tracer stream (sweeps cleanly from horizontal left up into the sky!)
-        this.fireCd = 0.42;
-        const a = Math.PI * 1.16 + Math.sin(this.age * 2.4) * 0.24;
-        world.spawnEnemyBullet(mx, my - 1, Math.cos(a) * 120, Math.sin(a) * 120, 'tracer', 3.3);
-        world.spawnEnemyBullet(
-          mx,
-          my + 1,
-          Math.cos(a + 0.18) * 120,
-          Math.sin(a + 0.18) * 120,
-          'tracer',
-          3.3
-        );
-      }
-    }
-
+    this.mount.update(dt, world, Math.round(this.x) + 4, TRAIN_DECK_Y - 12, this.pattern, this.age);
     if (this.x < -32) this.dead = true;
   }
 
   render(ctx, world) {
     const spr = world.sprites.railTurret;
     if (!spr) return;
-    const sw = spr.width * 0.5;
-    const sh = spr.height * 0.5;
-    const dx = Math.round(this.x - sw / 2 + this.recoil);
-    const dy = Math.round(TRAIN_DECK_Y - sh + 1);
-    ctx.drawImage(spr, dx, dy, sw, sh);
-
-    // Cyan targeting-optic lock-on glint on upper sensor lens + warm ballistic muzzle flash on twin rotary barrels!
-    const charging = this.fireCd < 0.26 && this.x < WIDTH - 14 && this.x > world.player.x + 12;
-    if (charging || this.muzzleFlash > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      if (charging) {
-        const prog = clamp(1 - this.fireCd / 0.26, 0, 1);
-        const lx = Math.round(dx + sw * 0.40);
-        const ly = Math.round(dy + sh * 0.34);
-        const rad = 4.5 + prog * 3.5;
-        const g = ctx.createRadialGradient(lx, ly, 0.5, lx, ly, rad);
-        g.addColorStop(0, `rgba(255, 255, 255, ${(0.55 + prog * 0.4).toFixed(3)})`);
-        g.addColorStop(0.45, `rgba(0, 235, 255, ${(0.35 + prog * 0.35).toFixed(3)})`);
-        g.addColorStop(1, 'rgba(0, 229, 255, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(lx, ly, rad, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (this.muzzleFlash > 0) {
-        const fAlpha = clamp(this.muzzleFlash / 0.11, 0, 1);
-        const fx = dx + 1;
-        const fy = Math.round(dy + sh * 0.50);
-        // Warm amber-gold muzzle bloom
-        const g = ctx.createRadialGradient(fx, fy, 1, fx, fy, 9);
-        g.addColorStop(0, `rgba(255, 250, 220, ${(fAlpha * 0.9).toFixed(3)})`);
-        g.addColorStop(0.45, `rgba(255, 165, 40, ${(fAlpha * 0.65).toFixed(3)})`);
-        g.addColorStop(1, 'rgba(255, 90, 10, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(fx, fy, 9, 0, Math.PI * 2);
-        ctx.fill();
-        // Hand-drawn ballistic muzzle flash right on the twin rotary barrel tips
-        const mf = world.sprites.fxMuzzleFlash;
-        if (mf) {
-          const fw = Math.round(mf.width * 0.40);
-          const fh = Math.round(mf.height * 0.40);
-          ctx.save();
-          ctx.globalAlpha = fAlpha;
-          ctx.translate(fx, fy);
-          ctx.scale(-1, this.phaseToggle % 2 === 0 ? 1 : -1);
-          ctx.drawImage(mf, -3, Math.round(-fh / 2), fw, fh);
-          ctx.restore();
-        }
-      }
-      ctx.restore();
-    }
-
-    if (this.hitFlash > 0) {
-      const wm = world.sprites.whiteMasks?.railTurret || spr;
-      ctx.save();
-      ctx.globalAlpha = 0.85;
-      ctx.drawImage(wm, dx, dy, sw, sh);
-      ctx.restore();
-    }
+    const x = Math.round(this.x);
+    const body = this.hitFlash > 0 ? world.sprites.whiteMasks?.railTurret || spr : spr;
+    // The bottom 18 pixels form the stationary rail carriage.
+    ctx.drawImage(body, 0, 34, 76, 18, x - 19, TRAIN_DECK_Y - 8, 38, 9);
+    this.mount.render(ctx, world.sprites, x + 4, TRAIN_DECK_Y - 12, body, 0, 76, 35, 13);
   }
 }
 
 class TunnelMine {
-  constructor(x, y, vx, vy) {
+  constructor(x, y, vx, vy, homing = true) {
+    this.homing = homing;
     this.x = x;
     this.y = y;
     this.vx = vx;
@@ -556,7 +516,7 @@ class TunnelMine {
     if (this.hitFlash > 0) this.hitFlash -= dt;
     // Gently home toward player altitude
     const dy = world.player.y - this.y;
-    this.vy += clamp(dy * 1.4, -70, 70) * dt;
+    if (this.homing) this.vy += clamp(dy * 1.4, -70, 70) * dt;
     this.vy *= Math.pow(0.96, dt * 60);
     this.x += this.vx * dt;
     this.y = clamp(this.y + this.vy * dt, 24, TRAIN_DECK_Y - 12);
@@ -576,10 +536,31 @@ class TunnelMine {
     ctx.translate(rx, ry);
     ctx.rotate(this.age * 1.4);
     ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
-    // Clean sprite-pulsing danger glow (no circle blob!)
+    if (this.hitFlash > 0) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.7;
+      ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    }
+    ctx.restore();
+
+    // A shared beat makes a row read as one obstacle. Keep the lamp lit
+    // between flashes and the glint level while the casing rotates.
+    const phase = (world.stageTime * 1.6) % 1;
+    const blink = 1 - clamp((Math.abs(phase - 0.5) - 0.09) / 0.16, 0, 1);
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.fillStyle = '#ff1833';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.75, 0, Math.PI * 2);
+    ctx.fill();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = this.hitFlash > 0 ? 0.7 : 0.15 + 0.32 * (0.5 + 0.5 * Math.sin(this.age * 14));
-    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
+    glow(ctx, 'red', 0, 0, 10, 10, 0.36 + 0.64 * blink);
+    if (blink > 0) glow(ctx, 'red', 0, 0, 14, 2, blink);
+    ctx.fillStyle = '#fff0aa';
+    ctx.globalAlpha = 0.14 + 0.86 * blink;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.65, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 }
@@ -598,11 +579,8 @@ class HeavyGunship {
     this.maxHp = 120;
     this.radius = 24;
     this.age = 0;
-    this.fireCd = 1.1;
-    this.burstToggle = 0;
+    this.mount = new SweepingMount(26, 1.1);
     this.hitFlash = 0;
-    this.recoil = 0;
-    this.muzzleFlash = 0;
     this.dead = false;
   }
 
@@ -625,10 +603,11 @@ class HeavyGunship {
   update(dt, world) {
     this.age += dt;
     if (this.hitFlash > 0) this.hitFlash -= dt;
-    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 18);
-    if (this.muzzleFlash > 0) this.muzzleFlash = Math.max(0, this.muzzleFlash - dt);
-
-    if (this.age < 9.5) {
+    if (this.drop && this.age < 1.15) {
+      const u = this.age / 1.15;
+      this.x = this.targetX + (1 - u) ** 2 * 69;
+      this.y = -28 + (this.baseY + 37) * (1 - (1 - u) ** 3);
+    } else if (this.age < (this.drop ? 6.4 : 9.5)) {
       this.x += (this.targetX - this.x) * Math.min(1, dt * 2.6);
       this.y = this.baseY + Math.sin(this.age * 2.1) * 14;
     } else {
@@ -639,62 +618,27 @@ class HeavyGunship {
       world.spawnSmoke(this.x + 12, this.y - 4, -40, -18, 5);
     }
 
-    this.fireCd -= dt;
-    if (this.fireCd <= 0 && this.x < WIDTH - 10 && this.x > world.player.x + 20) {
-      this.recoil = 5.0;
-      this.muzzleFlash = 0.13;
-      this.burstToggle++;
-      // Exact twin under-slung autocannon barrel tip (matches sprite bottom-left twin guns + hoverTilt)
-      const hoverTilt = Math.cos(this.age * 2.1) * 0.08;
-      const cosT = Math.cos(hoverTilt);
-      const sinT = Math.sin(hoverTilt);
-      const lx = -29;
-      const ly = 11;
-      const mx = this.x + lx * cosT - ly * sinT;
-      const my = this.y + lx * sinT + ly * cosT;
-      if (world.casings) {
-        const bx = this.x - 6 * cosT - 10 * sinT;
-        const by = this.y - 6 * sinT + 10 * cosT;
-        for (let c = 0; c < 2; c++) {
-          world.casings.push({
-            x: bx + c * 3,
-            y: by - c * 2,
-            vx: 30 + Math.random() * 26,
-            vy: -36 - Math.random() * 20,
-            rot: Math.random() * 6,
-            vrot: 10 + Math.random() * 6,
-            life: 0.72,
-          });
-        }
-      }
-      world.spawnSmoke(mx - 2, my, -26, -8, 3.6, true);
-      if (this.burstToggle % 2 === 1) {
-        this.fireCd = 1.25;
-        const aim = Math.atan2(world.player.y - my, world.player.x - mx);
-        for (let i = -1; i <= 1; i++) {
-          const a = aim + i * 0.16;
-          world.spawnEnemyBullet(mx, my, Math.cos(a) * 124, Math.sin(a) * 124, 'tracer', 3.5);
-        }
-      } else {
-        this.fireCd = 1.55;
-        for (let i = 0; i < 6; i++) {
-          const a = Math.PI * 0.72 + (i / 5) * Math.PI * 0.56;
-          world.spawnEnemyBullet(mx, my + (i % 2 === 0 ? -1.5 : 1.5), Math.cos(a) * 114, Math.sin(a) * 114, 'tracer', 3.6);
-        }
-      }
-    }
-
+    const { px, py } = this.pose();
+    this.mount.update(dt, world, px, py, 'gunship', this.age);
     if (this.x < -50) this.dead = true;
+  }
+
+  pose() {
+    const tilt = Math.cos(this.age * 2.1) * .08;
+    const x = Math.round(this.x);
+    const y = Math.round(this.y);
+    return {
+      x, y, tilt,
+      px: x - 5 * Math.cos(tilt) - 13.5 * Math.sin(tilt),
+      py: y - 5 * Math.sin(tilt) + 13.5 * Math.cos(tilt),
+    };
   }
 
   render(ctx, world) {
     const spr = world.sprites.heavyGunship;
     if (!spr) return;
-    const sw = spr.width * 0.5;
-    const sh = spr.height * 0.5;
-    const hoverTilt = Math.cos(this.age * 2.1) * 0.08 + this.recoil * 0.02;
-    const rx = Math.round(this.x + this.recoil);
-    const ry = Math.round(this.y);
+    const sw = spr.width * .5;
+    const { x: rx, y: ry, tilt: hoverTilt, px, py } = this.pose();
 
     ctx.save();
     ctx.translate(rx, ry);
@@ -703,7 +647,7 @@ class HeavyGunship {
     // Hand-drawn pixel-art cyan wing-binder plasma plumes
     const cThr = world.sprites.fxThrusterCyan;
     if (cThr) {
-      const sc = 0.62 + 0.14 * Math.sin(this.age * 40) + this.recoil * 0.04;
+      const sc = 0.62 + 0.14 * Math.sin(this.age * 40) + this.mount.kick * 0.04;
       const tw = Math.round(cThr.width * 0.5 * sc);
       const th = Math.round(cThr.height * 0.5 * sc);
       const flipY = Math.floor(this.age * 24) % 2 === 0 ? 1 : -1;
@@ -721,45 +665,12 @@ class HeavyGunship {
       ctx.restore();
     }
 
-    ctx.drawImage(spr, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
-
-    // Ballistic muzzle flash & warm amber bloom right on the twin under-slung autocannon tips!
-    if (this.muzzleFlash > 0) {
-      const fAlpha = clamp(this.muzzleFlash / 0.13, 0, 1);
-      const gx = Math.round(-sw * 0.47);
-      const gy = Math.round(sh * 0.29);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const mg = ctx.createRadialGradient(gx, gy, 1, gx, gy, 11);
-      mg.addColorStop(0, `rgba(255, 250, 220, ${(fAlpha * 0.92).toFixed(3)})`);
-      mg.addColorStop(0.45, `rgba(255, 165, 40, ${(fAlpha * 0.65).toFixed(3)})`);
-      mg.addColorStop(1, 'rgba(255, 90, 10, 0)');
-      ctx.fillStyle = mg;
-      ctx.beginPath();
-      ctx.arc(gx, gy, 11, 0, Math.PI * 2);
-      ctx.fill();
-      const mf = world.sprites.fxMuzzleFlash;
-      if (mf) {
-        const fw = Math.round(mf.width * 0.44);
-        const fh = Math.round(mf.height * 0.44);
-        ctx.save();
-        ctx.globalAlpha = fAlpha;
-        ctx.translate(gx, gy);
-        ctx.scale(-1, this.burstToggle % 2 === 0 ? 1 : -1);
-        ctx.drawImage(mf, -4, Math.round(-fh / 2), fw, fh);
-        ctx.restore();
-      }
-      ctx.restore();
-    }
-
-    if (this.hitFlash > 0) {
-      const wm = world.sprites.whiteMasks?.heavyGunship || spr;
-      ctx.save();
-      ctx.globalAlpha = 0.85;
-      ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
-      ctx.restore();
-    }
+    const body = this.hitFlash > 0 ? world.sprites.whiteMasks?.heavyGunship || spr : spr;
+    // Split the underslung cannon from the body along the wing root.
+    ctx.drawImage(body, 0, 0, 125, 57, -31, -19, 62.5, 28.5);
+    ctx.drawImage(body, 68, 57, 57, 19, 3, 9.5, 28.5, 9.5);
     ctx.restore();
+    this.mount.render(ctx, world.sprites, px, py, body, 57, 68, 19, 4);
   }
 }
 
@@ -839,17 +750,13 @@ class ShieldWalker {
     if (!this.shieldUp && this.burstLeft > 0) {
       this.burstCd -= dt;
       if (this.burstCd <= 0 && this.x < WIDTH - 12 && this.x > world.player.x + 16) {
-        const arcAngles = [Math.PI + 0.44, Math.PI + 0.32, Math.PI + 0.20, Math.PI + 0.08, Math.PI - 0.02];
-        const fireAng = arcAngles[Math.min(this.burstIndex, arcAngles.length - 1)];
+        // The painted barrel is already elevated by roughly eight degrees.
+        const fireAng = Math.PI + this.aimPitch + .14;
         const speed = 142;
-        // Shoulder cannon muzzle offset rotated with torso pitch & stride bob
         const bob = -Math.abs(Math.sin(this.age * 9.5)) * 2.5;
-        const cosP = Math.cos(this.aimPitch);
-        const sinP = Math.sin(this.aimPitch);
-        const lx = -6;
-        const ly = -18;
-        const mx = this.x + this.fireRecoil + lx * cosP - ly * sinP;
-        const my = this.y + bob + lx * sinP + ly * cosP;
+        this.fireRecoil = 3.8;
+        const [mx, my] = hardpoint(Math.round(this.x) + Math.round(this.fireRecoil),
+          Math.round(this.y + 1 + bob), this.aimPitch, walkerBarrel);
 
         world.spawnEnemyBullet(
           mx,
@@ -874,7 +781,6 @@ class ShieldWalker {
             life: 0.75,
           });
         }
-        this.fireRecoil = 3.8;
         this.muzzleFlash = 0.085;
         this.burstIndex++;
         this.burstLeft--;
@@ -896,11 +802,7 @@ class ShieldWalker {
     const rx = Math.round(this.x);
     const ry = Math.round(TRAIN_DECK_Y - sh / 2 + 1 + bob);
 
-    // Soft grounded oval contact shadow on train roof
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
-    ctx.beginPath();
-    ctx.ellipse(rx, TRAIN_DECK_Y, 15, 2.2, 0, 0, Math.PI * 2);
-    ctx.fill();
+    glow(ctx, 'shade', rx, TRAIN_DECK_Y, 18, 3, .63);
 
     ctx.save();
     ctx.translate(rx, ry);
@@ -934,7 +836,8 @@ class ShieldWalker {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = alpha;
-        ctx.translate(-6, -18);
+        ctx.translate(walkerBarrel.x, walkerBarrel.y);
+        ctx.rotate(.14);
         ctx.scale(-1, this.burstIndex % 2 === 0 ? 1 : -1);
         if (mf) {
           const fw = Math.round(mf.width * 0.38);
@@ -978,7 +881,7 @@ class ShieldWalker {
     }
 
     if (this.hitFlash > 0) {
-      const wm = world.sprites.whiteMasks?.heavyGunship || spr;
+      const wm = world.sprites.whiteMasks?.shieldWalker || spr;
       ctx.save();
       ctx.globalAlpha = 0.85;
       ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
@@ -1033,15 +936,10 @@ class Interceptor {
       this.recoil = 3.8;
       this.muzzleFlash = 0.14;
       const pitch = clamp(-Math.cos(this.age * 5.2) * 0.24, -0.28, 0.28);
-      const cosP = Math.cos(pitch);
-      const sinP = Math.sin(pitch);
-      const lx = -18;
-      const ly = 7;
-      const mx = this.x + lx * cosP - ly * sinP;
-      const my = this.y + lx * sinP + ly * cosP;
+      const [mx, my] = hardpoint(Math.round(this.x + this.recoil), Math.round(this.y), pitch, interceptorEmitter);
       for (let i = -1; i <= 1; i++) {
-        const a = Math.PI + i * 0.25;
-        world.spawnEnemyBullet(mx, my, Math.cos(a) * 102, Math.sin(a) * 102 + 24, 'magenta', 3.4);
+        const a = Math.PI + pitch + i * .24;
+        world.spawnEnemyBullet(mx, my, Math.cos(a) * 105, Math.sin(a) * 105, 'magenta', 3.4);
       }
     }
 
@@ -1079,40 +977,11 @@ class Interceptor {
 
     // Pre-fire magenta plasma rail charge glow & release flash right on the twin rail-cannon tips
     const canCharge = !this.fired && this.x < 425 && this.x > Math.max(160, world.player.x + 28);
-    if (canCharge || this.muzzleFlash > 0) {
-      const ex = Math.round(-sw * 0.44);
-      const ey = Math.round(sh * 0.27);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      if (canCharge) {
-        const prog = clamp((425 - this.x) / 75, 0, 1);
-        const rad = 3.5 + prog * 5.5;
-        const cg = ctx.createRadialGradient(ex, ey, 0.5, ex, ey, rad);
-        cg.addColorStop(0, `rgba(255, 255, 255, ${(0.5 + prog * 0.48).toFixed(3)})`);
-        cg.addColorStop(0.45, `rgba(255, 42, 133, ${(0.35 + prog * 0.5).toFixed(3)})`);
-        cg.addColorStop(1, 'rgba(255, 42, 133, 0)');
-        ctx.fillStyle = cg;
-        ctx.beginPath();
-        ctx.arc(ex, ey, rad, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (this.muzzleFlash > 0) {
-        const fRatio = clamp(this.muzzleFlash / 0.14, 0, 1);
-        const rad = 7 + fRatio * 7;
-        const fg = ctx.createRadialGradient(ex - 1, ey, 1, ex - 1, ey, rad);
-        fg.addColorStop(0, `rgba(255, 255, 255, ${(fRatio * 0.98).toFixed(3)})`);
-        fg.addColorStop(0.4, `rgba(255, 110, 185, ${(fRatio * 0.85).toFixed(3)})`);
-        fg.addColorStop(1, 'rgba(255, 42, 133, 0)');
-        ctx.fillStyle = fg;
-        ctx.beginPath();
-        ctx.arc(ex - 1, ey, rad, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
+    const charge = canCharge ? clamp((425 - this.x) / 75, 0, 1) : 0;
+    emitterLight(ctx, interceptorEmitter, 'pink', charge, this.muzzleFlash / .14);
 
     if (this.hitFlash > 0) {
-      const wm = world.sprites.whiteMasks?.scoutDrone || spr;
+      const wm = world.sprites.whiteMasks?.interceptor || spr;
       ctx.save();
       ctx.globalAlpha = 0.85;
       ctx.drawImage(wm, Math.round(-sw / 2), Math.round(-sh / 2), sw, sh);
@@ -1135,7 +1004,7 @@ class Kiln04MidBoss {
     this.hp = 1350;
     this.maxHp = 1350;
     this.tankHp = 360;
-    this.tankMaxHp = 260;
+    this.tankMaxHp = this.tankHp;
     this.radius = 28;
 
     this.state = 'enter'; // enter, flame, telegraph, dash, recover
@@ -1288,6 +1157,10 @@ class Kiln04MidBoss {
         world.spawnSmoke(vx, vy, -12, -26, 4.6);
       }
       if (this.stateTimer <= 0) {
+        // Commit to the opposite buffer before drawing the route. Following
+        // the player here could turn a return trip into a near-instant slam.
+        this.facing = this.x > WIDTH / 2 ? -1 : 1;
+        this.dashEnd = this.facing < 0 ? 56 : WIDTH - 56;
         this.state = 'telegraph';
         this.stateTimer = 0.75;
         audio.playWarning();
@@ -1299,7 +1172,7 @@ class Kiln04MidBoss {
       }
       if (this.stateTimer <= 0) {
         this.state = 'dash';
-        this.stateTimer = 0.82;
+        this.stateTimer = Math.abs(this.dashEnd - this.x) / 350;
         this.dashTrailCd = 0.12;
         world.addShake(5, this.facing, 0);
       }
@@ -1321,24 +1194,13 @@ class Kiln04MidBoss {
       if (Math.random() < 0.7) {
         world.spawnSmoke(this.x - this.facing * 18, TRAIN_DECK_Y - 4, -this.facing * 40, -18, 5);
       }
-      const fireSlamBurst = () => {
+      if (this.stateTimer <= 0) {
+        this.x = this.dashEnd;
         world.addShake(6, 0, 1);
         for (let i = 0; i < 5; i++) {
           const a = -Math.PI * 0.85 + (i / 4) * Math.PI * 0.7;
           world.spawnEnemyBullet(this.x, this.y - 8, Math.cos(a) * 112, Math.sin(a) * 112, 'flame', 3.8);
         }
-      };
-      if (this.x < 56) {
-        this.x = 56;
-        fireSlamBurst();
-        this.state = 'recover';
-        this.stateTimer = 1.25; // Punish window to hit the exposed rear fuel tank!
-      } else if (this.x > WIDTH - 56) {
-        this.x = WIDTH - 56;
-        fireSlamBurst();
-        this.state = 'recover';
-        this.stateTimer = 1.25;
-      } else if (this.stateTimer <= 0) {
         this.state = 'recover';
         this.stateTimer = 1.25;
       }
@@ -1368,11 +1230,7 @@ class Kiln04MidBoss {
     const rx = Math.round(this.x + vibX);
     const ry = Math.round(this.y + bob);
 
-    // Soft grounded oval contact shadow on train roof
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-    ctx.beginPath();
-    ctx.ellipse(rx, TRAIN_DECK_Y, 26, 3, 0, 0, Math.PI * 2);
-    ctx.fill();
+    glow(ctx, 'shade', rx, TRAIN_DECK_Y, 30, 4, .7);
 
     ctx.save();
     ctx.translate(rx, ry);
@@ -1482,20 +1340,31 @@ class Kiln04MidBoss {
       ctx.restore();
     }
     ctx.restore();
+  }
 
-    // Telegraph dash warning banner
-    if (this.state === 'telegraph') {
-      ctx.save();
-      ctx.fillStyle = Math.floor(this.age * 20) % 2 === 0 ? PALETTE.y2 : PALETTE.f1;
-      ctx.font = 'bold 8px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(this.facing === -1 ? '<< CHARGE! <<' : '>> CHARGE! >>', rx, ry - 38);
-      ctx.restore();
+  // Keep the warning on the roof so it does not obscure airborne hazards.
+  drawDashPath(ctx) {
+    const d = this.facing;
+    const distance = Math.abs(this.dashEnd - this.x);
+    const progress = clamp(1 - this.stateTimer / 0.75, 0, 1);
+    ctx.save();
+    ctx.translate(this.x, TRAIN_DECK_Y - 8);
+    ctx.scale(d, 1);
+    ctx.fillStyle = '#200e16bb';
+    ctx.fillRect(22, -5, distance - 22, 10);
+    ctx.fillStyle = '#ff6933';
+    ctx.fillRect(22, 5, distance - 22, 1);
+    ctx.fillRect(distance - 2, -12, 2, 18);
+    for (let x = 25 + Math.floor(progress * 75) % 15; x < distance - 8; x += 15) {
+      ctx.fillStyle = progress > .76 ? '#fff5bc' : '#ffae3b';
+      for (let i = -3; i <= 3; i++) ctx.fillRect(x - Math.abs(i), i, 3, 1);
     }
+    ctx.restore();
   }
 
   // Drawn on top combat layer so weak-point brackets stay readable above Solar Obliterator & explosions!
   renderWeakpointHud(ctx) {
+    if (this.state === 'telegraph') this.drawDashPath(ctx);
     const t = this.getTankCenter();
     const tx = Math.round(t.x);
     const ty = Math.round(t.y);
@@ -2309,24 +2178,194 @@ class IroncladLeviathan {
 // STAGE 1 DIRECTOR: "SCRAPYARD EXPRESS"
 // =========================================================
 
+// Use the tail of the last wave for the alarm. Keep the floor banner
+// through the entrance, leaving the playfield clear during the approach.
+export function signalArrival(stage, world, at, name, hint) {
+  if (world.stageTime < at - 1.9 || stage.arrivalAt >= at) return;
+  stage.arrivalAt = at;
+  audio.playMidBossWarning();
+  world.showBanner('WARNING // ' + name, hint, 3.4);
+}
+
+export function drawArrival(ctx, stage, world) {
+  if (stage.arrivalAt == null) return;
+  const left = stage.arrivalAt - world.stageTime;
+  if (left < -0.35) return;
+  const strength = clamp(Math.min((1.9 - left) * 4, (left + .35) * 3), 0, 1);
+  const pulse = .5 + .5 * Math.cos(left * 10);
+  ctx.save();
+  ctx.globalAlpha = strength * (.6 + .4 * pulse);
+  const glow = ctx.createLinearGradient(WIDTH - 115, 0, WIDTH, 0);
+  glow.addColorStop(0, '#ff401400');
+  glow.addColorStop(1, '#ff43165c');
+  ctx.fillStyle = glow;
+  ctx.fillRect(WIDTH - 115, 0, 115, TRAIN_DECK_Y);
+  // Three banks of runway lights count down to contact.
+  for (let bank = 0; bank < 3; bank++) {
+    const lit = left < (3 - bank) * .58;
+    for (let i = 0; i < 5; i++) {
+      const y = 35 + bank * 58 + i * 10;
+      ctx.fillStyle = '#240d20';
+      ctx.fillRect(WIDTH - 7, y - 1, 8, 8);
+      ctx.fillStyle = lit ? '#ff5931' : '#773040';
+      ctx.fillRect(WIDTH - 6, y, 6, 6);
+      if (lit) {
+        ctx.fillStyle = '#ffd779';
+        ctx.fillRect(WIDTH - 6, y, 2, 6);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+const TRAIN_SPEED = 235;
+
+// All members follow the same time-shifted flight path. Only designated gunners
+// shoot, once each, so a packed formation can still have a clear escape route.
+function flight(world, lanes, path, gunners, fast = false) {
+  lanes.forEach((lane, i) => {
+    const delay = Math.abs(lane) * .245;
+    const drone = new ScoutDrone(WIDTH + 17 + delay * 175, path(0, lane), fast ? 'swooper' : 'sine');
+    drone.formation = { delay, lane, path };
+    drone.fireCd = gunners.includes(lane) ? 1.12 + delay + i * .11 : Infinity;
+    drone.untargetable = true;
+    world.enemies.push(drone);
+  });
+}
+
+function dropGunship(world, x, y) {
+  const ship = new HeavyGunship(y);
+  ship.targetX = x;
+  ship.x = x + 69;
+  ship.y = -28;
+  ship.drop = true;
+  ship.mount.delay = 1.5;
+  world.enemies.push(ship);
+}
+
+const wedge = [0, -1, 1, -2, 2];
+const file = [0, 1, 2, 3, 4];
+// Train roofs are a moving reference frame. Centre cargo on the next whole car.
+function freight(world, stage) {
+  const step = (world.sprites?.trainCar?.width ?? 368) * .5 - 4;
+  const next = Math.ceil((WIDTH + 18 + stage.scrollTrain) / step - .5);
+  world.enemies.push(new CargoCrate((next + .5) * step - stage.scrollTrain));
+}
+
+const dropSchedule = [
+  // Climb from the roof, then catch the returning arrowhead with a charged special.
+  [.42, w => flight(w, file, (t, i) => 191 - 21 * i - 22 * (1 - Math.cos(t * 1.8)), [1, 4])],
+  [2.96, (w, s) => freight(w, s)],
+  [3.82, w => {
+    w.addShake(2.2, -.6, .1);
+    audio.playExplosion(false);
+    flight(w, wedge, (t, i) => 101 + i * (13 + Math.min(1, t) * 15) + 16 * Math.sin(t * 2), [0, -2, 2]);
+  }],
+  [6.76, w => {
+    w.enemies.push(new Interceptor(WIDTH + 22, 57), new Interceptor(WIDTH + 111, 161));
+  }],
+  [8.46, w => {
+    w.enemies.push(new FloatingSupplyCrate(WIDTH + 18, 106, 'power'));
+    flight(w, [0, 1, 2, 3], t => 113 + 62 * Math.cos(t * 2.3), [0, 3], true);
+  }],
+  [11.9, w => flight(w, wedge, (t, i) => 115 + i * 31 * Math.cos(t * 1.38), [-1, 2], true)],
+  [13.45, w => w.enemies.push(new ShieldWalker(WIDTH + 26))],
+  [14.42, w => flight(w, [0, 1, 2, 3], (t, i) => 52 + i * 22 + 21 * Math.sin(t * 1.8), [2])],
+  [16.72, w => {
+    dropGunship(w, 346, 106);
+    flight(w, [-1, 1, -2, 2], (t, i) => 109 + i * (33 - Math.sin(t * 1.7) * 10), [-2, 2]);
+  }],
+  [19.8, w => w.enemies.push(new Interceptor(WIDTH + 28, 149), new Interceptor(WIDTH + 92, 65))],
+  // Furnace portals. The two staggered mine lines have opposite escape lanes.
+  [21.1, (w, s) => { s.sectionName = 'FURNACE ROW'; freight(w, s); }],
+  [22.05, w => {
+    for (const y of [51, 87, 123]) w.enemies.push(new TunnelMine(WIDTH + 22, y, -134, -20, false));
+  }],
+  [23.55, w => {
+    for (const y of [108, 144, 180]) w.enemies.push(new TunnelMine(WIDTH + 22, y, -134, 20, false));
+  }],
+  [24.6, w => flight(w, file, (t, i) => 48 + i * 22 + 38 * Math.sin(t * 1.45), [0, 2, 4], true)],
+  [26.55, w => {
+    w.enemies.push(new ShieldWalker(WIDTH + 26));
+    const repair = w.player.hp < w.player.maxHp || w.player.weaponLevel >= 3;
+    w.enemies.push(new FloatingSupplyCrate(WIDTH + 18, 87, repair ? 'health' : 'power'));
+  }],
+  [27.94, w => dropGunship(w, 391, 117)],
+  [29.94, w => flight(w, wedge, (t, i) => 104 + i * 27 + Math.cos(t * 2.3) * 14, [-1, 2])],
+  [32.2, (w, s) => {
+    s.sectionName = 'THE SWITCHYARD';
+    w.enemies.push(new Interceptor(WIDTH + 20, 56), new Interceptor(WIDTH + 66, 106), new Interceptor(WIDTH + 112, 156));
+  }],
+  [34.14, (w, s) => {
+    freight(w, s);
+    flight(w, file, (t, i) => 41 + i * 22 + 58 * Math.sin(t * 1.28), [0, 3], true);
+  }],
+  [36.91, w => flight(w, [0, 1, 2, 3], t => 117 + 69 * Math.sin(t * 2.46), [1, 3], true)],
+  [38.54, w => dropGunship(w, 344, 76)],
+  [40.36, w => {
+    w.enemies.push(new ShieldWalker(WIDTH + 26));
+    flight(w, wedge, (t, i) => 110 + i * 29 * Math.cos(t * 1.44), [-2, 2]);
+  }],
+  [42.32, w => w.enemies.push(new Interceptor(WIDTH + 22, 99), new Interceptor(WIDTH + 94, 146))],
+];
+
+// Air and roof threats are paired by hand. Each mounted pattern gets a
+// different flight path above it, with regularly spaced gaps for supply runs.
+const gauntlet = [
+  [45.8, 'fan',    'dive',  62],
+  [48.9, 'walker', 'pair',  52],
+  [51.9, 'ring',   'file',  88],
+  [55.2, 'walker', 'drop',  69],
+  [58.5, 'spiral', 'pair', 117],
+  [61.6, 'walker', 'dive',  84],
+  [64.5, 'fan',    'file',  57],
+  [67.4, 'walker', 'pair',  59],
+  [70.4, 'ring',   'drop', 103],
+  [73.8, 'walker', 'dive',  71],
+  [76.5, 'spiral', 'file',  82],
+  [79.3, 'walker', 'drop',  65],
+  [82.3, 'ring',   'pair', 114],
+  [85.3, 'walker', 'dive',  52],
+];
+
+function mountPatrol(stage, world, roof, air, y) {
+  if (roof === 'walker') world.enemies.push(new ShieldWalker(WIDTH + 26));
+  else stage.spawnRailTurret(world, WIDTH + 22, roof);
+  if (air === 'drop') dropGunship(world, 382, y);
+  else if (air === 'pair') {
+    world.enemies.push(new Interceptor(WIDTH + 30, y), new Interceptor(WIDTH + 103, 191 - y));
+  } else if (air === 'dive') {
+    flight(world, [0, 1, 2], t => y + 42 * (1 - Math.cos(t * 2.18)), [0, 2], true);
+  } else {
+    flight(world, [0, 1, 2, 3], (t, i) => y + 23 * i + Math.cos(2.1 * t) * 15, [0, 3]);
+  }
+}
+
 export class Stage1Director {
   constructor() {
+    this.yardDistance = 0;
+    this.skippedTime = 0;
     this.scrollFar = 0;
     this.scrollMid = 0;
     this.scrollTrain = 0;
     this.bridgeArchScroll = 0;
     this.bridgeBlend = 0;
+    this.bridgeSpeed = 0;
 
     this.phase = 0; // 1..5
     this.openingStep = 0;
+    this.gauntletStep = 0;
     this.waveTimer = 0.6;
     this.bridgeWaveIdx = 0;
-    this.crateTimer = 2.5;
-    this.supplyTimer = 11.0; // Floating Health & Weapon Power-Up supply crates
+    this.supplyTimer = 46; // Floating Health & Weapon Power-Up supply crates
     this.kilnSpawned = false;
     this.kilnDefeated = false;
     this.leviathanSpawned = false;
     this.sectionName = 'THE DROP';
+  }
+
+  sceneryTime(world) {
+    return world.stageTime === undefined ? this.scrollFar / 16 : world.stageTime - this.skippedTime;
   }
 
   spawnRailTurret(world, x, pat) {
@@ -2342,11 +2381,12 @@ export class Stage1Director {
 
   update(dt, world) {
     // Parallax scrolling speeds (accelerates during Sector 4: The Bridge Run!)
-    const speedBoost = 1 + this.bridgeBlend * 0.45;
+    if (world.hitstop > 0) return;
+    const speedBoost = 1 + this.bridgeSpeed * 0.45;
+    this.yardDistance += 68 * dt * speedBoost;
     this.scrollFar = (this.scrollFar + 18 * speedBoost * dt) % (WIDTH * 2);
-    this.scrollMid = (this.scrollMid + 84 * speedBoost * dt) % 180;
-    const carW = (world && world.sprites && world.sprites.trainCar ? world.sprites.trainCar.width * 0.5 : 176) - 4;
-    this.scrollTrain = (this.scrollTrain + 235 * speedBoost * dt) % carW;
+    const carW = (world.sprites?.trainCar?.width ?? 368) * .5 - 4;
+    this.scrollTrain = (this.scrollTrain + TRAIN_SPEED * speedBoost * dt) % carW;
     this.bridgeArchScroll = (this.bridgeArchScroll + 360 * dt) % 180;
 
     if (world.stageClear || world.gameOver) return;
@@ -2378,85 +2418,9 @@ export class Stage1Director {
         world.showBanner('STAGE 1: SCRAPYARD EXPRESS', 'SECTOR 1 // THE DROP', 2.8);
       }
 
-      // Scripted opening 2-beat tutorial wave:
-      // Beat 1 (0.9s): Rising diagonal 5-drone staircase (y=172 -> 102) that naturally teaches flying UP to aim
-      // and smoothly charges the reactor into 80% RED ZONE!
-      // Beat 2 (4.8s): Dense 6-drone V-formation + crate right as 100% OVERHEAT locks in for a big first payoff!
-      if (this.openingStep === 0 && t >= 0.9) {
-        this.openingStep = 1;
-        const stairY = [172, 152, 134, 118, 102];
-        for (let i = 0; i < stairY.length; i++) {
-          world.enemies.push(new ScoutDrone(WIDTH + 18 + i * 24, stairY[i], 'sine'));
-        }
-        return;
-      }
-      if (this.openingStep === 1 && t >= 4.8) {
-        this.openingStep = 2;
-        const vOffsets = [
-          [0, 0],
-          [22, -24],
-          [22, 24],
-          [44, -44],
-          [44, 0],
-          [44, 44],
-        ];
-        for (const [ox, oy] of vOffsets) {
-          world.enemies.push(new ScoutDrone(WIDTH + 20 + ox, clamp(106 + oy, 38, 174), 'sine'));
-        }
-        world.enemies.push(new CargoCrate(WIDTH + 48));
-        this.waveTimer = 2.8;
-        this.crateTimer = 4.6;
-        return;
-      }
-      if (this.openingStep < 2) return;
-
-      // Beat 3 (~17.5s): Signature horizontal phalanx + Gunship right as Juggernaut hits 100% Overheat,
-      // giving every mech a clear, juicy corridor to line up and unleash their first big special!
-      if (this.openingStep === 2 && t >= 17.5) {
-        this.openingStep = 3;
-        for (let i = 0; i < 3; i++) {
-          world.enemies.push(new ScoutDrone(WIDTH + 18 + i * 24, 96, 'sine'));
-          world.enemies.push(new ScoutDrone(WIDTH + 30 + i * 24, 120, 'sine'));
-        }
-        world.enemies.push(new HeavyGunship(108));
-        this.waveTimer = 3.4;
-        return;
-      }
-
-      this.waveTimer -= dt;
-      if (this.waveTimer <= 0) {
-        this.waveTimer = 2.3;
-        const roll = Math.random();
-        if (t > 24 && roll < 0.28) {
-          // Heavy Assault Gunship mini-threat
-          world.enemies.push(new HeavyGunship(58 + Math.random() * 54));
-        } else if (t > 12 && roll < 0.6) {
-          // High-speed Delta-Wing Interceptor V-formation
-          const yBase = 48 + Math.random() * 75;
-          world.enemies.push(new Interceptor(WIDTH + 20, yBase));
-          world.enemies.push(new Interceptor(WIDTH + 52, clamp(yBase - 22, 32, 165)));
-          world.enemies.push(new Interceptor(WIDTH + 52, clamp(yBase + 22, 32, 165)));
-        } else {
-          // Classic Scout Drone squad
-          const yBase = 48 + Math.random() * 115;
-          const count = 3 + Math.floor(Math.random() * 2);
-          const isSwooper = t > 18 && Math.random() < 0.45;
-          for (let i = 0; i < count; i++) {
-            world.enemies.push(
-              new ScoutDrone(WIDTH + 20 + i * 26, clamp(yBase + (i - 1) * 16, 34, 178), isSwooper ? 'swooper' : 'sine')
-            );
-          }
-        }
-      }
-
-      this.crateTimer -= dt;
-      if (this.crateTimer <= 0) {
-        this.crateTimer = 4.2 + Math.random() * 2.2;
-        if (t > 20 && Math.random() < 0.4) {
-          world.enemies.push(new ShieldWalker(WIDTH + 24));
-        } else {
-          world.enemies.push(new CargoCrate(WIDTH + 20));
-        }
+      while (this.openingStep < dropSchedule.length && t >= dropSchedule[this.openingStep][0]) {
+        const [, spawn] = dropSchedule[this.openingStep++];
+        spawn(world, this);
       }
       return;
     }
@@ -2464,41 +2428,17 @@ export class Stage1Director {
     // -----------------------------------------
     // PHASE 2: 0:45–1:30 (THE GAUNTLET)
     // -----------------------------------------
+    signalArrival(this, world, 90, 'KILN-04', 'DODGE THE RUSH AND HIT THE REAR TANK');
     if (t < 90) {
       if (this.phase !== 2) {
         this.phase = 2;
         this.sectionName = 'THE GAUNTLET';
-        this.waveTimer = 0.8;
         world.showBanner('SECTOR 2 // THE GAUNTLET', 'GRAZE PATTERNS TO COOL REACTOR', 2.6);
       }
 
-      // 2.5s pacing breather before KILN-04 enters so player can collect pickups & brace!
-      if (t < 87.5) {
-        this.waveTimer -= dt;
-        if (this.waveTimer <= 0) {
-          this.waveTimer = 3.1;
-          const stepNum = Math.floor((t - 45) / 3.2);
-          const patterns = ['fan', 'ring', 'spiral'];
-          const pat = patterns[stepNum % patterns.length];
-
-          // Alternate Rail-Turrets and Shielded Striders on the train roof (keep turrets spaced apart!)
-          if (stepNum % 3 === 1) {
-            world.enemies.push(new ShieldWalker(WIDTH + 26));
-          } else {
-            this.spawnRailTurret(world, WIDTH + 22, pat);
-          }
-
-          // Air support: Heavy Gunship or Interceptor / Drone escorts
-          if (stepNum % 4 === 2) {
-            world.enemies.push(new HeavyGunship(54 + Math.random() * 48));
-          } else if (Math.random() < 0.5) {
-            world.enemies.push(new Interceptor(WIDTH + 30, 48 + Math.random() * 56));
-            world.enemies.push(new Interceptor(WIDTH + 68, 72 + Math.random() * 56));
-          } else {
-            world.enemies.push(new ScoutDrone(WIDTH + 30, 52 + Math.random() * 60, 'swooper'));
-            world.enemies.push(new ScoutDrone(WIDTH + 60, 80 + Math.random() * 60, 'sine'));
-          }
-        }
+      while (this.gauntletStep < gauntlet.length && t >= gauntlet[this.gauntletStep][0]) {
+        const [, roof, air, y] = gauntlet[this.gauntletStep++];
+        mountPatrol(this, world, roof, air, y);
       }
       return;
     }
@@ -2511,8 +2451,6 @@ export class Stage1Director {
         this.phase = 3;
         this.sectionName = 'MID-BOSS: KILN-04';
         world.clearRegularEnemiesForBoss();
-        audio.playMidBossWarning();
-        world.showBanner('WARNING // KILN-04', 'DESTROY REAR FUEL TANK FOR INSTA-KILL', 2.8);
       }
 
       if (!this.kilnSpawned) {
@@ -2522,10 +2460,13 @@ export class Stage1Director {
         world.activeBoss = kiln;
       } else if (!world.activeBoss || world.activeBoss.dead) {
         this.kilnDefeated = true;
-        // Smoothly advance timeline to 2:00 (120s) if defeated early so pacing stays electric!
+        // The encounter clock can skip ahead. Keep the mill moving at train speed.
+        this.millExit = world.stageTime;
+        this.skippedTime = Math.max(0, 118.5 - world.stageTime);
         if (world.stageTime < 118.5) {
           world.stageTime = 118.5;
         }
+        this.bridgeStart = world.stageTime;
       }
       return;
     }
@@ -2533,7 +2474,9 @@ export class Stage1Director {
     // -----------------------------------------
     // PHASE 4: 2:00–2:30 (THE BRIDGE RUN — AERIAL INTERCEPT)
     // -----------------------------------------
-    if (t < 150) {
+    signalArrival(this, world, this.bridgeStart + 31.5, 'IRONCLAD LEVIATHAN', 'BREAK BOTH MOUNTS TO EXPOSE THE CORE');
+    const approach = t - this.bridgeStart;
+    if (approach < 31.5) {
       if (this.phase !== 4) {
         this.phase = 4;
         this.sectionName = 'THE BRIDGE RUN';
@@ -2544,16 +2487,18 @@ export class Stage1Director {
 
       // High visibility! Smoothly bring in rushing viaduct steel arches & speed lines
       world.tunnelDarkness = 0;
-      this.bridgeBlend = clamp(this.bridgeBlend + dt * 1.6, 0, 1);
+      this.bridgeSpeed = clamp(this.bridgeSpeed + dt * 1.6, 0, 1);
+      const reveal = clamp(approach / 3, 0, 1);
+      this.bridgeBlend = reveal * reveal * (3 - 2 * reveal);
 
       // 2.2s pacing breather before IRONCLAD LEVIATHAN arrives!
-      if (t < 147.8) {
+      if (approach < 29.3) {
         this.waveTimer -= dt;
         if (this.waveTimer <= 0) {
           this.bridgeWaveIdx++;
           const pat = this.bridgeWaveIdx % 5;
           // Gentle tempo ramp in the second half of the bridge run
-          const tempo = t >= 135 ? 0.92 : 1.0;
+          const tempo = approach >= 16.5 ? 0.92 : 1.0;
 
           if (pat === 1) {
             // 3-unit Striker V-formation + Spiral Rail-Turret on deck + 3 Mines
@@ -2617,7 +2562,8 @@ export class Stage1Director {
     // PHASE 5: 2:30+ (BOSS: IRONCLAD LEVIATHAN)
     // -----------------------------------------
     world.tunnelDarkness = 0;
-    this.bridgeBlend = clamp(this.bridgeBlend - dt * 1.4, 0, 1);
+    this.bridgeSpeed = clamp(this.bridgeSpeed - dt * 1.4, 0, 1);
+    this.bridgeBlend = this.bridgeSpeed;
 
     if (this.phase !== 5) {
       this.phase = 5;
@@ -2625,8 +2571,6 @@ export class Stage1Director {
       world.clearRegularEnemiesForBoss();
       audio.setMusicMode('boss');
       audio.preloadBgm('stage2');
-      audio.playMidBossWarning();
-      world.showBanner('WARNING // IRONCLAD LEVIATHAN', 'SHEAR OFF WEAPON MOUNTS TO EXPOSE CORE', 3.0);
     }
 
     if (!this.leviathanSpawned) {
@@ -2638,50 +2582,10 @@ export class Stage1Director {
   }
 
   renderBackground(ctx, world) {
-    // 1. Painted Metal Slug Industrial Canyon & Refinery Backdrop (seamless mirror-scroll)
-    if (world.sprites && world.sprites.bgCanyon) {
-      const bg = world.sprites.bgCanyon;
-      const off = Math.floor(this.scrollFar) % (WIDTH * 2);
-      // Draw normal tile, then horizontally mirrored tile for seamless infinite canyon scroll
-      const drawMirrored = (xPos, mirrored) => {
-        if (xPos + WIDTH < 0 || xPos > WIDTH) return;
-        ctx.save();
-        if (mirrored) {
-          ctx.translate(xPos + WIDTH, 0);
-          ctx.scale(-1, 1);
-          ctx.drawImage(bg, 0, 0, WIDTH, 232);
-        } else {
-          ctx.drawImage(bg, xPos, 0, WIDTH, 232);
-        }
-        ctx.restore();
-      };
-      drawMirrored(-off, false);
-      drawMirrored(WIDTH - off, true);
-      drawMirrored(WIDTH * 2 - off, false);
-    } else {
-      ctx.fillStyle = '#1b141e';
-      ctx.fillRect(0, 0, WIDTH, HEIGHT);
-    }
-
-    // 2. Cool Twilight Indigo/Cyan Atmospheric Depth Haze (high contrast against warm fire, gold, & magenta!)
-    const hazeGrad = ctx.createLinearGradient(0, 0, 0, TRAIN_DECK_Y);
-    hazeGrad.addColorStop(0, 'rgba(10, 18, 42, 0.42)');
-    hazeGrad.addColorStop(0.55, 'rgba(18, 28, 56, 0.24)');
-    hazeGrad.addColorStop(1, 'rgba(8, 16, 34, 0.52)');
-    ctx.fillStyle = hazeGrad;
-    ctx.fillRect(0, 0, WIDTH, TRAIN_DECK_Y);
-
-    // 3. Fast Midground Steel Trestle Pylons & Rushing Spark Streaks
-    const midOff = Math.floor(this.scrollMid);
-    for (let x = -midOff; x < WIDTH + 180; x += 180) {
-      ctx.fillStyle = 'rgba(12, 18, 32, 0.78)';
-      ctx.fillRect(x, 0, 12, TRAIN_DECK_Y);
-      ctx.fillStyle = 'rgba(65, 95, 138, 0.5)';
-      ctx.fillRect(x + 2, 0, 2, TRAIN_DECK_Y);
-    }
+    renderYard(ctx, this, world);
 
     // Soft glowing embers drifting diagonally across the dusk air (zero per-frame gradient allocations!)
-    const tEmber = performance.now() * 0.001;
+    const tEmber = this.sceneryTime(world);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
@@ -2707,36 +2611,12 @@ export class Stage1Director {
     if (this.bridgeBlend > 0.02) {
       ctx.save();
       ctx.globalAlpha = this.bridgeBlend * 0.85;
-      const bOff = Math.floor(this.bridgeArchScroll);
-      // Upper steel bridge truss beam
-      ctx.fillStyle = '#182235';
-      ctx.fillRect(0, 0, WIDTH, 10);
-      ctx.fillStyle = '#3c5278';
-      ctx.fillRect(0, 9, WIDTH, 2);
-
-      // Rushing diagonal suspension cables & vertical viaduct ribs
-      ctx.strokeStyle = 'rgba(72, 106, 152, 0.55)';
-      ctx.lineWidth = 2;
-      for (let x = -bOff; x < WIDTH + 180; x += 180) {
-        ctx.fillStyle = '#162033';
-        ctx.fillRect(x, 0, 14, TRAIN_DECK_Y);
-        ctx.fillStyle = '#4f6d9c';
-        ctx.fillRect(x + 2, 0, 2, TRAIN_DECK_Y);
-        // Diagonal bridge truss bracing
-        ctx.beginPath();
-        ctx.moveTo(x + 14, 10);
-        ctx.lineTo(x + 90, TRAIN_DECK_Y);
-        ctx.moveTo(x + 180, 10);
-        ctx.lineTo(x + 90, TRAIN_DECK_Y);
-        ctx.stroke();
-      }
-
       // Soft horizontal wind wisps across the exposed canyon bridge (zero per-frame gradient allocations!)
       ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
       ctx.lineWidth = 1.2;
       ctx.strokeStyle = 'rgba(180, 235, 255, 0.16)';
-      const wt = performance.now() * 0.001;
+      const wt = tEmber;
       ctx.beginPath();
       for (let i = 0; i < 8; i++) {
         const wx = WIDTH - ((wt * (420 + i * 35) + i * 97) % (WIDTH + 80)) + 40;
@@ -2764,14 +2644,11 @@ export class Stage1Director {
       }
     }
 
-    // Crisp bright steel rail gleam + rushing track bed at bottom edge
-    ctx.fillStyle = PALETTE.g3;
-    ctx.fillRect(0, HEIGHT - 5, WIDTH, 2);
-    ctx.fillStyle = '#141722';
-    ctx.fillRect(0, HEIGHT - 3, WIDTH, 3);
+    renderTrack(ctx, this, world);
   }
 
   renderLightingOverlay(ctx, world) {
+    drawArrival(ctx, this, world);
     // Darkened tunnel lighting pass (keeps player heat aura & bullets glowing brightly)
     if (world.tunnelDarkness > 0.02) {
       ctx.save();

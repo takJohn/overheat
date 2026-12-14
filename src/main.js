@@ -1,3 +1,5 @@
+import { createResultsMenu } from './resultsMenu.js';
+import { readPad } from './gamepad.js';
 import { loadSprites } from './sprites.js';
 import { audio } from './audio.js';
 import { GameWorld, WIDTH, HEIGHT, MECH_ROSTER } from './entities.js';
@@ -10,6 +12,8 @@ const stageFrame = document.getElementById('stage-frame');
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d', { alpha: false });
 ctx.imageSmoothingEnabled = false;
+
+const ui = new UiController();
 
 function resizeStage() {
   const vv = window.visualViewport;
@@ -70,10 +74,9 @@ window.addEventListener(
   { passive: true }
 );
 
-const ui = new UiController();
 let sprites = null;
 
-// Keyboard-only input state
+// Keyboard and controller input
 const keys = new Set();
 const justPressed = new Set();
 
@@ -86,7 +89,10 @@ const PREVENT_DEFAULT_CODES = new Set([
 ]);
 
 window.addEventListener('keydown', (e) => {
-  if (PREVENT_DEFAULT_CODES.has(e.code)) {
+  setPadHints(false);
+  // Avoid a second native click on a previously focused results button.
+  const results = gameState === 'RESULTS' || gameState === 'GAMEOVER';
+  if (PREVENT_DEFAULT_CODES.has(e.code) || (results && (e.code === 'Enter' || e.code === 'NumpadEnter'))) {
     e.preventDefault();
   }
   if (!sprites) return;
@@ -108,17 +114,66 @@ window.addEventListener('keyup', (e) => {
   if (sprites && audio.bgmNeedsPlay) audio.init();
 });
 
-window.addEventListener('blur', () => {
+let padKeys = new Set();
+let padIndex = null;
+let usingPad = false;
+function setPadHints(active) {
+  if (active === usingPad) return;
+  usingPad = active;
+  for (const key of document.querySelectorAll('[data-pad]')) {
+    key.dataset.keyboard ??= key.textContent;
+    key.textContent = active ? key.dataset.pad : key.dataset.keyboard;
+  }
+}
+let waitForRelease = false;
+
+function suspendInput() {
   keys.clear();
+  justPressed.clear();
+  padKeys.clear();
+  waitForRelease = true;
   resetTouchInput();
+  pauseRun();
+}
+
+window.addEventListener('blur', suspendInput);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) suspendInput();
 });
 
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    keys.clear();
-    resetTouchInput();
+function pollPad() {
+  if (!navigator.getGamepads || document.hidden || !document.hasFocus()) return;
+  let pads;
+  try { pads = navigator.getGamepads(); } catch { return; }
+  let pad = pads[padIndex];
+  if (!pad && padIndex !== null) {
+    padIndex = null;
+    setPadHints(false);
+    suspendInput();
+    return;
   }
-});
+  if (!pad) {
+    pad = Array.from(pads).find(p => p?.mapping === 'standard' && p.buttons.some(b => b.pressed));
+    if (!pad) {
+      waitForRelease = false;
+      return;
+    }
+    padIndex = pad.index;
+    audio.init();
+  }
+  const next = readPad(pad, padKeys);
+  if (waitForRelease) {
+    waitForRelease = next.size > 0;
+    return;
+  }
+  for (const code of next) {
+    if (!padKeys.has(code)) {
+      setPadHints(true);
+      justPressed.add(code);
+    }
+  }
+  padKeys = next;
+}
 
 function wasPressed(...codes) {
   for (const c of codes) {
@@ -129,7 +184,7 @@ function wasPressed(...codes) {
 
 function isDown(...codes) {
   for (const c of codes) {
-    if (keys.has(c)) return true;
+    if (keys.has(c) || padKeys.has(c)) return true;
   }
   return false;
 }
@@ -496,6 +551,11 @@ document.getElementById('btn-stage-3')?.addEventListener('click', () => {
   audio.playSelect();
 });
 
+const resultsMenu = createResultsMenu(
+  [...document.querySelectorAll('.results-actions button')],
+  () => audio.playSelect()
+);
+
 document.getElementById('btn-results-next')?.addEventListener('click', () => {
   audio.init();
   if (gameState === 'RESULTS' && world && (world.stageNum || 1) < 3) advanceToNextStage();
@@ -539,6 +599,11 @@ function updateLoadout() {
     audio.playSelect();
   }
 
+  if (wasPressed('PreviousStage', 'NextStage')) {
+    loadoutState.stageNum = (loadoutState.stageNum + (wasPressed('NextStage') ? 0 : 1)) % 3 + 1;
+    syncStageSelectUi();
+    audio.playSelect();
+  }
   if (wasPressed('Digit1', 'Numpad1')) {
     loadoutState.stageNum = 1;
     syncStageSelectUi();
@@ -575,6 +640,7 @@ function frame(now) {
     return;
   }
 
+  pollPad();
   const carW =
     stage && stage.stageNum === 3
       ? (sprites.citadelDeck ? sprites.citadelDeck.width * 0.5 : 192) - 2
@@ -586,27 +652,23 @@ function frame(now) {
   ctx.save();
   ctx.scale(2, 2);
 
-  if (gameState === 'TITLE') {
+  if (gameState === 'TITLE' || gameState === 'LOADOUT') {
     stage.scrollFar = (stage.scrollFar + 16 * dt) % (WIDTH * 2);
     stage.scrollMid = (stage.scrollMid + 64 * dt) % 180;
     stage.scrollTrain = (stage.scrollTrain + 195 * dt) % carW;
     stage.renderBackground(ctx, { sprites, tunnelDarkness: 0 });
-    ui.setScreen('TITLE');
-    ui.renderTitleLogo(sprites, uiTime);
-    if (wasPressed('Enter', 'Space', 'KeyZ', 'KeyJ')) {
-      enterLoadout();
+    if (gameState === 'TITLE') {
+      ui.renderTitleLogo(sprites, uiTime);
+      if (wasPressed('Enter', 'Space', 'KeyZ', 'KeyJ')) enterLoadout();
+    } else {
+      updateLoadout();
+      ui.updateLoadout(loadoutState, sprites, uiTime);
     }
-  } else if (gameState === 'LOADOUT') {
-    stage.scrollFar = (stage.scrollFar + 16 * dt) % (WIDTH * 2);
-    stage.scrollMid = (stage.scrollMid + 64 * dt) % 180;
-    stage.scrollTrain = (stage.scrollTrain + 195 * dt) % carW;
-    stage.renderBackground(ctx, { sprites, tunnelDarkness: 0 });
-    updateLoadout();
-    ui.updateLoadout(loadoutState, sprites, uiTime);
   } else if (gameState === 'PLAYING') {
     if (wasPressed('Escape', 'KeyP')) {
       pauseRun();
     } else {
+      world.usingPad = usingPad;
       const input = {
         left: isDown('ArrowLeft', 'KeyA'),
         right: isDown('ArrowRight', 'KeyD'),
@@ -665,6 +727,7 @@ function frame(now) {
       resultsLockTimer = 0.4;
       ui.setScreen('RESULTS');
       ui.showResults(world, false);
+      resultsMenu.reset();
       // Pre-warm the next stage's BGM during the Results screen so Stage 1 -> 2 -> 3 music starts at 0ms!
       if (world.stageNum === 1) audio.preloadBgm('stage2');
       else if (world.stageNum === 2) audio.preloadBgm('stage3');
@@ -674,6 +737,7 @@ function frame(now) {
       resultsLockTimer = 0.4;
       ui.setScreen('GAMEOVER');
       ui.showResults(world, true);
+      resultsMenu.reset();
     }
   } else if (gameState === 'PAUSED') {
     // Freeze the live battlefield behind the Pause overlay
@@ -704,18 +768,14 @@ function frame(now) {
   } else if (gameState === 'RESULTS' || gameState === 'GAMEOVER') {
     stage.renderBackground(ctx, world);
     world.renderEntities(ctx);
-    if (resultsLockTimer > 0) {
-      resultsLockTimer -= dt;
-    } else if (wasPressed('Enter')) {
-      if (gameState === 'RESULTS' && world && (world.stageNum || 1) < 3) {
-        advanceToNextStage();
-      } else {
-        startRun(loadoutState.stageNum);
-      }
-    } else if (wasPressed('KeyR')) {
+    const locked = resultsLockTimer > 0;
+    if (locked) resultsLockTimer -= dt;
+    if (!locked && wasPressed('KeyR')) {
       startRun(loadoutState.stageNum);
-    } else if (wasPressed('KeyL')) {
+    } else if (!locked && wasPressed('KeyL')) {
       enterLoadout();
+    } else {
+      resultsMenu.update(wasPressed, locked);
     }
   }
 
@@ -723,8 +783,6 @@ function frame(now) {
   justPressed.clear();
   requestAnimationFrame(frame);
 }
-
-ui.renderHighScores();
 
 loadSprites((done, total) => {
   if (btnStart) {
@@ -736,7 +794,7 @@ loadSprites((done, total) => {
     sprites = loaded;
     if (btnStart) {
       btnStart.disabled = false;
-      btnStart.textContent = '▶ LAUNCH SORTIE [ENTER / Z]';
+      btnStart.textContent = 'START GAME';
     }
     ui.setScreen('TITLE');
     ui.renderTitleLogo(sprites);

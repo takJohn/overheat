@@ -1,6 +1,6 @@
 import { PALETTE } from './sprites.js';
 import { WIDTH, HEIGHT, TRAIN_DECK_Y, clamp } from './entities.js';
-import { FloatingSupplyCrate } from './stage1.js';
+import { FloatingSupplyCrate, drawArrival, signalArrival } from './stage1.js';
 import { audio } from './audio.js';
 
 // =========================================================
@@ -21,6 +21,51 @@ function countActiveByClass(world, Cls) {
     if (!e.dead && e instanceof Cls) n++;
   }
   return n;
+}
+
+// Mark the swept side before the shot. Use the same signed angle as the
+// attack itself, keeping the moving arrows close to the starting line.
+export function drawSweepWarning(ctx, x, y, angle, frac, age, palette) {
+  const sign = Math.sign(angle);
+  const slope = Math.tan(Math.abs(angle));
+  const extent = slope * x;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1, -sign);
+  ctx.globalCompositeOperation = 'lighter';
+  const fan = ctx.createLinearGradient(0, 0, 0, Math.min(extent, 120));
+  fan.addColorStop(0, palette.laneLocked);
+  fan.addColorStop(1, palette.clear);
+  ctx.fillStyle = fan;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-x, extent);
+  ctx.lineTo(-x, 0);
+  ctx.fill();
+  ctx.strokeStyle = palette.lineSoft(0.38 + frac * 0.38);
+  ctx.setLineDash([3, 4]);
+  ctx.lineDashOffset = age * 28;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(-x, extent);
+  ctx.lineTo(0, 0);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineWidth = 1.6;
+  for (let d = 100; d < x - 4; d += 56) {
+    const height = Math.min(slope * d, 92);
+    for (let j = 0; j < 2; j++) {
+      const t = (age * 2.25 + j * 0.5) % 1;
+      const h = 7 + (height - 10) * t;
+      ctx.strokeStyle = palette.lineLocked(Math.sin(t * Math.PI) * (0.53 + frac * 0.4));
+      ctx.beginPath();
+      ctx.moveTo(-d - 4, h - 3);
+      ctx.lineTo(-d, h);
+      ctx.lineTo(-d + 4, h - 3);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 
 export function drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, locked, age, palette) {
@@ -458,7 +503,7 @@ class SpectreWheelDrone {
       this.hub.aliveCount--;
       if (this.hub.aliveCount <= 0 && !this.hub.bonusAwarded) {
         this.hub.bonusAwarded = true;
-        world.registerKill(this.x, this.y, 1200, 'WHEEL WIPE +1200');
+        world.registerKill(this.x, this.y, 1200, 'WHEEL WIPE');
         audio.playPickup();
       } else {
         world.registerKill(this.x, this.y, 240);
@@ -625,7 +670,7 @@ class SpectreRibbonDrone {
       this.squad.aliveCount--;
       if (this.squad.aliveCount <= 0 && !this.squad.bonusAwarded) {
         this.squad.bonusAwarded = true;
-        world.registerKill(this.x, this.y, 900, 'FLEET WIPE +900');
+        world.registerKill(this.x, this.y, 900, 'FLEET WIPE');
         audio.playPickup();
       } else {
         world.registerKill(this.x, this.y, 220);
@@ -873,156 +918,157 @@ export class ViperMissileCarrier {
   }
 }
 
-// Paired Gundam-funnel inspired Laser Emitter Drones that project a telegraphed energy tether between them!
+// Aegis pairs bank in opposite directions. The scored link, its warning line,
+// and its collision segment all use the same two moving emitter sockets.
 class AegisLaserDrone {
-  constructor(x, y, partner = null) {
-    this.x = x;
-    this.y = y;
-    this.baseY = y;
-    this.partner = partner;
-    this.isLeader = !partner;
-    this.hp = 46;
-    this.maxHp = 46;
+  constructor(x, y, isLeader, bank) {
+    this.startX = this.x = x;
+    this.baseY = this.y = y;
+    this.isLeader = isLeader;
+    this.bank = bank;
+    this.hp = this.maxHp = 46;
     this.radius = 11;
     this.age = 0;
-    this.hitFlash = 0;
-    this.recoil = 0;
-    this.fireFlash = 0;
+    this.hitFlash = this.recoil = this.fireFlash = 0;
     this.dead = false;
-    this.beamState = 'idle'; // 'idle' | 'charge' | 'fire'
+    this.beamState = 'idle';
     this.beamTimer = 1.1;
     this.fireCd = 1.35;
   }
 
   hitTest(x, y, r) {
-    const dx = x - this.x;
-    const dy = y - this.y;
-    return dx * dx + dy * dy <= (this.radius + r) ** 2;
+    return (x - this.x) ** 2 + (y - this.y) ** 2 <= (this.radius + r) ** 2;
   }
 
   takeDamage(dmg, world) {
     this.hp -= dmg;
     this.hitFlash = 0.08;
-    if (this.hp <= 0 && !this.dead) {
-      this.dead = true;
-      world.spawnExplosion(this.x, this.y, 14, false);
+    if (this.hp > 0 || this.dead) return;
+    this.dead = true;
+    world.spawnExplosion(this.x, this.y, 14, false);
+    const other = this.partner;
+    if (!other.dead && !this.retreating) {
+      // A visible short circuit travels down the severed link.
+      for (let i = 1; i <= 6; i++) {
+        const x = this.x + (other.x - this.x) * i / 6;
+        const y = this.y + (other.y - this.y) * i / 6;
+        world.spawnSparks(x, y, 2, PALETTE.m3, -30, -14);
+      }
+      world.registerKill(this.x, this.y, 480, 'GATE BREAK');
+    } else {
       world.registerKill(this.x, this.y, 320);
     }
   }
 
   update(dt, world) {
+    if (this.dead) return;
     this.age += dt;
-    if (this.hitFlash > 0) this.hitFlash -= dt;
-    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 18);
-    if (this.fireFlash > 0) this.fireFlash = Math.max(0, this.fireFlash - dt);
-
-    this.x -= 64 * dt;
+    this.hitFlash = Math.max(0, this.hitFlash - dt);
+    this.recoil = Math.max(0, this.recoil - dt * 18);
+    this.fireFlash = Math.max(0, this.fireFlash - dt);
+    const swing = this.bank * Math.sin(this.age * 1.85);
+    this.x = this.startX - 64 * this.age + (this.isLeader ? swing : -swing);
     this.y = this.baseY + Math.sin(this.age * 2.6) * 8;
+    if (this.x < -34) this.dead = true;
 
-    const hasPartner = this.partner && !this.partner.dead;
-    if (this.isLeader && hasPartner) {
-      this.beamTimer -= dt;
-      if (this.beamState === 'idle' && this.beamTimer <= 0 && this.x < WIDTH - 40 && this.x > 64) {
-        this.beamState = 'charge';
-        this.beamTimer = 0.82;
-      } else if (this.beamState === 'charge' && this.beamTimer <= 0) {
-        this.beamState = 'fire';
-        this.beamTimer = 0.92;
-        audio.playPlasma(true);
-      } else if (this.beamState === 'fire') {
-        // Check vertical tether beam collision with player!
-        const p = world.player;
-        if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
-          const minY = Math.min(this.y, this.partner.y);
-          const maxY = Math.max(this.y, this.partner.y);
-          if (Math.abs(p.x - this.x) <= 10 && p.y >= minY && p.y <= maxY) {
-            p.takeHit(this.x, p.y, 'bullet');
-          }
-        }
-        if (this.beamTimer <= 0) {
-          this.beamState = 'idle';
-          this.beamTimer = 1.45;
-        }
-      }
-    } else {
-      // Solo fallback: fire aimed cyan funnel bolts from the front emitter lens
-      this.beamState = 'idle';
-      this.fireCd -= dt;
-      if (this.fireCd <= 0 && this.x > world.player.x + 32 && this.x < WIDTH - 24) {
-        this.fireCd = 1.45;
-        const mx = this.x - 11 + this.recoil;
-        const my = this.y + 1;
-        const ang = Math.atan2(world.player.y - my, world.player.x - mx);
-        this.recoil = 2.6;
-        this.fireFlash = 0.13;
-        world.spawnEnemyBullet(mx, my, Math.cos(ang) * 124, Math.sin(ang) * 124, 'cyan', 3.4);
-      }
+    // Both forward lenses retain their own firing cadence, independent of
+    // the gate. Only the top drone runs the link after both drones move.
+    this.fireCd -= dt;
+    if (this.fireCd <= 0 && this.x > world.player.x + 32 && this.x < WIDTH - 24) {
+      this.fireCd = 1.45;
+      const mx = this.x - 11 + this.recoil;
+      const my = this.y + 1;
+      const ang = Math.atan2(world.player.y - my, world.player.x - mx);
+      this.recoil = 2.6;
+      this.fireFlash = 0.13;
+      world.spawnEnemyBullet(mx, my, Math.cos(ang) * 124, Math.sin(ang) * 124, 'cyan', 3.4);
     }
 
-    if (this.x < -34) this.dead = true;
+    if (!this.isLeader || this.partner.dead || this.dead) return;
+    this.beamTimer -= dt;
+    if (this.beamState === 'idle' && this.beamTimer <= 0 && this.x < WIDTH - 40 && this.x > 64) {
+      this.beamState = 'charge';
+      this.beamTimer = 0.82;
+    } else if (this.beamState === 'charge' && this.beamTimer <= 0) {
+      this.beamState = 'fire';
+      // The return pulse follows the pair through the rear of the lane.
+      this.beamTimer = this.age < 4 ? 0.92 : 1.82;
+      audio.playPlasma(true);
+    } else if (this.beamState === 'fire') {
+      if (this.beamTimer <= 0) {
+        this.beamState = 'idle';
+        this.beamTimer = 1.45;
+        return;
+      }
+      const p = world.player;
+      if (!world.gameOver && !p.isDying && p.invulnTimer <= 0) {
+        const dx = this.partner.x - this.x;
+        const dy = this.partner.y - this.y - 18;
+        const u = clamp(((p.x - this.x) * dx + (p.y - this.y - 9) * dy) / (dx * dx + dy * dy), 0, 1);
+        const x = this.x + u * dx;
+        const y = this.y + 9 + u * dy;
+        if ((p.x - x) ** 2 + (p.y - y) ** 2 <= 100) p.takeHit(x, y, 'bullet');
+      }
+    }
+  }
+
+  renderLink(ctx) {
+    const dx = this.partner.x - this.x;
+    const dy = this.partner.y - this.y - 18;
+    const length = Math.hypot(dx, dy);
+    const live = this.beamState === 'fire';
+    const charge = live ? 1 : this.beamState === 'charge' ? 1 - clamp(this.beamTimer / 0.82, 0, 1) : 0;
+
+    ctx.save();
+    ctx.translate(this.x, this.y + 9);
+    ctx.rotate(-Math.atan2(dx, dy));
+    // Dark keyline against the dawn sky. Closing dashes become a solid,
+    // feathered white core only when contact with the field is dangerous.
+    if (!live) {
+      ctx.setLineDash([2 + charge * 4, 5 - charge * 3]);
+      ctx.lineDashOffset = -this.age * 26;
+    }
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, length);
+    ctx.lineWidth = live ? 6 : 2.2;
+    ctx.strokeStyle = 'rgba(50, 6, 46, 0.66)';
+    ctx.stroke();
+    ctx.lineWidth = live ? 4 : 1.15;
+    ctx.strokeStyle = live ? '#ff1978' : '#ff8dbb';
+    ctx.stroke();
+    ctx.globalCompositeOperation = 'lighter';
+    if (charge > 0) {
+      const width = live ? 12 : 3 + charge * 4;
+      const glow = ctx.createLinearGradient(-width, 0, width, 0);
+      glow.addColorStop(0, 'rgba(255,0,90,0)');
+      glow.addColorStop(0.5, live ? '#ff2177' : 'rgba(249,32,120,0.46)');
+      glow.addColorStop(1, 'rgba(255,0,90,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(-width, 0, width * 2, length);
+      ctx.lineWidth = live ? 1.8 : 0.8;
+      ctx.strokeStyle = live ? '#fff6ff' : '#ff7382';
+      ctx.stroke();
+    }
+    if (live) {
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        for (let v = 4; v < length; v += 4) {
+          ctx.lineTo(side * (3.8 + Math.sin(v * 0.31 - this.age * 30) * 2.4), v);
+        }
+        ctx.lineTo(0, length);
+        ctx.lineWidth = 0.75;
+        ctx.strokeStyle = '#ff477e';
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   render(ctx, world) {
-    // Draw tethered laser barrier BEFORE drone sprites so emitters sit cleanly on top
-    if (this.isLeader && this.partner && !this.partner.dead) {
-      const bx = Math.round(this.x);
-      const y1 = Math.round(this.y);
-      const y2 = Math.round(this.partner.y);
-      if (this.beamState === 'charge') {
-        const pulse = 0.5 + 0.5 * Math.sin(this.age * 36);
-        const frac = 1 - clamp(this.beamTimer / 0.82, 0, 1);
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.strokeStyle = `rgba(255, 60, 145, ${(0.35 + pulse * 0.45).toFixed(3)})`;
-        ctx.lineWidth = this.beamTimer < 0.28 ? 2.0 : 1.2;
-        ctx.setLineDash(this.beamTimer < 0.28 ? [] : [4, 4]);
-        ctx.beginPath();
-        ctx.moveTo(bx, y1);
-        ctx.lineTo(bx, y2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        for (const ey of [y1, y2]) {
-          const r = 5 + frac * 7;
-          const eg = ctx.createRadialGradient(bx, ey, 1, bx, ey, r);
-          eg.addColorStop(0, '#ffffff');
-          eg.addColorStop(0.5, 'rgba(255, 55, 145, 0.85)');
-          eg.addColorStop(1, 'rgba(255, 40, 130, 0)');
-          ctx.fillStyle = eg;
-          ctx.beginPath();
-          ctx.arc(bx, ey, r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      } else if (this.beamState === 'fire') {
-        const flicker = 0.85 + 0.15 * Math.sin(this.age * 60);
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.strokeStyle = `rgba(255, 42, 133, ${(0.7 * flicker).toFixed(3)})`;
-        ctx.lineWidth = 9;
-        ctx.beginPath();
-        ctx.moveTo(bx, y1);
-        ctx.lineTo(bx, y2);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(bx, y1);
-        ctx.lineTo(bx, y2);
-        ctx.stroke();
-        for (const ey of [y1, y2]) {
-          const eg = ctx.createRadialGradient(bx, ey, 1, bx, ey, 11);
-          eg.addColorStop(0, '#ffffff');
-          eg.addColorStop(0.5, 'rgba(255, 55, 145, 0.85)');
-          eg.addColorStop(1, 'rgba(255, 40, 130, 0)');
-          ctx.fillStyle = eg;
-          ctx.beginPath();
-          ctx.arc(bx, ey, 11, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-    }
-
+    const paired = !this.partner.dead && !this.retreating;
+    if (this.isLeader && paired) this.renderLink(ctx);
     const spr = world.sprites.enemyLaserDrone;
     if (!spr) return;
     const sw = spr.width * 0.5;
@@ -1032,28 +1078,21 @@ class AegisLaserDrone {
     const dy = Math.round(this.y - sh / 2);
     ctx.drawImage(spr, dx, dy, sw, sh);
 
-    // Front energy emitter lens pre-fire charge glow & crisp cyan discharge flash
-    const hasPartner = this.partner && !this.partner.dead;
-    const firesSolo = !this.isLeader || !hasPartner;
+    if (paired) {
+      const leader = this.isLeader ? this : this.partner;
+      const live = leader.beamState === 'fire';
+      const frac = live ? 1 : leader.beamState === 'charge' ? 1 - leader.beamTimer / 0.82 : 0;
+      drawEnergyEmitterVfx(ctx, this.x, this.y + (this.isLeader ? 9 : -9), 0.28 + 0.72 * frac, live, 'magenta', 6);
+    }
     const lensX = rx - 11;
     const lensY = this.y + 1;
-    if (firesSolo && this.fireCd <= 0.3 && this.x > world.player.x + 32 && this.x < WIDTH - 24) {
+    if (this.fireCd <= 0.3 && this.x > world.player.x + 32 && this.x < WIDTH - 24) {
       const frac = 1 - clamp(this.fireCd / 0.3, 0, 1);
       drawEnergyEmitterVfx(ctx, lensX, lensY, frac, false, 'cyan', 6.5);
     }
     if (this.fireFlash > 0) {
       drawEnergyEmitterVfx(ctx, lensX, lensY, this.fireFlash / 0.13, true, 'cyan', 8);
     }
-
-    // Active tether emitter node glow on top of facing drone edge
-    if (this.isLeader && hasPartner && (this.beamState === 'charge' || this.beamState === 'fire')) {
-      const topY = Math.min(this.y, this.partner.y) + 9;
-      const botY = Math.max(this.y, this.partner.y) - 9;
-      const frac = this.beamState === 'fire' ? 1 : 1 - clamp(this.beamTimer / 0.82, 0, 1);
-      drawEnergyEmitterVfx(ctx, this.x, topY, frac, this.beamState === 'fire', 'magenta', 6.5);
-      drawEnergyEmitterVfx(ctx, this.x, botY, frac, this.beamState === 'fire', 'magenta', 6.5);
-    }
-
     if (this.hitFlash > 0) {
       const wm = world.sprites.whiteMasks?.enemyLaserDrone || spr;
       ctx.save();
@@ -1084,12 +1123,25 @@ class SkywayMissileTurret {
     this.dead = false;
   }
 
-  getPodPos(world) {
-    const spr = world?.sprites?.skywayTurret;
+  // Match the native 85×88 sprite. The rack sits above the independent
+  // forward lens, which remains available when the missile limit is full.
+  getSocket(world, rack) {
+    const spr = world.sprites?.skywayTurret;
+    const sw = spr ? spr.width * 0.5 : 42.5;
     const sh = spr ? spr.height * 0.5 : 44;
-    const rx = this.x + this.recoil * 0.4;
-    const dy = TRAIN_DECK_Y - sh + 2;
-    return { x: rx - 9, y: dy + 9 };
+    const rx = Math.round(this.x + this.recoil * 0.4);
+    return {
+      x: Math.round(rx - sw / 2) + (rack ? 13.5 : 7),
+      y: Math.round(TRAIN_DECK_Y - sh + 2) + (rack ? 5.5 : 26),
+    };
+  }
+
+  fireBolt(world) {
+    const lens = this.getSocket(world, false);
+    const ang = Math.atan2(world.player.y - lens.y, world.player.x - lens.x);
+    world.spawnEnemyBullet(lens.x, lens.y, Math.cos(ang) * 128, Math.sin(ang) * 128, 'cyan', 3.4);
+    this.recoil = Math.max(this.recoil, 3);
+    this.boltFlash = 0.13;
   }
 
   hitTest(x, y, r) {
@@ -1134,7 +1186,7 @@ class SkywayMissileTurret {
       this.preDropLocked = false;
       this.shieldTimer = this.shieldUp ? 1.65 : 2.15;
       if (!this.shieldUp && this.x > 44 && this.x < WIDTH - 22) {
-        const pod = this.getPodPos(world);
+        const pod = this.getSocket(world, true);
         if (countActiveMissiles(world) < 3) {
           // Launch straight out along the 8-tube pod's exact ~25° up-left axis before banking!
           world.enemies.push(new EnemyHomingMissile(pod.x, pod.y, Math.PI + 0.44));
@@ -1144,11 +1196,9 @@ class SkywayMissileTurret {
           this.missileFlash = 0.16;
           audio.playMissileLaunch();
         } else {
-          // Fallback aimed cyan bolt if missile cap is already reached
-          const ang = Math.atan2(world.player.y - (pod.y + 1), world.player.x - pod.x);
-          world.spawnEnemyBullet(pod.x, pod.y + 1, Math.cos(ang) * 128, Math.sin(ang) * 128, 'cyan', 3.4);
-          this.recoil = 2.8;
-          this.boltFlash = 0.13;
+          // Stagger the second bolt so both shots are visible.
+          this.fireBolt(world);
+          this.fireCd = Math.max(0.22, this.fireCd);
         }
       }
     }
@@ -1156,11 +1206,7 @@ class SkywayMissileTurret {
     this.fireCd -= dt;
     if (this.fireCd <= 0 && !this.shieldUp && this.x > 44 && this.x < WIDTH - 22) {
       this.fireCd = 1.25;
-      const pod = this.getPodPos(world);
-      this.recoil = 3.0;
-      this.boltFlash = 0.13;
-      const ang = Math.atan2(world.player.y - (pod.y + 1), world.player.x - pod.x);
-      world.spawnEnemyBullet(pod.x, pod.y + 1, Math.cos(ang) * 128, Math.sin(ang) * 128, 'cyan', 3.4);
+      this.fireBolt(world);
     }
 
     if (this.hp < this.maxHp * 0.45 && Math.random() < 0.28) {
@@ -1210,9 +1256,9 @@ class SkywayMissileTurret {
       ctx.stroke();
 
       // Crimson lock-on pulse on top 8-tube missile bay right before shield drops
-      if (preDrop) {
+      if (preDrop && countActiveMissiles(world) < 3) {
         const frac = 1 - clamp(this.shieldTimer / 0.45, 0, 1);
-        const pod = this.getPodPos(world);
+        const pod = this.getSocket(world, true);
         drawMissileBayVfx(ctx, pod.x, pod.y, frac, false, 9);
       }
       ctx.restore();
@@ -1231,16 +1277,18 @@ class SkywayMissileTurret {
       ctx.restore();
     }
 
-    const pod = this.getPodPos(world);
+    const pod = this.getSocket(world, true);
     if (this.missileFlash > 0) {
       drawMissileBayVfx(ctx, pod.x, pod.y, this.missileFlash / 0.16, true, 10);
     }
-    if (!this.shieldUp && this.fireCd <= 0.28 && this.x > 44 && this.x < WIDTH - 22) {
-      const frac = 1 - clamp(this.fireCd / 0.28, 0, 1);
-      drawEnergyEmitterVfx(ctx, pod.x, pod.y + 1, frac, false, 'cyan', 6.5);
+    const lens = this.getSocket(world, false);
+    const boltCd = this.shieldUp ? Math.max(this.fireCd, this.shieldTimer) : this.fireCd;
+    if (boltCd <= 0.28 && this.x > 44 && this.x < WIDTH - 22) {
+      const frac = 1 - clamp(boltCd / 0.28, 0, 1);
+      drawEnergyEmitterVfx(ctx, lens.x, lens.y, frac, false, 'cyan', 6.5);
     }
     if (this.boltFlash > 0) {
-      drawEnergyEmitterVfx(ctx, pod.x, pod.y + 1, this.boltFlash / 0.13, true, 'cyan', 8);
+      drawEnergyEmitterVfx(ctx, lens.x, lens.y, this.boltFlash / 0.13, true, 'cyan', 8);
     }
 
     if (this.hitFlash > 0) {
@@ -1454,6 +1502,8 @@ export class EnemyHomingMissile {
 // missile salvos & a telegraphed Plasma-Rail Siege Cannon!
 // =========================================================
 
+const TITAN_SWEEP_ANGLE = 0.78;
+
 class TitanStriderMidBoss {
   constructor() {
     this.name = 'MID-BOSS: TITAN STRIDER';
@@ -1486,10 +1536,15 @@ class TitanStriderMidBoss {
   getChassisPose(world) {
     const spr = world?.sprites?.bossTitanStrider;
     const sh = spr ? spr.height * 0.5 : 82;
-    const strideBob = this.state === 'beam_charge' || this.state === 'beam_fire' ? 0 : Math.abs(Math.sin(this.age * 7.5)) * -3.5;
+    // Extend the struts while charging. The floor is at y=197, so the
+    // level beam needs to clear that line by its radius plus a dodge margin.
+    const braced = this.state === 'beam_fire' ? 1 : this.state === 'beam_charge'
+      ? clamp((this.chargeDuration - this.stateTimer) / .28, 0, 1) : 0;
+    const strideBob = -3.5 * (braced + (1 - braced) * Math.abs(Math.sin(this.age * 7.5)));
     const rx = this.x + this.recoil;
     const ry = TRAIN_DECK_Y - sh * 0.5 + 2 + strideBob;
-    const tilt = this.state === 'beam_fire' ? (this.beamSweep || 0) * 0.28 : this.recoil * 0.015;
+    const tilt = (1 - braced) * this.recoil * .015 + braced * .12 +
+      (this.state === 'beam_fire' ? this.beamSweep * .14 : 0);
     return { rx, ry, tilt, strideBob };
   }
 
@@ -1622,10 +1677,11 @@ class TitanStriderMidBoss {
         this.cycleCount++;
         if (enraged || this.cycleCount % 2 === 1) {
           const chargeDur = enraged ? 0.96 : 1.06;
+          this.chargeDuration = chargeDur;
           this.state = 'beam_charge';
           this.stateTimer = chargeDur;
           audio.playSiegeCharge?.(chargeDur);
-          world.addFloatingText(this.x - 16, this.y - 42, 'SIEGE BEAM CHARGE!', '#ffaa33', 1.0);
+          world.addFloatingText(this.x - 16, this.y - 42, 'BEAM SWEEP · STAY LOW!', '#ffaa33', 1.0);
         } else {
           this.state = 'flak';
           this.stateTimer = 2.45;
@@ -1656,9 +1712,8 @@ class TitanStriderMidBoss {
       const elapsed = Math.max(0, (this.beamDuration || 1.4) - this.stateTimer);
       const holdDur = 0.34;
       const sweepDur = Math.max(0.1, (this.beamDuration || 1.4) - holdDur);
-      const maxSweep = 0.78;
       const sweepFrac = elapsed <= holdDur ? 0 : Math.pow(clamp((elapsed - holdDur) / sweepDur, 0, 1), 1.08);
-      this.beamSweep = sweepFrac * maxSweep;
+      this.beamSweep = sweepFrac * TITAN_SWEEP_ANGLE;
 
       const muzzle = this.getChassisPoint(world, -48, 6);
       const muzzleX = muzzle.x;
@@ -1760,8 +1815,9 @@ class TitanStriderMidBoss {
 
     // Central Plasma-Rail Siege Cannon Telegraph OR Active Blazing Beam!
     if (this.state === 'beam_charge') {
-      const frac = 1 - clamp(this.stateTimer / 1.05, 0, 1);
+      const frac = 1 - clamp(this.stateTimer / this.chargeDuration, 0, 1);
       const locked = this.stateTimer <= 0.42;
+      drawSweepWarning(ctx, muzzleX, muzzleY, TITAN_SWEEP_ANGLE, frac, this.age, SIEGE_AMBER_PALETTE);
       drawSoftBeamCharge(ctx, muzzleX, muzzleY, frac, locked, this.age, SIEGE_AMBER_PALETTE);
     } else if (this.state === 'beam_fire') {
       const ratio = clamp(this.stateTimer / (this.beamDuration || 1.28), 0, 1);
@@ -1793,7 +1849,7 @@ class TitanStriderMidBoss {
       ctx.restore();
 
       // Upper armored chassis bobs with stride & tilts upward during the sweeping laser!
-      const chassisTilt = this.state === 'beam_fire' ? (this.beamSweep || 0) * 0.28 : this.recoil * 0.015;
+      const chassisTilt = pose.tilt;
       ctx.save();
       ctx.translate(rx, ry);
       ctx.rotate(chassisTilt);
@@ -1909,15 +1965,15 @@ class AetherDreadnought {
   }
 
   getUpperPos() {
-    return { x: this.x + 10, y: this.y - 31 };
+    return this.getHullPoint(8, -30);
   }
 
   getLowerPos() {
-    return { x: this.x + 20, y: this.y + 37 };
+    return this.getHullPoint(21, 31);
   }
 
   getCorePos() {
-    return { x: this.x - 66, y: this.y + 5 };
+    return this.getHullPoint(-68, 4);
   }
 
   getTargetPoints() {
@@ -2146,7 +2202,7 @@ class AetherDreadnought {
             // Clean alternating cadence; speeds up moderately once lower turbine breaks
             this.upperCd = this.lowerAlive ? 1.48 : 1.12;
             this.upperSalvoCount++;
-            const gun = this.getHullPoint(-14, -31);
+            const gun = this.getHullPoint(-16.5, -30.5);
             const breech = this.getHullPoint(4, -33);
             const aim = Math.atan2(world.player.y - gun.y, world.player.x - gun.x);
             this.upperGunFlash = 0.14;
@@ -2172,7 +2228,7 @@ class AetherDreadnought {
             // Staggered rhythm with wide 3-way ballistic autocannon spread + single shootable homing missile
             this.lowerCd = this.upperAlive ? 1.78 : 1.32;
             this.lowerLockPlayed = false;
-            const gun = this.getHullPoint(-6, 37);
+            const gun = this.getHullPoint(-9, 32);
             const breech = this.getHullPoint(12, 35);
             const aim = Math.atan2(world.player.y - gun.y, world.player.x - gun.x);
             this.lowerGunFlash = 0.14;
@@ -2184,7 +2240,7 @@ class AetherDreadnought {
             }
             spawnEnemyCasing(world, breech.x, breech.y, 2);
             if (willFireMissile && countActiveMissiles(world) < 2) {
-              const bay = this.getHullPoint(14, 40);
+              const bay = this.getLowerPos();
               // Ventral 3-tube missile bay faces straight horizontally LEFT!
               world.enemies.push(new EnemyHomingMissile(bay.x, bay.y, Math.PI - 0.05));
               world.spawnSmoke(bay.x + 4, bay.y, 24, 6, 3.8, true);
@@ -2204,7 +2260,7 @@ class AetherDreadnought {
       if (this.coreCd <= 0 && this.beamState === 'idle') {
         this.coreCd = coreEnraged ? 0.18 : 0.22;
         this.spiralAngle += coreEnraged ? 0.3 : 0.26;
-        const c = this.getHullPoint(-68, 5);
+        const c = this.getCorePos();
         const spd = coreEnraged ? 128 : 118;
         const wave = Math.sin(this.spiralAngle) * 0.72;
         this.coreShotFlash = 0.09;
@@ -2226,7 +2282,7 @@ class AetherDreadnought {
       this.coreBurstCd -= dt;
       if (this.coreBurstCd <= 0 && this.beamState === 'idle') {
         this.coreBurstCd = coreEnraged ? 2.1 : 2.55;
-        const c = this.getHullPoint(-68, 5);
+        const c = this.getCorePos();
         const aim = Math.atan2(world.player.y - c.y, world.player.x - c.x);
         this.coreBurstFlash = 0.14;
         for (let i = -1; i <= 1; i++) {
@@ -2253,7 +2309,7 @@ class AetherDreadnought {
         // Launch a single shootable homing missile on beam ignition so you stay active without getting trapped
         if (countActiveMissiles(world) < 2) {
           const fromTop = world.player.y < this.y;
-          const pt = fromTop ? this.getHullPoint(14, 40) : this.getHullPoint(10, -31);
+          const pt = fromTop ? this.getLowerPos() : this.getUpperPos();
           // Both dorsal 6-tube and ventral 3-tube bays point straight horizontally LEFT!
           world.enemies.push(new EnemyHomingMissile(pt.x, pt.y, Math.PI + (fromTop ? -0.06 : 0.06)));
           world.spawnSmoke(pt.x + 4, pt.y, 24, fromTop ? 8 : -8, 3.8, true);
@@ -2289,7 +2345,7 @@ class AetherDreadnought {
 
     // Phase 2 Bow Plasma Mega-Beam telegraph / fire (soft feathered arcade VFX aligned to emitter aperture!)
     if (this.phase === 2 && this.dyingTimer <= 0) {
-      const c = this.getHullPoint(-68, 5);
+      const c = this.getCorePos();
       const bx = Math.round(c.x);
       const by = Math.round(c.y);
       if (this.beamState === 'charge') {
@@ -2336,13 +2392,13 @@ class AetherDreadnought {
       const r = (this.phase === 2 ? 15 : 10) * pulse;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const cg = ctx.createRadialGradient(-66, 5, 1, -66, 5, r);
+      const cg = ctx.createRadialGradient(-68, 4, 1, -68, 4, r);
       cg.addColorStop(0, '#ffffff');
       cg.addColorStop(0.5, this.phase === 2 ? 'rgba(0, 229, 255, 0.78)' : 'rgba(255, 155, 45, 0.65)');
       cg.addColorStop(1, 'rgba(0, 180, 255, 0)');
       ctx.fillStyle = cg;
       ctx.beginPath();
-      ctx.arc(-66, 5, r, 0, Math.PI * 2);
+      ctx.arc(-68, 4, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -2351,7 +2407,7 @@ class AetherDreadnought {
     // Phase 1 ballistic autocannon pre-heat, muzzle flashes & ventral missile-bay VFX
     if (this.phase === 1 && this.dyingTimer <= 0 && this.x < WIDTH - 60) {
       if (this.upperAlive) {
-        const uGun = this.getHullPoint(-14, -31);
+        const uGun = this.getHullPoint(-16.5, -30.5);
         if (this.upperCd <= 0.24 && this.upperGunFlash <= 0) {
           const frac = 1 - clamp(this.upperCd / 0.24, 0, 1);
           drawEnergyEmitterVfx(ctx, uGun.x, uGun.y, frac * 0.65, false, 'amber', 6);
@@ -2361,8 +2417,8 @@ class AetherDreadnought {
         }
       }
       if (this.lowerAlive) {
-        const lGun = this.getHullPoint(-6, 37);
-        const lBay = this.getHullPoint(14, 40);
+        const lGun = this.getHullPoint(-9, 32);
+        const lBay = this.getLowerPos();
         const isMissile = this.lowerSalvoCount % 2 === 1;
         if (this.lowerCd <= 0.24 && this.lowerGunFlash <= 0) {
           const frac = 1 - clamp(this.lowerCd / 0.24, 0, 1);
@@ -2383,7 +2439,7 @@ class AetherDreadnought {
 
     // Phase 2 bow plasma reactor emitter charge/discharge & beam-ignition missile flash
     if (this.phase === 2 && this.dyingTimer <= 0) {
-      const c = this.getHullPoint(-68, 5);
+      const c = this.getCorePos();
       if (this.beamState === 'idle') {
         if (this.coreBurstCd <= 0.28) {
           const frac = 1 - clamp(this.coreBurstCd / 0.28, 0, 1);
@@ -2397,7 +2453,7 @@ class AetherDreadnought {
         }
       }
       if (this.beamMissileFlash > 0) {
-        const pt = this.beamMissileFromTop ? this.getHullPoint(14, 40) : this.getHullPoint(10, -31);
+        const pt = this.beamMissileFromTop ? this.getLowerPos() : this.getUpperPos();
         drawMissileBayVfx(ctx, pt.x, pt.y, this.beamMissileFlash / 0.16, true, 10);
       }
     }
@@ -2468,6 +2524,205 @@ class AetherDreadnought {
   }
 }
 
+// Separate the original painting into a distant skyline, near cloud bank,
+// and a soft daylight mask. Prepare these at native 2x once per sprite set.
+const foundryLayers = new WeakMap();
+const SKY_PERIOD = WIDTH - 16;
+
+function getFoundryLayers(bg) {
+  if (foundryLayers.has(bg)) return foundryLayers.get(bg);
+
+  const makeLayer = (width, height) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width * 2;
+    canvas.height = height * 2;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(2, 2);
+    return ctx;
+  };
+
+  // A 16px feathered overlap turns the skyline into a continuous panorama.
+  // Mirroring it put identical towers and clouds side by side.
+  const skyline = makeLayer(SKY_PERIOD, HEIGHT);
+  skyline.drawImage(bg, 0, 0, WIDTH, HEIGHT);
+  for (let i = 0; i < 32; i++) {
+    skyline.globalAlpha = 1 - i / 32;
+    skyline.drawImage(bg, SKY_PERIOD * 2 + i, 0, 1, HEIGHT * 2, i / 2, 0, 0.5, HEIGHT);
+  }
+  skyline.globalAlpha = 1;
+
+  // The backlit cloud edges remain translucent while the spires and bridge
+  // occlude the moving sun. Grade the shadows blue and lift the horizon.
+  const image = skyline.getImageData(0, 0, SKY_PERIOD * 2, HEIGHT * 2);
+  const data = image.data;
+  for (let y = 0; y < HEIGHT * 2; y++) {
+    const warmth = Math.max(0, 1 - Math.abs(y - 257) / 130);
+    const cutoff = 38 + Math.max(0, y - 70) * 0.42;
+    for (let x = 0; x < SKY_PERIOD * 2; x++) {
+      const i = 4 * (y * SKY_PERIOD * 2 + x);
+      const light = clamp((data[i] - cutoff + 14) / 46, 0, 1);
+      data[i] = data[i] * (0.81 + warmth * 0.32) + 19 * warmth * light;
+      data[i + 1] = data[i + 1] * 0.91 + 4;
+      data[i + 2] = data[i + 2] * 1.15 + 9 - light * warmth * 25;
+    }
+  }
+  // Keep data transfers in unscaled device pixels on all canvas backends.
+  skyline.resetTransform();
+  skyline.putImageData(image, 0, 0);
+  const shade = makeLayer(SKY_PERIOD, HEIGHT);
+  for (let y = 0; y < HEIGHT * 2; y++) {
+    const cutoff = 38 + Math.max(0, y - 70) * 0.46;
+    for (let x = 0; x < SKY_PERIOD * 2; x++) {
+      const i = 4 * (y * SKY_PERIOD * 2 + x);
+      // Hand-bound the tallest aerial, preserving all its tiny lit windows.
+      const tower = y > 46 && Math.abs(x - 636) < (y < 85 ? 2 : y < 124 ? 5 : y < 152 ? 15 : 11);
+      const coverage = tower ? 1 : clamp((cutoff + 23 - data[i]) / 42, 0, 1);
+      data[i + 3] = Math.round(255 * Math.max(coverage, clamp((y - 266) / 56, 0, 1)));
+    }
+  }
+  shade.resetTransform();
+  shade.putImageData(image, 0, 0);
+
+  const clouds = makeLayer(SKY_PERIOD, 49);
+  clouds.drawImage(skyline.canvas, 0, 442, SKY_PERIOD * 2, 98, 0, 0, SKY_PERIOD, 49);
+  const fade = clouds.createLinearGradient(0, 0, 0, 49);
+  fade.addColorStop(0, 'rgba(0,0,0,0)');
+  fade.addColorStop(0.48, 'rgba(0,0,0,0.70)');
+  fade.addColorStop(1, '#000');
+  clouds.globalCompositeOperation = 'destination-in';
+  clouds.fillStyle = fade;
+  clouds.fillRect(0, 0, SKY_PERIOD, 49);
+
+  // Solar limb and copper corona. The dark moon cuts the top of the disk,
+  // with a rim softly fading into the rose-gold atmosphere below.
+  const sun = makeLayer(300, 300);
+  sun.translate(150, 150);
+  const halo = sun.createRadialGradient(0, 0, 0, 0, 0, 150);
+  halo.addColorStop(0, '#fff0b8');
+  halo.addColorStop(0.265, '#ffb066');
+  halo.addColorStop(0.31, 'rgba(255,123,56,0.82)');
+  halo.addColorStop(0.52, 'rgba(245,80,41,0.31)');
+  halo.addColorStop(1, 'rgba(240,64,16,0)');
+  sun.fillStyle = halo;
+  sun.fillRect(-150, -150, 300, 300);
+  const face = sun.createLinearGradient(0, -48, 0, 46);
+  face.addColorStop(0, '#fffbd3');
+  face.addColorStop(0.6, '#ffe093');
+  face.addColorStop(1, '#f67945');
+  sun.fillStyle = face;
+  sun.beginPath();
+  sun.arc(0, 0, 43, 0, Math.PI * 2);
+  sun.fill();
+  const moon = sun.createRadialGradient(4, -12, 21, 4, -12, 41);
+  moon.addColorStop(0, '#311f49');
+  moon.addColorStop(0.83, '#65314c');
+  moon.addColorStop(0.97, '#c45546');
+  moon.addColorStop(1, '#ff9450');
+  sun.fillStyle = moon;
+  sun.beginPath();
+  sun.arc(4, -12, 41, 0, Math.PI * 2);
+  sun.fill();
+  // Flecks of sunlight travel across the stratosphere much faster
+  // than the distant towers. Reuse one native, tapered streak.
+  const wisp = makeLayer(44, 3);
+  const silk = wisp.createRadialGradient(0, 0, 0, 0, 0, 1);
+  silk.addColorStop(0, 'rgba(255,224,193,0.35)');
+  silk.addColorStop(1, 'rgba(200,174,192,0)');
+  wisp.translate(22, 1.5);
+  wisp.scale(22, 1.5);
+  wisp.fillStyle = silk;
+  wisp.fillRect(-1, -1, 2, 2);
+
+  const layers = {
+    skyline: skyline.canvas, shade: shade.canvas, clouds: clouds.canvas,
+    sun: sun.canvas, wisp: wisp.canvas,
+  };
+  foundryLayers.set(bg, layers);
+  return layers;
+}
+
+function drawSkyStrip(ctx, strip, offset, top) {
+  const start = Math.round(offset * 2) * 0.5;
+  for (let x = -start; x < WIDTH; x += SKY_PERIOD) {
+    ctx.drawImage(strip, x, top, SKY_PERIOD, strip.height * 0.5);
+  }
+}
+
+// A distant escort group cuts across the solar limb before the real ship
+// joins the fight. Its subdued silhouette never uses live enemy highlights.
+function drawEscortFlyby(ctx, sprites, t) {
+  if (t < 0 || t > 14.5 || !sprites.bossDreadnought) return;
+  const x = Math.round(570 - t * 50);
+  const y = Math.round(72 - Math.sin(t * 0.4) * 9);
+  const hull = sprites.bossDreadnought;
+  const silhouette = sprites.whiteMasks?.bossDreadnought || hull;
+  const h = Math.round(108 * hull.height / hull.width);
+  ctx.save();
+  ctx.globalAlpha = 0.68;
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.drawImage(hull, x - 54, y - h / 2, 108, h);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 0.11;
+  ctx.drawImage(silhouette, x - 54, y - h / 2, 108, h);
+  ctx.globalAlpha = 0.53;
+  ctx.globalCompositeOperation = 'multiply';
+  if (sprites.enemySpectre) {
+    for (const [dx, dy] of [[-91, -4], [-74, -15], [25, 27], [44, 22]]) {
+      ctx.drawImage(sprites.enemySpectre, x + dx, y + dy, 11, 9);
+    }
+  }
+  ctx.globalCompositeOperation = 'screen';
+  ctx.globalAlpha = 0.78;
+  const trail = ctx.createLinearGradient(x + 52, 0, x + 152, 0);
+  trail.addColorStop(0, '#ffb97b');
+  trail.addColorStop(0.15, 'rgba(240,155,101,0.6)');
+  trail.addColorStop(1, 'rgba(255,208,162,0)');
+  ctx.strokeStyle = trail;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (const dy of [-8, 0, 8]) {
+    ctx.moveTo(x + 50, y + 3 + dy);
+    ctx.quadraticCurveTo(x + 86, y + 3 + dy, x + 152, y + 3 + dy + Math.cos(t * 0.4) * 10);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+// A fork striking the highest aerial, drawn behind the architecture and
+// gameplay. The exact same channel fades with the distant blue flash.
+function drawStormFork(ctx, x, level) {
+  ctx.save();
+  ctx.globalAlpha = level;
+  ctx.globalCompositeOperation = 'screen';
+  const halo = ctx.createRadialGradient(x, 24, 0, x, 24, 100);
+  halo.addColorStop(0, '#bbd3ff');
+  halo.addColorStop(0.23, '#667be3');
+  halo.addColorStop(1, 'rgba(37,56,173,0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(x - 100, -76, 200, 200);
+  ctx.translate(x, 24);
+  ctx.scale(x < WIDTH / 2 ? 1 : -1, 1);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  for (const [dx, dy] of [[12,-9], [10,-12], [41,-8], [56,-5], [54,-10],
+    [92,1], [108,2], [137,-9], [134,-4], [166,-26]]) ctx.lineTo(dx, dy);
+  ctx.moveTo(54,-10);
+  ctx.lineTo(77,-15);
+  ctx.lineTo(86,-13);
+  ctx.lineTo(100,-26);
+  ctx.moveTo(92,1);
+  ctx.lineTo(120,17);
+  ctx.lineTo(118,13);
+  ctx.lineTo(140,25);
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = 'rgba(100,120,255,0.5)';
+  ctx.stroke();
+  ctx.lineWidth = 0.95;
+  ctx.strokeStyle = '#e9f4ff';
+  ctx.stroke();
+  ctx.restore();
+}
+
 // =========================================================
 // STAGE 2 DIRECTOR: "SKY FOUNDRY"
 // =========================================================
@@ -2481,24 +2736,27 @@ export class Stage2Director {
     this.scrollTrain = 0;
 
     this.phase = 0;
-    this.waveTimer = 1.4;
+    this.waveTimer = 0.48;
     this.platformTimer = 5.2;
     this.supplyTimer = 13.0;
     this.stormFlash = 0;
-    this.stormCd = 4.0;
+    this.stormCd = 1.8;
+    this.storm = 0;
     this.valkyrieSpawned = false;
     this.valkyrieDefeated = false;
     this.dreadnoughtSpawned = false;
-    this.firstWheelSpawned = false;
+    this.openingWave = 0;
+    this.gateWave = 0;
+    this.flightTime = 0;
     this.wheelSpinToggle = 1;
     this.sectionName = 'CLOUDLINE BREACH';
   }
 
-  spawnLaserPair(world, x, yTop, yBot) {
-    const bot = new AegisLaserDrone(x, yBot, null);
-    const top = new AegisLaserDrone(x, yTop, bot);
+  spawnLaserPair(world, x, yTop, yBot, bank = 15) {
+    const top = new AegisLaserDrone(x, yTop, true, bank);
+    const bot = new AegisLaserDrone(x, yBot, false, bank);
+    top.partner = bot;
     bot.partner = top;
-    bot.isLeader = false;
     world.enemies.push(top, bot);
   }
 
@@ -2534,12 +2792,16 @@ export class Stage2Director {
   }
 
   update(dt, world) {
-    this.scrollFar = (this.scrollFar + 24 * dt) % (WIDTH * 2);
-    this.scrollMid = (this.scrollMid + 115 * dt) % 220;
+    if (world.hitstop > 0) return;
+    this.flightTime += dt;
+    this.scrollFar = (this.scrollFar + 13 * dt) % SKY_PERIOD;
+    this.scrollMid = (this.scrollMid + 72 * dt) % SKY_PERIOD;
     const deckW = (world && world.sprites && world.sprites.skywayDeck ? world.sprites.skywayDeck.width * 0.5 : 190) - 2;
     this.scrollTrain = (this.scrollTrain + 245 * dt) % deckW;
 
-    if (this.stormFlash > 0) this.stormFlash = Math.max(0, this.stormFlash - dt * 2.5);
+    const targetWeather = this.phase === 4 ? 1 : this.phase === 5 ? 0.35 : 0;
+    this.storm += (targetWeather - this.storm) * Math.min(1, dt * 1.2);
+    if (this.stormFlash > 0) this.stormFlash = Math.max(0, this.stormFlash - dt * 0.86);
     if (this.phase === 4) {
       this.stormCd -= dt;
       if (this.stormCd <= 0) {
@@ -2578,10 +2840,20 @@ export class Stage2Director {
           const lasers = countActiveByClass(world, AegisLaserDrone);
           const wheels = countActiveByClass(world, SpectreWheelDrone);
           const ribbons = countActiveByClass(world, SpectreRibbonDrone);
-          if (!this.firstWheelSpawned && t >= 10.5 && wheels === 0) {
-            this.firstWheelSpawned = true;
+          // Start on a dive, then stack the returning squadron against the
+          // climb. Introduce one slanted link before the full slalom.
+          const opening = this.openingWave++;
+          if (opening === 0) {
+            this.spawnDiveRibbon(world, 5, 414, 142);
+          } else if (opening === 1) {
+            for (let i = 0; i < 3; i++) {
+              world.enemies.push(new SpectreHunterDrone(WIDTH + 20 + 28 * i, 75 + i * 25, 1));
+            }
+          } else if (opening === 2) {
+            this.spawnLaserPair(world, WIDTH + 24, 48, 143, 17);
+          } else if (opening === 3) {
             this.waveTimer = 3.2;
-            this.spawnFerrisWheel(world, 6, 355, 108, 48);
+            this.spawnFerrisWheel(world, 6, 355, 108, 52);
           } else if (t > 16 && roll < 0.25 && vipers < 1) {
             world.enemies.push(new ViperMissileCarrier(62 + Math.random() * 68));
           } else if (t > 20 && roll < 0.44 && wheels === 0) {
@@ -2612,12 +2884,15 @@ export class Stage2Director {
     }
 
     // PHASE 2: 0:40–1:16 (ORBITAL APPROACH)
+    signalArrival(this, world, 76, 'TITAN STRIDER', 'STAY LOW AS THE BEAM SWEEPS UP');
     if (t < 76) {
       if (this.phase !== 2) {
         this.phase = 2;
-        this.sectionName = 'ORBITAL APPROACH';
-        world.showBanner('SECTOR 2 // ORBITAL APPROACH', 'BREAK AEGIS GATES & VIPER CARRIERS!', 2.5);
+        this.sectionName = 'AEGIS SLALOM';
+        this.waveTimer = 0.2;
+        world.showBanner('SECTOR 2 // AEGIS SLALOM', 'BREAK EITHER END OR FLY THROUGH THE GAP', 2.5);
       }
+      if (t >= 51) this.sectionName = 'ORBITAL APPROACH';
       if (t < 73.0) {
         this.waveTimer -= dt;
         if (this.waveTimer <= 0) {
@@ -2627,7 +2902,13 @@ export class Stage2Director {
           const lasers = countActiveByClass(world, AegisLaserDrone);
           const wheels = countActiveByClass(world, SpectreWheelDrone);
           const ribbons = countActiveByClass(world, SpectreRibbonDrone);
-          if (roll < 0.26 && wheels === 0) {
+          // Three alternately banked gates open low, high, then low.
+          // Their live intervals never coincide at the same X.
+          if (this.gateWave < 3) {
+            const high = this.gateWave++ !== 1;
+            this.spawnLaserPair(world, WIDTH + 24, high ? 41 : 86, high ? 144 : 189, high ? 22 : -22);
+            this.waveTimer = this.gateWave === 3 ? 2.55 : 2.0;
+          } else if (roll < 0.26 && wheels === 0) {
             this.waveTimer = 3.1;
             this.spawnFerrisWheel(world, 6, 344 + Math.random() * 28, 96 + Math.random() * 26, 50);
           } else if (roll < 0.52 && vipers < 2) {
@@ -2661,8 +2942,6 @@ export class Stage2Director {
         this.phase = 3;
         this.sectionName = 'SIEGE INTERCEPT';
         world.clearRegularEnemiesForBoss();
-        audio.playMidBossWarning();
-        world.showBanner('WARNING // HEAVY SIEGE WALKER', 'TITAN STRIDER — JUMP OVER SIEGE BEAM!', 2.8);
       }
       if (!this.valkyrieSpawned) {
         this.valkyrieSpawned = true;
@@ -2673,19 +2952,23 @@ export class Stage2Director {
         this.valkyrieDefeated = true;
         world.activeBoss = null;
         world.stageTime = Math.max(world.stageTime, 108);
+        this.stormStart = world.stageTime;
       }
       return;
     }
 
     // PHASE 4: 1:48–2:16 (STORM CORRIDOR)
-    if (t < 136) {
+    signalArrival(this, world, this.stormStart + 28, 'AETHER DREADNOUGHT', 'BREAK THE TURBINES TO REACH THE CORES');
+    const approach = t - this.stormStart;
+    if (approach < 28) {
       if (this.phase !== 4) {
         this.phase = 4;
         this.sectionName = 'STORM CORRIDOR';
-        this.waveTimer = 2.2;
+        this.waveTimer = 0.55;
+        this.gateWave = 0;
         world.showBanner('SECTOR 4 // STORM CORRIDOR', 'HIGH-ALTITUDE INTERCEPT!', 2.6);
       }
-      if (t < 133.0) {
+      if (approach < 25) {
         this.waveTimer -= dt;
         if (this.waveTimer <= 0) {
           this.waveTimer = 2.35;
@@ -2695,7 +2978,11 @@ export class Stage2Director {
           const lasers = countActiveByClass(world, AegisLaserDrone);
           const wheels = countActiveByClass(world, SpectreWheelDrone);
           const ribbons = countActiveByClass(world, SpectreRibbonDrone);
-          if (roll < 0.28 && wheels === 0) {
+          if (this.gateWave < 2) {
+            const high = this.gateWave++ === 1;
+            this.spawnLaserPair(world, WIDTH + 24, high ? 42 : 87, high ? 142 : 187, high ? -25 : 25);
+            world.enemies.push(new SpectreHunterDrone(WIDTH + 80, high ? 94 : 135, high ? 1 : -1));
+          } else if (roll < 0.28 && wheels === 0) {
             this.waveTimer = 2.9;
             this.spawnFerrisWheel(world, 6, 342 + Math.random() * 28, 98 + Math.random() * 22, 52);
           } else if (roll < 0.54 && vipers < 2) {
@@ -2726,8 +3013,6 @@ export class Stage2Director {
       world.clearRegularEnemiesForBoss();
       audio.setMusicMode('boss');
       audio.preloadBgm('stage3');
-      audio.playMidBossWarning();
-      world.showBanner('WARNING // SKY FORTRESS', 'AETHER DREADNOUGHT APPROACHING', 3.0);
     }
     if (!this.dreadnoughtSpawned) {
       this.dreadnoughtSpawned = true;
@@ -2738,64 +3023,70 @@ export class Stage2Director {
   }
 
   renderBackground(ctx, world) {
-    // 1. Hand-Drawn Stage 2 Stormy Sunset Sky Foundry Cloudscape (seamless mirror-scroll!)
-    if (world.sprites && world.sprites.bgSkyFoundry) {
-      const bg = world.sprites.bgSkyFoundry;
-      const off = Math.floor(this.scrollFar) % (WIDTH * 2);
-      const drawMirrored = (xPos, mirrored) => {
-        if (xPos + WIDTH < 0 || xPos > WIDTH) return;
-        ctx.save();
-        if (mirrored) {
-          ctx.translate(xPos + WIDTH, 0);
-          ctx.scale(-1, 1);
-          ctx.drawImage(bg, 0, 0, WIDTH, HEIGHT);
-        } else {
-          ctx.drawImage(bg, xPos, 0, WIDTH, HEIGHT);
-        }
-        ctx.restore();
-      };
-      drawMirrored(-off, false);
-      drawMirrored(WIDTH - off, true);
-      drawMirrored(WIDTH * 2 - off, false);
+    const bg = world.sprites?.bgSkyFoundry;
+    const t = this.flightTime;
+    const layers = bg && getFoundryLayers(bg);
+    if (layers) {
+      drawSkyStrip(ctx, layers.skyline, this.scrollFar, 0);
+      const sunX = 358 - 105 * Math.sin(t * 0.016);
+      const sunY = 92 + 16 * Math.sin(t * 0.025);
+      ctx.save();
+      ctx.globalAlpha = 0.93 - this.storm * 0.80;
+      ctx.drawImage(layers.sun, Math.round(sunX - 150), Math.round(sunY - 150), 300, 300);
+      ctx.restore();
+      drawSkyStrip(ctx, layers.shade, this.scrollFar, 0);
+      if (this.stormFlash > 0.01) {
+        const antenna = (318 - this.scrollFar + SKY_PERIOD) % SKY_PERIOD;
+        drawStormFork(ctx, antenna, this.stormFlash * 3.2);
+      }
+      if (this.phase < 3) drawEscortFlyby(ctx, world.sprites, t % 32);
+      drawSkyStrip(ctx, layers.clouds, this.scrollMid, 169);
     } else {
       ctx.fillStyle = '#151226';
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
     }
 
-    // 2. Subtle early-dawn atmospheric grading (cool pre-dawn top for HUD contrast + warm sunrise horizon)
     const skyVeil = ctx.createLinearGradient(0, 0, 0, HEIGHT);
-    skyVeil.addColorStop(0, 'rgba(20, 18, 46, 0.30)');
-    skyVeil.addColorStop(0.35, 'rgba(32, 18, 38, 0.08)');
-    skyVeil.addColorStop(0.65, 'rgba(255, 155, 95, 0.06)');
-    skyVeil.addColorStop(1, 'rgba(28, 16, 30, 0.14)');
+    skyVeil.addColorStop(0, 'rgba(7,14,44,0.46)');
+    skyVeil.addColorStop(0.34, 'rgba(32,18,38,0.02)');
+    skyVeil.addColorStop(0.61, 'rgba(255,127,79,0.04)');
+    skyVeil.addColorStop(1, 'rgba(14,11,46,0.4)');
     ctx.fillStyle = skyVeil;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-    if (this.stormFlash > 0.01) {
+    if (this.storm > 0.01) {
       ctx.save();
+      ctx.globalAlpha = this.storm;
+      const storm = ctx.createLinearGradient(0, 0, 0, TRAIN_DECK_Y);
+      storm.addColorStop(0, 'rgba(1,9,46,0.6)');
+      storm.addColorStop(0.64, 'rgba(21,46,101,0.54)');
+      storm.addColorStop(1, 'rgba(39,29,87,0.48)');
+      ctx.fillStyle = storm;
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
       ctx.globalCompositeOperation = 'lighter';
-      ctx.fillStyle = `rgba(255, 225, 195, ${this.stormFlash.toFixed(3)})`;
+      ctx.fillStyle = `rgba(120,155,235,${this.stormFlash * 0.65})`;
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
       ctx.restore();
     }
 
-    // 3. Soft high-altitude dawn wind wisps rushing across the open sky (zero per-frame gradients!)
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 1.1;
-    ctx.strokeStyle = 'rgba(255, 224, 195, 0.16)';
-    const wt = performance.now() * 0.001;
-    ctx.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const wx = WIDTH - ((wt * (260 + (i % 4) * 55) + i * 89) % (WIDTH + 70)) + 35;
-      const wy = 24 + ((i * 23) % (TRAIN_DECK_Y - 40));
-      const len = 18 + (i % 3) * 12;
-      ctx.moveTo(wx, wy);
-      ctx.lineTo(wx + len, wy);
+    if (layers) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 12; i++) {
+        const wx = WIDTH - ((t * (260 + (i % 4) * 55) + i * 89) % (WIDTH + 70)) + 35;
+        const wy = 29 + ((i * 23) % (TRAIN_DECK_Y - 40));
+        ctx.drawImage(layers.wisp, Math.floor(wx), wy, 24 + (i % 3) * 10, 1.5);
+      }
+      if (this.storm > 0.01) {
+        ctx.globalAlpha = 0.36 * this.storm;
+        ctx.rotate(-0.42);
+        for (let i = 0; i < 96; i++) {
+          const wx = 520 - (t * (380 + i % 5 * 46) + i * 127) % 720;
+          ctx.drawImage(layers.wisp, Math.floor(wx), (i * 61) % 400, 10 + i % 4 * 5, 1);
+        }
+      }
+      ctx.restore();
     }
-    ctx.stroke();
-    ctx.restore();
 
     // 4. Speeding Elevated Orbital Skyway Steel Bridge Deck along TRAIN_DECK_Y (clouds show right through the open trusses!)
     if (world.sprites && world.sprites.skywayDeck) {
@@ -2810,7 +3101,7 @@ export class Stage2Director {
     }
   }
 
-  renderLightingOverlay() {
-    // Open sky stage — always crisp 100% visibility!
+  renderLightingOverlay(ctx, world) {
+    drawArrival(ctx, this, world);
   }
 }

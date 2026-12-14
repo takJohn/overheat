@@ -1,5 +1,6 @@
 import { PALETTE } from './sprites.js';
 import { audio } from './audio.js';
+import { armorPlate, drawArmor, drawFocus, drawHazard, drawImpact, drawRail, drawTracer, drawWave, glow } from './combatFx.js';
 
 export const WIDTH = 480;
 export const HEIGHT = 270;
@@ -47,7 +48,7 @@ export const MECH_ROSTER = [
     lockoutDuration: 0.68,
     specialId: 'overdrive',
     specialName: 'HYPER OVERDRIVE',
-    specialDesc: 'PULSE CLEAR + 4.5s ZERO-LOCKOUT TRIPLE-STREAM OVERDRIVE',
+    specialDesc: 'PULSE CLEAR + 4.5s ZERO-LOCKOUT QUAD-STREAM OVERDRIVE',
     accent: '#00e5ff',
     jetColor: '#00f5ff',
     stats: { armor: 2, speed: 5, attack: 4 },
@@ -106,11 +107,15 @@ export class GameWorld {
     this.shockwaves = [];
     this.floatingTexts = [];
     this.grazeMarks = [];
+    this.threat = 0;
     this.hitMarks = [];
     this.railBeams = [];
     this.pickups = [];
     this.explosionSprites = [];
     this.hitSplashes = [];
+    this.cancelCount = 0;
+    this.cancelPoints = 0;
+    this.cancelTimer = 0;
     this.scorchMarks = [];
     this.shrapnel = [];
 
@@ -150,7 +155,7 @@ export class GameWorld {
   }
 
   triggerHitstop(frames = 2) {
-    this.hitstop = Math.max(this.hitstop, (frames * 1.15) / 60);
+    this.hitstop = Math.max(this.hitstop, frames / 60);
   }
 
   addShake(mag, dx = 0, dy = 0) {
@@ -217,28 +222,41 @@ export class GameWorld {
     }
   }
 
+  impact(x, y, size, tone = 'brass', angle = 0) {
+    const life = size > 10 ? 0.18 : 0.115;
+    if (this.hitSplashes.length >= 36) this.hitSplashes.shift();
+    this.hitSplashes.push({ x, y, size, tone, angle, life, maxLife: life });
+  }
+
+  eraseBullet(i, tone, bonus = 50) {
+    const b = this.enemyBullets[i];
+    const points = bonus * this.chain;
+    this.score += points;
+    this.bulletsErased++;
+    this.cancelCount++;
+    this.cancelPoints += points;
+    this.cancelTimer = 0.88;
+    this.impact(b.x, b.y, 5, tone, b.age * 3);
+    this.enemyBullets.splice(i, 1);
+  }
+
   cancelEnemyBullets(bonusPerBullet = 50) {
-    // Classic CAVE / Treasure bullet-cancel: converts all active enemy bullets into score sparks!
-    let count = 0;
     for (let i = this.enemyBullets.length - 1; i >= 0; i--) {
-      const b = this.enemyBullets[i];
-      this.score += bonusPerBullet * this.chain;
-      if (count < 24) {
-        this.spawnSparks(b.x, b.y, 1, PALETTE.c2);
-      }
-      count++;
-    }
-    this.enemyBullets.length = 0;
-    if (count > 0) {
-      this.addFloatingText(WIDTH / 2, 74, `BULLET CANCEL x${count}!`, PALETTE.c2, 1.15);
+      this.eraseBullet(i, 'ice', bonusPerBullet);
     }
   }
 
   addFloatingText(x, y, text, color = '#ffffff', life = 0.9) {
+    // Make room for successive kills and part breaks in the same small area.
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const other = this.floatingTexts[i];
+      if (Math.abs(other.x - x) > 2.15 * (text.length + other.text.length)) continue;
+      if (Math.abs(other.y - y) < 10) y = other.y < 58 ? other.y + 12 : other.y - 12;
+    }
     this.floatingTexts.push({
       x,
       y,
-      vy: -26,
+      vy: -42,
       text,
       color,
       life,
@@ -261,6 +279,7 @@ export class GameWorld {
 
   spawnExplosion(x, y, count = 14, heavy = false, onDeck = false) {
     audio.playExplosion(heavy);
+    this.impact(x, y, heavy ? 26 : 16, 'brass', 0.25 * Math.sin(this.stageTime * 54));
     if (heavy) {
       this.addShake(8.0, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2);
       this.triggerHitstop(2);
@@ -451,17 +470,20 @@ export class GameWorld {
       if (input.shoulder) this.player.shoulderBuffer = 0.11;
     }
 
-    // Hitstop freezes combat simulation for crisp impact weight
+    // Freeze only the requested duration, even when a display frame straddles
+    // the end of hitstop. Weapon cooldowns run through the pause.
     if (this.hitstop > 0) {
-      this.hitstop -= dt;
-      // Keep weapon cooldowns ticking during hitstop so taking a hit never causes a dropped-fire pause
-      if (this.player && !this.player.isDying) {
-        if (this.player.primaryCd > 0) this.player.primaryCd = Math.max(0, this.player.primaryCd - dt);
-        if (this.player.shoulderCd > 0) this.player.shoulderCd = Math.max(0, this.player.shoulderCd - dt);
+      const frozen = Math.min(dt, this.hitstop);
+      this.hitstop -= frozen;
+      if (this.hitstop < 1e-7) this.hitstop = 0;
+      if (!this.player.isDying) {
+        this.player.primaryCd = Math.max(0, this.player.primaryCd - frozen);
+        this.player.shoulderCd = Math.max(0, this.player.shoulderCd - frozen);
       }
-      this.shakePhase += dt * 75;
-      this.shakeMag = Math.max(0, this.shakeMag - dt * 16);
-      return;
+      this.shakePhase += frozen * 75;
+      this.shakeMag = Math.max(0, this.shakeMag - frozen * 16);
+      dt -= frozen;
+      if (dt < 1e-7) return;
     }
 
     if (!this.stageClear && !this.gameOver && this.victoryDelay <= 0) {
@@ -476,6 +498,10 @@ export class GameWorld {
       }
     }
 
+    if (this.cancelTimer > 0) {
+      this.cancelTimer -= dt;
+      if (this.cancelTimer <= 0) this.cancelCount = this.cancelPoints = 0;
+    }
     if (this.bannerTimer > 0) this.bannerTimer -= dt;
     if (this.flashAlpha > 0) this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.8);
     if (this.damageVignette > 0) this.damageVignette = Math.max(0, this.damageVignette - dt * 2.2);
@@ -525,10 +551,7 @@ export class GameWorld {
         for (let j = this.enemyBullets.length - 1; j >= 0; j--) {
           const b = this.enemyBullets[j];
           if (distSq(sw.x, sw.y, b.x, b.y) <= r2) {
-            const pts = 50 * this.chain;
-            this.score += pts;
-            this.spawnSparks(b.x, b.y, 3, PALETTE.c2);
-            this.enemyBullets.splice(j, 1);
+            this.eraseBullet(j, sw.isCyan ? 'ice' : 'brass');
           }
         }
         // Heavy AoE damage once per enemy/part
@@ -611,21 +634,26 @@ export class GameWorld {
         }
       }
 
+      const startX = b.x;
+      const startY = b.y;
       b.x += b.vx * dt;
       b.y += b.vy * dt;
+
+      // A multi-lane volley fans out after leaving the same physical barrel.
+      if (b.lane && b.age - dt < 0.075) {
+        b.y += b.lane * Math.min(dt, 0.075 - b.age + dt) / 0.075;
+      }
 
       // Helper for arcing Siege Grenade AoE bullet-erasing detonation!
       const detonateGrenade = (gx, gy) => {
         const blastR = b.aoeRadius || 62;
         this.spawnExplosion(gx, gy, 18, true);
+        this.shockwaves.push({ x: gx, y: gy, r: 4, maxR: blastR, life: 0.2, speed: blastR * 5 });
         // Erase all enemy bullets within blast radius for bonus score!
         for (let j = this.enemyBullets.length - 1; j >= 0; j--) {
           const eb = this.enemyBullets[j];
           if (distSq(gx, gy, eb.x, eb.y) <= blastR * blastR) {
-            this.enemyBullets.splice(j, 1);
-            this.bulletsErased++;
-            this.score += 50 * this.chain;
-            this.spawnSparks(eb.x, eb.y, 3, PALETTE.y3);
+            this.eraseBullet(j, 'brass');
           }
         }
         // Deal heavy AoE damage to all enemies in blast radius!
@@ -655,31 +683,26 @@ export class GameWorld {
         continue;
       }
 
-      // Check collision with enemies
+      // Check along the trajectory in travel order. Low frame rates must not
+      // let a fast tracer jump over a narrow target or a destructible part.
       let consumed = false;
-      for (const e of this.enemies) {
-        if (e.dead) continue;
-        if (b.pierce && b.hitSet && b.hitSet.has(e)) continue;
-        if (e.hitTest && e.hitTest(b.x, b.y, b.radius)) {
+      const dx = b.x - startX;
+      const dy = b.y - startY;
+      const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 9));
+      for (let j = 1; j <= steps && !consumed; j++) {
+        const x = startX + dx * j / steps;
+        const y = startY + dy * j / steps;
+        for (const e of this.enemies) {
+          if (e.dead || b.hitSet?.has(e) || !e.hitTest?.(x, y, b.radius)) continue;
           if (b.kind === 'grenade') {
-            detonateGrenade(b.x, b.y);
+            detonateGrenade(x, y);
             consumed = true;
             break;
           }
-          e.takeDamage(b.damage, this, b.heavy, b.x, b.y);
-          if (b.heatOnHit) {
-            this.player.addHeat(b.heatOnHit);
-          }
-          // Crisp 2-frame Vlambeer armor impact splash right at the hit point!
-          this.hitSplashes.push({
-            x: b.x,
-            y: b.y,
-            size: b.heavy ? 9 : 6,
-            color: b.color || PALETTE.y3,
-            life: 0.055,
-            maxLife: 0.055,
-          });
-          this.spawnSparks(b.x, b.y, b.heavy ? 7 : 4, b.color);
+          e.takeDamage(b.damage, this, b.heavy, x, y);
+          if (b.heatOnHit) this.player.addHeat(b.heatOnHit);
+          this.impact(x, y, b.heavy ? 12 : 7, b.kind === 'plasma' ? 'ice' : 'brass', Math.atan2(b.vy, b.vx) - 0.18);
+          this.spawnSparks(x, y, b.heavy ? 5 : 3, b.color, b.pierce ? 56 : -55, -12);
           audio.playHit();
           if (b.pierce) {
             if (!b.hitSet) b.hitSet = new Set();
@@ -739,6 +762,7 @@ export class GameWorld {
     const hurtHalfW = 11;
     const hurtHalfH = 11;
     const grazePad = 9;
+    this.threat = Math.max(0, this.threat - dt * 6);
 
     for (let i = this.enemyBullets.length - 1; i >= 0; i--) {
       const b = this.enemyBullets[i];
@@ -761,6 +785,7 @@ export class GameWorld {
       if (!this.gameOver && !p.isDying) {
         const dx = Math.abs(b.x - p.x);
         const dy = Math.abs(b.y - p.y);
+        this.threat = Math.max(this.threat, (50 - Math.max(dx, dy)) / 30);
         const br = b.radius * 0.72; // Crisp inner bullet core
         const isHit = dx <= hurtHalfW + br && dy <= hurtHalfH + br;
         const isGraze = dx <= hurtHalfW + grazePad + b.radius && dy <= hurtHalfH + grazePad + b.radius;
@@ -771,9 +796,15 @@ export class GameWorld {
             this.enemyBullets.splice(i, 1);
             continue;
           }
-        } else if (!b.grazed && isGraze) {
           b.grazed = true;
-          p.onGraze(b.x, b.y);
+        } else if (!b.grazed && isGraze && p.invulnTimer <= 0) {
+          // Pay out at closest approach. Merely entering the graze band on a
+          // collision course used to give the player a graze and a hit together.
+          const separating = (b.x - p.x) * (b.vx - p.vx) + (b.y - p.y) * (b.vy - p.vy);
+          if (separating >= 0) {
+            b.grazed = true;
+            p.onGraze(b.x, b.y);
+          }
         }
       }
     }
@@ -985,6 +1016,13 @@ export class GameWorld {
       ctx.restore();
     }
 
+    // Keep small craft distinct from lit machinery. Lay shadows first so
+    // overlapping formations never darken another enemy's sprite.
+    for (const e of this.enemies) {
+      if (e.radius > 0 && e.radius <= 24 && e.x > -32 && e.x < WIDTH + 32) {
+        glow(ctx, 'shade', e.x, e.y, e.radius * 2.2, e.radius * 1.55, 0.16);
+      }
+    }
     // 2. Enemies
     for (const e of this.enemies) {
       e.render(ctx, this);
@@ -1031,60 +1069,7 @@ export class GameWorld {
       ctx.restore();
     }
 
-    // 5. Railgun Beams (with optical muzzle bloom + tapered origin so the laser bleeds cleanly out of the barrel!)
-    for (const rb of this.railBeams) {
-      const t = rb.life / rb.maxLife;
-      const rx = Math.round(rb.x);
-      const ry = Math.round(rb.y);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-
-      // Soft additive electric blue-cyan muzzle light bleed back over the gun barrel
-      const bloomR = 14 + 14 * t;
-      const bloom = ctx.createRadialGradient(rx, ry, 1, rx, ry, bloomR);
-      bloom.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * t).toFixed(3)})`);
-      bloom.addColorStop(0.35, `rgba(0, 235, 255, ${(0.75 * t).toFixed(3)})`);
-      bloom.addColorStop(0.7, `rgba(30, 140, 255, ${(0.35 * t).toFixed(3)})`);
-      bloom.addColorStop(1, 'rgba(0, 180, 255, 0)');
-      ctx.fillStyle = bloom;
-      ctx.beginPath();
-      ctx.arc(rx, ry, bloomR, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Tapered outer electric-blue plasma envelope starting smoothly from barrel tip (rx - 4)
-      const halfOuter = Math.max(1, 6.5 * t);
-      const outerGrad = ctx.createLinearGradient(rx - 4, ry, rx + 26, ry);
-      outerGrad.addColorStop(0, 'rgba(0, 229, 255, 0)');
-      outerGrad.addColorStop(0.35, `rgba(0, 200, 255, ${(0.78 * t).toFixed(3)})`);
-      outerGrad.addColorStop(1, `rgba(40, 155, 255, ${(0.75 * t).toFixed(3)})`);
-      ctx.fillStyle = outerGrad;
-      ctx.beginPath();
-      ctx.moveTo(rx - 4, ry);
-      ctx.lineTo(rx + 12, ry - halfOuter);
-      ctx.lineTo(WIDTH, ry - halfOuter);
-      ctx.lineTo(WIDTH, ry + halfOuter);
-      ctx.lineTo(rx + 12, ry + halfOuter);
-      ctx.closePath();
-      ctx.fill();
-
-      // Razor-hot white-cyan core with soft fade-in at the muzzle
-      const halfCore = Math.max(0.8, 2.2 * t);
-      const coreGrad = ctx.createLinearGradient(rx - 2, ry, rx + 18, ry);
-      coreGrad.addColorStop(0, 'rgba(220, 252, 255, 0)');
-      coreGrad.addColorStop(0.3, `rgba(235, 254, 255, ${t.toFixed(3)})`);
-      coreGrad.addColorStop(1, `rgba(255, 255, 255, ${t.toFixed(3)})`);
-      ctx.fillStyle = coreGrad;
-      ctx.beginPath();
-      ctx.moveTo(rx - 2, ry);
-      ctx.lineTo(rx + 8, ry - halfCore);
-      ctx.lineTo(WIDTH, ry - halfCore);
-      ctx.lineTo(WIDTH, ry + halfCore);
-      ctx.lineTo(rx + 8, ry + halfCore);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.restore();
-    }
+    for (const rb of this.railBeams) drawRail(ctx, rb, WIDTH);
 
     // 6. Player Bullets (semi-transparent 0.82 alpha so player fire NEVER hides enemy bullets!)
     ctx.save();
@@ -1102,13 +1087,7 @@ export class GameWorld {
         if (pspr) {
           const pw = pspr.width * 0.5 * emerge;
           const ph = pspr.height * 0.5 * (0.75 + 0.25 * emerge);
-          // Soft trailing cyan bleed behind the bolt
-          const tailGrad = ctx.createLinearGradient(-pw * 0.95, 0, pw * 0.2, 0);
-          tailGrad.addColorStop(0, 'rgba(0, 229, 255, 0)');
-          tailGrad.addColorStop(0.6, 'rgba(0, 229, 255, 0.32)');
-          tailGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-          ctx.fillStyle = tailGrad;
-          ctx.fillRect(-pw * 0.95, -3, pw * 1.15, 6);
+          glow(ctx, 'ice', -pw * 0.53, 0, pw * 0.95, b.hot ? 5 : 3.8, 0.62);
           // Draw crisp hand-drawn pixel-art plasma lance slightly ahead of center so spearhead leads!
           ctx.drawImage(pspr, Math.round(-pw * 0.62), Math.round(-ph * 0.5), pw, ph);
         } else {
@@ -1151,64 +1130,20 @@ export class GameWorld {
         ctx.rotate(ang);
         if (mspr) {
           const mw = mspr.width * 0.5;
+          if (b.age >= b.railClear) {
+            glow(ctx, 'brass', -mw * 0.5, 0, 8, 4, 0.95);
+            glow(ctx, 'brass', -mw * 0.7, 0, 10, 2, 0.76);
+          }
           const mh = mspr.height * 0.5;
           ctx.drawImage(mspr, Math.round(-mw / 2), Math.round(-mh / 2), mw, mh);
         } else {
           ctx.fillStyle = PALETTE.g4;
           ctx.fillRect(-6, -2.5, 9, 5);
         }
-      } else if (b.kind === 'scatter') {
-        // Hand-drawn 2x HD incendiary flak orb sprite (replaces stacked rectangles!)
-        const fspr = this.sprites.bulletFlame;
-        if (fspr) {
-          const ang = Math.atan2(b.vy, b.vx);
-          ctx.translate(Math.round(b.x), Math.round(b.y));
-          ctx.rotate(ang);
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.drawImage(fspr, -6, -6, 12, 12);
-        } else {
-          ctx.fillStyle = PALETTE.f2;
-          ctx.fillRect(Math.round(b.x - 4), Math.round(b.y - 2), 8, 4);
-        }
       } else {
-        // Chunky Gatling heavy tracer slug with tapered glowing tail (no hard rectangular cutoff!)
-        const bx = Math.round(b.x);
-        const by = Math.round(b.y);
-        const emerge = clamp(b.age / 0.032, 0.45, 1);
-        const tailLen = Math.round(13 * emerge);
-        const tailGrad = ctx.createLinearGradient(bx - tailLen, by, bx + 6, by);
-        tailGrad.addColorStop(0, 'rgba(255, 106, 26, 0)');
-        tailGrad.addColorStop(0.35, 'rgba(255, 122, 26, 0.85)');
-        tailGrad.addColorStop(0.75, 'rgba(255, 232, 120, 0.95)');
-        tailGrad.addColorStop(1, '#ffffff');
-        ctx.fillStyle = tailGrad;
-        ctx.fillRect(bx - tailLen, by - 2.1, tailLen + 6, 4.2);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(bx - Math.round(3 * emerge), by - 0.9, Math.round(8 * emerge), 1.8);
+        drawTracer(ctx, b);
       }
       ctx.restore();
-    }
-    ctx.restore();
-
-    // 6b. Hand-Drawn Pixel-Art Enemy Impact Crosshair right where your shots connect!
-    const enemyHitSpr = this.sprites.fxEnemyHitCrosshair;
-    ctx.save();
-    for (const hs of this.hitSplashes) {
-      const t = clamp(hs.life / hs.maxLife, 0, 1);
-      const hx = Math.round(hs.x);
-      const hy = Math.round(hs.y);
-      if (enemyHitSpr) {
-        const sz = Math.round((hs.size * 2.1 + 4) * (0.75 + 0.35 * (1 - t)));
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, t * 1.4);
-        ctx.drawImage(enemyHitSpr, Math.round(hx - sz / 2), Math.round(hy - sz / 2), sz, sz);
-        ctx.restore();
-      } else {
-        const s = Math.round(hs.size * (0.7 + 0.5 * (1 - t)));
-        ctx.fillStyle = hs.color;
-        ctx.fillRect(hx - s, hy - 1.5, s * 2, 3);
-        ctx.fillRect(hx - 1.5, hy - s, 3, s * 2);
-      }
     }
     ctx.restore();
 
@@ -1285,8 +1220,8 @@ export class GameWorld {
 
       // Pop up fast, expand gently, fade cleanly at the end
       const popScale = t < 0.16 ? 0.55 + (t / 0.16) * 0.45 : 1.0 + (t - 0.16) * 0.28;
-      const w = spr.width * 0.5 * ex.scale * popScale;
-      const h = spr.height * 0.5 * ex.scale * popScale;
+      const w = Math.floor(spr.width * 0.5 * Math.min(1, ex.scale * popScale));
+      const h = Math.floor(spr.height * 0.5 * Math.min(1, ex.scale * popScale));
       const alpha = t > 0.74 ? clamp((1 - t) / 0.26, 0, 1) : 1;
 
       // Briefly soften explosions closest to the player so the few pixels around your hurtbox stay readable!
@@ -1306,6 +1241,17 @@ export class GameWorld {
       ctx.rotate(ex.rot);
       ctx.scale(ex.flipX || 1, ex.flipY || 1);
       ctx.drawImage(spr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
+      // Carry the ignition through the expanding ring, then let the center cool to smoke.
+      if (!ex.isPillar && ex.useRingMid && t >= 0.36 && t < 0.68) {
+        const heat = 0.55 + 0.45 * (0.68 - t) / 0.32;
+        const d = Math.round(Math.min(w, h) * (0.4 + 0.26 * heat));
+        const core = this.sprites.explosionFireball;
+        ctx.globalAlpha *= Math.min(1, heat * 1.65);
+        if (core) ctx.drawImage(core, -d / 2, -d / 2, d, d);
+        ctx.globalCompositeOperation = 'lighter';
+        glow(ctx, 'brass', 0, 0, d * 0.9, d * 0.85, heat);
+        glow(ctx, 'brass', 0, 0, d * 1.25, d * 0.14, heat);
+      }
       // Brief white-hot ignition punch on first 16% of blast (muted right over the player for clean bullet read)
       if (t < 0.16 && !nearPlayer) {
         ctx.globalCompositeOperation = 'lighter';
@@ -1328,7 +1274,7 @@ export class GameWorld {
         if (pd < 24) pProx = 0.45 + (pd / 24) * 0.55;
       }
       if (pt.sprite) {
-        const s = Math.max(4, Math.round(pt.size * (0.75 + 0.55 * (1 - alpha))));
+        const s = Math.min(pt.sprite.width / 2, pt.sprite.height / 2, Math.max(4, Math.round(pt.size * (0.75 + 0.55 * (1 - alpha)))));
         ctx.save();
         ctx.globalAlpha = alpha * (pt.alphaScale || 0.7) * pProx;
         ctx.translate(Math.round(pt.x), Math.round(pt.y));
@@ -1361,30 +1307,11 @@ export class GameWorld {
     }
     ctx.restore();
 
-    // 9. Hand-Drawn Pixel-Art Overheat Shockwave Ring (cyan-blue for Razorwing, fiery gold-orange for Vanguard!)
-    for (const sw of this.shockwaves) {
-      const waveSpr = sw.isCyan
-        ? this.sprites.fxOverheatWaveCyan || this.sprites.fxOverheatWave
-        : this.sprites.fxOverheatWave;
-      const alpha = clamp(sw.life / sw.maxLife, 0, 1);
-      if (waveSpr) {
-        const diam = sw.r * 2.15;
-        ctx.save();
-        ctx.globalAlpha = clamp(alpha * 1.35, 0, 1);
-        ctx.translate(Math.round(sw.x), Math.round(sw.y));
-        ctx.rotate((1 - alpha) * (sw.isThermal ? 1.8 : 0.9));
-        ctx.drawImage(waveSpr, Math.round(-diam / 2), Math.round(-diam / 2), Math.round(diam), Math.round(diam));
-        if (sw.isThermal && alpha > 0.35) {
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = (alpha - 0.35) * 0.9;
-          ctx.drawImage(waveSpr, Math.round(-diam / 2), Math.round(-diam / 2), Math.round(diam), Math.round(diam));
-        }
-        ctx.restore();
-      }
-    }
+    for (const hs of this.hitSplashes) drawImpact(ctx, hs);
+    for (const sw of this.shockwaves) drawWave(ctx, sw, this.sprites);
 
     // 10b. Floating Health & Weapon Power-Up Pickups (clean sprite-pulsing + pixel sparkles, ZERO circles!)
-    const nowSec = performance.now() * 0.001;
+    const nowSec = this.stageTime;
     for (const pk of this.pickups) {
       const px = Math.round(pk.x);
       const py = Math.round(pk.y + Math.sin(nowSec * 9 + pk.age * 5) * 3.0);
@@ -1414,10 +1341,9 @@ export class GameWorld {
         const ang = nowSec * 4.5 + (s * Math.PI * 2) / 3;
         const sx = px + Math.cos(ang) * 14;
         const sy = py + Math.sin(ang) * 10;
-        ctx.fillStyle = sparkleCol;
-        ctx.beginPath();
-        ctx.arc(sx, sy, 1.3, 0, Math.PI * 2);
-        ctx.fill();
+        const tone = isHp ? 'mint' : 'brass';
+        glow(ctx, tone, sx, sy, 3.2, 0.85, 1);
+        glow(ctx, tone, sx, sy, 0.85, 3.2, 1);
       }
       ctx.restore();
 
@@ -1433,11 +1359,25 @@ export class GameWorld {
       ctx.restore();
     }
 
+    if (this.cancelTimer > 0 && this.cancelCount > 1) {
+      ctx.save();
+      ctx.font = 'bold 7px monospace';
+      ctx.textAlign = 'center';
+      ctx.globalAlpha = Math.min(1, this.cancelTimer * 4);
+      const label = 'CANCEL ×' + this.cancelCount + '  +' + this.cancelPoints;
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#071321';
+      ctx.strokeText(label, WIDTH / 2, TRAIN_DECK_Y + 14);
+      ctx.fillStyle = '#a1fff1';
+      ctx.fillText(label, WIDTH / 2, TRAIN_DECK_Y + 14);
+      ctx.restore();
+    }
+
     // 11. Floating Score / Callout Text (clamped inside viewport & below top HUD band so popups never clip!)
     ctx.font = 'bold 7px monospace';
     ctx.textAlign = 'center';
     for (const ft of this.floatingTexts) {
-      const alpha = clamp(ft.life / ft.maxLife, 0, 1);
+      const alpha = clamp(ft.life / 0.3, 0, 1);
       const halfW = ctx.measureText(ft.text).width * 0.5;
       const drawX = Math.round(clamp(ft.x, halfW + 4, WIDTH - halfW - 4));
       const drawY = Math.round(clamp(ft.y, 44, HEIGHT - 8));
@@ -1462,16 +1402,15 @@ export class GameWorld {
       this.activeBoss.renderWeakpointHud(ctx);
     }
 
-    const nowSec = performance.now() * 0.001;
     const p = this.player;
-    const beamActive = p && p.megaBeamTimer > 0;
+    if (!this.gameOver) drawFocus(ctx, p, this.threat);
 
     // 1. Hand-drawn Pixel-Art Green Graze Crosshair + combined GRAZE xN counter, and Hand-Drawn Hit Impact Crosshairs!
     const grazeSpr = this.sprites.fxGrazeRing;
     for (const g of this.grazeMarks) {
       const t = 1 - g.life / g.maxLife;
       const alpha = Math.max(0, 1 - t);
-      const sz = Math.round(16 + t * 14);
+      const sz = Math.round(12 + t * 10);
       if (grazeSpr) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, alpha * 1.15);
@@ -1483,9 +1422,9 @@ export class GameWorld {
     // Combined rapid-graze counter (GRAZE / GRAZE x2 / GRAZE x3...) in crisp emerald green
     if (p && !this.gameOver && !p.isDying && p.grazeBurstTimer > 0 && p.grazeBurstCount > 0) {
       const fade = Math.min(1, p.grazeBurstTimer / 0.25);
-      const label = p.grazeBurstCount > 1 ? `GRAZE x${p.grazeBurstCount}` : 'GRAZE';
-      const gx = clamp(Math.round(p.x), 36, WIDTH - 36);
-      const gy = Math.max(44, Math.round(p.y - 22));
+      const label = (p.grazeBurstCount > 1 ? 'GRAZE ×' + p.grazeBurstCount : 'GRAZE') + ' +' + p.grazePoints;
+      const gx = clamp(Math.round(p.x), 42, WIDTH - 42);
+      const gy = Math.round(p.y + (p.y < 88 ? 45 : 35));
       ctx.save();
       ctx.globalAlpha = fade;
       ctx.font = 'bold 6.5px monospace';
@@ -1505,7 +1444,7 @@ export class GameWorld {
       const alpha = Math.max(0, 1 - t);
       const hx = Math.round(h.x);
       const hy = Math.round(h.y);
-      const sz = Math.round(20 + t * 18);
+      const sz = Math.round(16 + t * 11);
       const ringSpr = h.isCrate ? this.sprites.fxCrateRing : this.sprites.fxHitRing;
       if (ringSpr) {
         ctx.save();
@@ -1515,199 +1454,60 @@ export class GameWorld {
       }
     }
 
-    // 3. Enemy Bullets (always on top of beams & explosions, with dark rim during Solar Obliterator!)
-    for (const b of this.enemyBullets) {
-      const bx = b.x;
-      const by = b.y;
-      const spr =
-        b.style === 'cyan'
-          ? this.sprites.bulletCyan
-          : b.style === 'flame'
-            ? this.sprites.bulletFlame
-            : this.sprites.bulletMagenta;
-
-      // Soft tapered diamond glint on bullet spawn (no rigid square cross!)
-      if (b.age < 0.11) {
-        const st = 1 - b.age / 0.11;
-        const gSize = b.radius * 2.1 * st + 2;
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = st * 0.85;
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.moveTo(bx, by - gSize);
-        ctx.lineTo(bx + 1.4, by - 1.4);
-        ctx.lineTo(bx + gSize, by);
-        ctx.lineTo(bx + 1.4, by + 1.4);
-        ctx.lineTo(bx, by + gSize);
-        ctx.lineTo(bx - 1.4, by + 1.4);
-        ctx.lineTo(bx - gSize, by);
-        ctx.lineTo(bx - 1.4, by - 1.4);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
+    // One status slot keeps the playfield clear when multiple thresholds are crossed at once.
+    if (!this.gameOver && !p.isDying) {
+      const touch = typeof document !== 'undefined' && document.body?.classList.contains('is-touch');
+      const ready = p.isOverheatReady();
+      const firstFlight = this.stageTime >= 0.45 && this.stageTime < 4.5 && !p.hasFlownUp;
+      let cue = '';
+      let color = p.mech.accent;
+      if (p.specialCueTimer > 0) {
+        cue = p.mech.specialName;
+      } else if (ready && (!p.hasFiredOverheatOnce || p.readyCueTimer > 0)) {
+        const short = p.mech.specialId === 'overdrive' ? 'OVERDRIVE' : p.mech.specialId === 'megaBeam' ? 'BEAM' : 'NOVA';
+        cue = touch ? 'TAP OVERHEAT' : (this.usingPad ? '[LB] ' : '[SPACE] ') + short;
+      } else if (p.redZoneCueTimer > 0 && p.isRedZone()) {
+        cue = 'RED ZONE  ×2';
+        color = '#ff9d2e';
+      } else if (firstFlight) {
+        cue = touch ? '▲ DRAG TO AIM' : '▲ FLY UP TO AIM';
+        color = PALETTE.c2;
       }
-
-      if (b.style === 'tracer') {
-        // High-visibility enemy ballistic tracer slug (Vanguard gatling style in bright glowing crimson-amber!)
-        const ang = Math.atan2(b.vy, b.vx);
-        const emerge = clamp(b.age / 0.032, 0.5, 1);
-        const tailLen = Math.round(16 * emerge);
+      if (cue) {
+        const cx = clamp(Math.round(p.x), 44, WIDTH - 44);
+        const cy = Math.round(p.y < 88 ? p.y + 34 : p.y - 36);
         ctx.save();
-        ctx.translate(Math.round(bx), Math.round(by));
-        ctx.rotate(ang);
-
-        // Subtle dark contrast backing during Solar Obliterator mega-beam
-        if (beamActive) {
-          ctx.fillStyle = 'rgba(6, 8, 16, 0.78)';
-          ctx.beginPath();
-          ctx.ellipse(0, 0, tailLen * 0.65, 4.6, 0, 0, Math.PI * 2);
-          ctx.fill();
+        ctx.font = 'bold 6.5px monospace';
+        ctx.textAlign = 'center';
+        const w = Math.ceil(ctx.measureText(cue).width / 2) + 6;
+        ctx.translate(cx, cy);
+        if (!ready && p.redZoneCueTimer > 0 && p.isRedZone()) {
+          ctx.globalAlpha *= Math.min(1, p.redZoneCueTimer / 0.14);
         }
-
-        // Bright additive crimson-orange outer bloom so bullets pop effortlessly against any background!
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        const bloom = ctx.createRadialGradient(1, 0, 1, 1, 0, 11);
-        bloom.addColorStop(0, 'rgba(255, 210, 130, 0.78)');
-        bloom.addColorStop(0.45, 'rgba(255, 65, 85, 0.45)');
-        bloom.addColorStop(1, 'rgba(255, 35, 65, 0)');
-        ctx.fillStyle = bloom;
+        if (p.specialCueTimer > 0) ctx.globalAlpha = Math.min(1, p.specialCueTimer * 5);
+        ctx.fillStyle = '#070b16e8';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 0.8;
         ctx.beginPath();
-        ctx.arc(1, 0, 11, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        // Tapered fiery crimson-red -> bright gold-amber -> white-hot tracer slug
-        const tailGrad = ctx.createLinearGradient(-tailLen, 0, 6, 0);
-        tailGrad.addColorStop(0, 'rgba(255, 40, 75, 0)');
-        tailGrad.addColorStop(0.32, 'rgba(255, 65, 95, 0.92)');
-        tailGrad.addColorStop(0.72, 'rgba(255, 195, 105, 0.98)');
-        tailGrad.addColorStop(1, '#ffffff');
-        ctx.fillStyle = tailGrad;
-        ctx.beginPath();
-        ctx.moveTo(-tailLen, 0);
-        ctx.lineTo(2.5, -3.0);
-        ctx.arc(2.5, 0, 3.0, -Math.PI / 2, Math.PI / 2);
+        ctx.moveTo(-w + 3, -8);
+        ctx.lineTo(w, -8);
+        ctx.lineTo(w, 0);
+        ctx.lineTo(w - 3, 3);
+        ctx.lineTo(-w, 3);
+        ctx.lineTo(-w, -5);
         ctx.closePath();
         ctx.fill();
-
-        // Crisp blazing white-hot inner core
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.ellipse(1.5, 0, Math.max(3.2, 5.2 * emerge), 1.45, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      } else if (b.style === 'spinner') {
-        // Rapidly rotating oval plasma-disc using the hand-drawn bulletCyan sprite (zero flat procedural ovals!)
-        const spin = b.age * 15.5;
-        const cspr = this.sprites.bulletCyan;
-        if (cspr) {
-          const pulseScale = 1 + 0.1 * Math.sin(nowSec * 18 + b.age * 14);
-          const w = cspr.width * 0.5 * pulseScale;
-          const h = cspr.height * 0.5 * pulseScale;
-          ctx.save();
-          ctx.translate(Math.round(bx), Math.round(by));
-          if (beamActive) {
-            ctx.fillStyle = 'rgba(6, 8, 16, 0.78)';
-            ctx.beginPath();
-            ctx.arc(0, 0, Math.max(w, h) * 0.72, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          ctx.rotate(spin);
-          ctx.scale(1.68, 0.76);
-          ctx.drawImage(cspr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
-          // Matching bright additive sprite pulse identical to the orb bullets
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = 0.28 + 0.25 * (0.5 + 0.5 * Math.sin(nowSec * 22 + b.age * 14));
-          ctx.drawImage(cspr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
-          ctx.restore();
-        }
-      } else if (spr) {
-        const pulseScale = 1 + 0.12 * Math.sin(nowSec * 18 + b.age * 14);
-        const w = spr.width * 0.5 * pulseScale;
-        const h = spr.height * 0.5 * pulseScale;
-        ctx.save();
-        ctx.translate(Math.round(bx), Math.round(by));
-        // Dark contrast halo so still-dangerous bullets stay razor-sharp over Solar Obliterator's bright glow
-        if (beamActive) {
-          ctx.fillStyle = 'rgba(6, 8, 16, 0.78)';
-          ctx.beginPath();
-          ctx.arc(0, 0, Math.max(w, h) * 0.56, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.rotate(b.age * (b.style === 'flame' ? 6 : 3.5));
-        ctx.drawImage(spr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
-        // Clean sprite-shaped bright energy pulse directly on the bullet sprite
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.22 + 0.25 * (0.5 + 0.5 * Math.sin(nowSec * 22 + b.age * 14));
-        ctx.drawImage(spr, Math.round(-w / 2), Math.round(-h / 2), Math.round(w), Math.round(h));
+        ctx.stroke();
+        ctx.fillStyle = p.specialCueTimer > 0 ? color : '#faffff';
+        ctx.fillText(cue, 0, 0);
         ctx.restore();
       }
     }
 
-    // 4. Diegetic on-mech threshold cues (80% RED ZONE & 100% OVERHEAT READY — compact so callouts never crowd!)
-    if (!this.gameOver && !p.isDying && p.isOverheatReady() && !p.hasFiredOverheatOnce) {
-      const pulse = 0.65 + 0.35 * Math.sin(nowSec * 14);
-      const shortName =
-        p.mech.specialId === 'overdrive' ? 'OVERDRIVE' : p.mech.specialId === 'megaBeam' ? 'BEAM' : 'NOVA';
-      const label = `SPACE: ${shortName}`;
-      const cx = clamp(Math.round(p.x), 48, WIDTH - 48);
-      const cy = Math.max(32, Math.round(p.y - 35));
+    // Resolve hostile projectiles last, including above combat callouts and the brightest specials.
+    for (const b of this.enemyBullets) {
       ctx.save();
-      ctx.font = 'bold 6.5px monospace';
-      ctx.textAlign = 'center';
-      const tw = ctx.measureText(label).width + 8;
-      ctx.fillStyle = `rgba(10, 12, 22, ${0.88 * pulse + 0.1})`;
-      ctx.fillRect(Math.round(cx - tw / 2), cy - 8, Math.round(tw), 11);
-      ctx.strokeStyle = p.mech.accent;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(Math.round(cx - tw / 2) + 0.5, cy - 7.5, Math.round(tw) - 1, 10);
-      // Small downward pointer toward the mech
-      ctx.fillStyle = p.mech.accent;
-      ctx.fillRect(cx - 2, cy + 3, 4, 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(label, cx, cy);
-      ctx.restore();
-    } else if (!this.gameOver && !p.isDying && p.redZoneCueTimer > 0 && p.isRedZone()) {
-      const fade = Math.min(1, p.redZoneCueTimer * 2.5);
-      const label = 'RED ZONE 2X';
-      const cx = clamp(Math.round(p.x), 48, WIDTH - 48);
-      const cy = Math.max(32, Math.round(p.y - 35));
-      ctx.save();
-      ctx.globalAlpha = fade;
-      ctx.font = 'bold 6.5px monospace';
-      ctx.textAlign = 'center';
-      const tw = ctx.measureText(label).width + 8;
-      ctx.fillStyle = 'rgba(18, 12, 8, 0.88)';
-      ctx.fillRect(Math.round(cx - tw / 2), cy - 8, Math.round(tw), 11);
-      ctx.strokeStyle = '#ff9d2e';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(Math.round(cx - tw / 2) + 0.5, cy - 7.5, Math.round(tw) - 1, 10);
-      ctx.fillStyle = '#ff9d2e';
-      ctx.fillRect(cx - 2, cy + 3, 4, 2);
-      ctx.fillStyle = '#fff2a6';
-      ctx.fillText(label, cx, cy);
-      ctx.restore();
-    } else if (!this.gameOver && !p.isDying && this.stageTime >= 0.45 && this.stageTime < 4.5 && !p.hasFlownUp) {
-      const pulse = 0.72 + 0.28 * Math.sin(nowSec * 10);
-      const label = '▲ FLY UP TO AIM';
-      const cx = clamp(Math.round(p.x), 48, WIDTH - 48);
-      const cy = Math.max(32, Math.round(p.y - 35));
-      ctx.save();
-      ctx.globalAlpha = pulse;
-      ctx.font = 'bold 6.5px monospace';
-      ctx.textAlign = 'center';
-      const tw = ctx.measureText(label).width + 8;
-      ctx.fillStyle = 'rgba(10, 14, 26, 0.88)';
-      ctx.fillRect(Math.round(cx - tw / 2), cy - 8, Math.round(tw), 11);
-      ctx.strokeStyle = '#00e5ff';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(Math.round(cx - tw / 2) + 0.5, cy - 7.5, Math.round(tw) - 1, 10);
-      ctx.fillStyle = '#00e5ff';
-      ctx.fillRect(cx - 2, cy + 3, 4, 2);
-      ctx.fillStyle = '#eef8ff';
-      ctx.fillText(label, cx, cy);
+      drawHazard(ctx, b, this.sprites);
       ctx.restore();
     }
   }
@@ -1743,10 +1543,12 @@ export class Player {
     this.lockoutDuration = this.mech.lockoutDuration;
     this.overheatReadyNotified = false;
     this.hasFiredOverheatOnce = false;
-    this.hasSeenRedZoneCue = false;
+    this.readyCueTimer = 0;
+    this.specialCueTimer = 0;
     this.redZoneCueTimer = 0;
     this.grazeFlashTimer = 0;
     this.grazeBurstCount = 0;
+    this.grazePoints = 0;
     this.grazeBurstTimer = 0;
 
     // Special Overheat active states
@@ -1794,19 +1596,13 @@ export class Player {
     this.heat = Math.min(100, this.heat + amount * 1.2);
     this.coolDelayTimer = this.mechId === 'juggernaut' ? 0.72 : 0.55;
     if (this.heat >= 80 && prev < 80) {
-      this.redZoneCueTimer = 1.65;
-      if (!this.hasSeenRedZoneCue) {
-        this.hasSeenRedZoneCue = true;
-        this.world.addFloatingText(this.x, this.y - 24, 'RED ZONE! 2X SCORE', PALETTE.y3, 1.3);
-      }
+      this.redZoneCueTimer = 0.4;
     }
     if (this.heat >= 100 && prev < 100) {
       this.overheatReadyNotified = true;
       this.redZoneCueTimer = 0;
-      // Clear any fading RED ZONE callout so READY! never overlaps it
-      this.world.floatingTexts = this.world.floatingTexts.filter((ft) => !ft.text.includes('RED ZONE'));
+      this.readyCueTimer = 1.6;
       audio.playConfirm();
-      this.world.addFloatingText(this.x, this.y - 24, `${this.mech.specialName} READY!`, this.mech.accent, 1.35);
       this.world.spawnSparks(this.x, this.y, 14, this.mech.accent);
     }
   }
@@ -1816,10 +1612,8 @@ export class Player {
     this.overheatReadyNotified = false;
     this.redZoneCueTimer = 0;
     this.hasFiredOverheatOnce = true;
-    // Clear any lingering READY! / RED ZONE text immediately so the special activation callout is crisp and solo
-    this.world.floatingTexts = this.world.floatingTexts.filter(
-      (ft) => !ft.text.includes('READY!') && !ft.text.includes('RED ZONE')
-    );
+    this.readyCueTimer = 0;
+    this.specialCueTimer = 1.1;
 
     if (this.mech.specialId === 'overdrive') {
       // VX-09 RAZORWING: HYPER OVERDRIVE — bullet-clearing pulse + 4.5s zero-lockout overdrive!
@@ -1831,7 +1625,6 @@ export class Player {
       this.world.triggerHitstop(3);
       this.world.addShake(8, 1, 0);
       this.world.triggerFlash(0.35, '#bffaff');
-      this.world.addFloatingText(this.x, this.y - 26, 'HYPER OVERDRIVE!', PALETTE.c2, 1.4);
 
       this.world.shockwaves.push({
         x: this.x,
@@ -1862,8 +1655,8 @@ export class Player {
       this.world.triggerHitstop(4);
       this.world.addShake(11, -1, 0);
       this.world.triggerFlash(0.38, '#ffe0a3');
-      this.world.addFloatingText(this.x, this.y - 28, 'SOLAR OBLITERATOR!', PALETTE.f2, 1.45);
-      this.world.spawnSparks(this.x + 22, this.y - 2, 26, PALETTE.f2);
+      const muzzle = this.gunPosition();
+      this.world.spawnSparks(muzzle.x, muzzle.y, 26, PALETTE.f2);
       return;
     }
 
@@ -1876,7 +1669,6 @@ export class Player {
     this.world.triggerHitstop(4);
     this.world.addShake(11, 0, 0);
     this.world.triggerFlash(0.42, '#fff3c4');
-    this.world.addFloatingText(this.x, this.y - 24, 'THERMAL NOVA!', PALETTE.f3, 1.35);
 
     this.world.shockwaves.push({
       x: this.x,
@@ -1907,7 +1699,6 @@ export class Player {
         this.world.spawnSparks(this.x, this.y, 14, '#00ff88');
         this.world.addFloatingText(this.x, this.y - 22, '+1 ARMOR!', '#00ff88', 1.2);
       } else {
-        this.heat = Math.max(0, this.heat - 30);
         this.world.addScore(1500, this.x, this.y - 22, 'FULL ARMOR BONUS', '#00ff88', false);
         this.world.spawnSparks(this.x, this.y, 14, '#00ff88');
       }
@@ -1925,9 +1716,12 @@ export class Player {
 
   onGraze(bx, by) {
     this.world.grazeCount++;
-    this.world.score += 25 * this.world.chain;
+    const points = 25 * this.world.chain * (this.isRedZone() ? 2 : 1);
+    this.world.score += points;
+    this.grazePoints = this.grazeBurstTimer > 0 ? this.grazePoints + points : points;
+    if (this.world.chain > 1) this.world.chainTimer = Math.max(0.75, this.world.chainTimer);
     // Grazing cools heat below 100%, but never accidentally un-charges a locked 100% Overheat!
-    if (this.lockoutTimer <= 0 && this.heat < 100) {
+    if (this.lockoutTimer <= 0 && this.overdriveTimer <= 0 && this.megaBeamTimer <= 0 && this.heat < 100) {
       this.heat = Math.max(0, this.heat - 8);
     }
     this.grazeSpeedTimer = 0.38;
@@ -1941,14 +1735,19 @@ export class Player {
     const dx = this.x - bx;
     const dy = this.y - by;
     const len = Math.max(1, Math.hypot(dx, dy));
-    this.world.addShake(1.6, dx / len, dy / len);
-    this.world.spawnSparks(gx, gy, 7, '#00ff88', (dx / len) * 65, (dy / len) * 65);
+    this.world.impact(gx, gy, 7, 'mint', Math.atan2(dy, dx));
+    this.world.addShake(0.8, dx / len, dy / len);
+    this.world.spawnSparks(gx, gy, 5, '#00ff88', (dx / len) * 65, (dy / len) * 65);
     this.world.grazeMarks.push({ x: gx, y: gy, rot: Math.random() * Math.PI * 2, life: 0.28, maxLife: 0.28 });
   }
 
   takeHit(hitX = this.x, hitY = this.y, reason = 'bullet') {
     if (this.invulnTimer > 0 || this.isDying) return;
     this.hp -= 1;
+    this.grazeBurstTimer = 0;
+    this.grazeSpeedTimer = 0;
+    this.grazeFlashTimer = 0;
+    this.world.grazeMarks.length = 0;
     this.world.hitsTaken += 1;
     this.world.chain = 1;
     this.world.chainTimer = 0;
@@ -1965,7 +1764,7 @@ export class Player {
     this.vy = -48;
     this.squashX = 0.76;
     this.squashY = 1.26;
-    this.hitFlashTimer = 0.085;
+    this.hitFlashTimer = 0.061;
     this.world.damageVignette = 1.0;
     this.world.hitMarks.push({
       x: hitX,
@@ -1988,7 +1787,7 @@ export class Player {
     );
     const dmgLabel = isCrate ? 'CRATE IMPACT!' : isCollision ? 'COLLISION!' : 'BULLET HIT!';
     const dmgColor = isCrate ? '#ffca57' : '#ff77a8';
-    this.world.addFloatingText(this.x, this.y + 24, dmgLabel, dmgColor, 1.15);
+    if (this.hp > 0) this.world.addFloatingText(this.x, this.y + 35, dmgLabel, dmgColor, 0.76);
 
     if (this.hp <= 0) {
       // Trigger dramatic 1.85s chain-explosion meltdown before Game Over screen!
@@ -2058,7 +1857,8 @@ export class Player {
     }
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
     if (this.hitFlashTimer > 0) this.hitFlashTimer -= dt;
-    if (this.primaryCd > 0) this.primaryCd -= dt;
+    const cooling = this.primaryCd > 0;
+    if (cooling) this.primaryCd -= dt;
     if (this.shoulderCd > 0) this.shoulderCd -= dt;
     if (this.overheatBuffer > 0) this.overheatBuffer -= dt;
     if (this.shoulderBuffer > 0) this.shoulderBuffer -= dt;
@@ -2069,6 +1869,8 @@ export class Player {
       if (this.grazeBurstTimer <= 0) this.grazeBurstCount = 0;
     }
     if (this.redZoneCueTimer > 0) this.redZoneCueTimer -= dt;
+    if (this.readyCueTimer > 0) this.readyCueTimer -= dt;
+    if (this.specialCueTimer > 0) this.specialCueTimer -= dt;
     if (this.muzzleFlash > 0) this.muzzleFlash -= dt;
     if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 32);
     if (this.shoulderRecoil > 0) this.shoulderRecoil = Math.max(0, this.shoulderRecoil - dt * 24);
@@ -2150,13 +1952,19 @@ export class Player {
       });
     }
 
+    if (this.heat > 58 && this.lockoutTimer <= 0 && Math.random() < dt * (this.isOverheatReady() ? 12 : 6)) {
+      this.world.spawnSmoke(this.x - 12, this.y - 8, -50, -28, 3.5, true);
+    }
+
     // Articulated leg stride vs hover + tactile landing squash & liftoff spark burst
     const onDeck = this.y >= TRAIN_DECK_Y - 22;
     if (onDeck && !this.wasOnDeck) {
-      this.squashX = 1.18;
-      this.squashY = 0.84;
-      this.world.addShake(1.4, 0, 1);
-      this.world.spawnSparks(this.x, TRAIN_DECK_Y - 1, 7, PALETTE.y2, -65, -28);
+      const weight = this.mechId === 'juggernaut' ? 1.5 : this.mechId === 'razorwing' ? 0.7 : 1;
+      const impact = weight * clamp(this.vy / this.mech.speed, 0.4, 1);
+      this.squashX = 1;
+      this.squashY = 1 - 0.16 * impact;
+      this.world.addShake(1.4 * impact, 0, 1);
+      this.world.spawnSparks(this.x, TRAIN_DECK_Y - 1, Math.round(7 * weight), PALETTE.y2, -65, -28 * weight);
     } else if (!onDeck && this.wasOnDeck) {
       // Hover thruster liftoff stretch & deck sparks
       this.squashX = 0.88;
@@ -2165,7 +1973,8 @@ export class Player {
     }
     this.wasOnDeck = onDeck;
     if (onDeck) {
-      this.legCycle += dt * (12.5 + (this.vx / 160) * 4.5);
+      const stride = this.mechId === 'juggernaut' ? 10 : this.mechId === 'razorwing' ? 15 : 12.5;
+      this.legCycle += dt * (stride + (this.vx / 160) * 4.5);
       if (Math.random() < 0.25) {
         this.world.particles.push({
           x: this.x - 4,
@@ -2213,33 +2022,30 @@ export class Player {
       // HV-88 JUGGERNAUT: Solar Obliterator Mega-Beam active — continuous lane vaporizer!
       this.megaBeamTimer -= dt;
       this.heat = Math.max(0, (this.megaBeamTimer / this.megaBeamDuration) * 100);
-      this.world.addShake(3.0, -1, (Math.random() - 0.5) * 0.6);
+      this.world.addShake(1.8, -1, (Math.random() - 0.5) * 0.6);
 
-      const beamX = this.x + 22;
-      const beamY = this.y - 2;
+      const { x: beamX, y: beamY } = this.gunPosition();
       const beamHalfH = 20;
 
       // Vaporize every enemy bullet in the beam corridor for bonus score!
       for (let i = this.world.enemyBullets.length - 1; i >= 0; i--) {
         const eb = this.world.enemyBullets[i];
         if (eb.x >= beamX - 8 && Math.abs(eb.y - beamY) <= beamHalfH + eb.radius) {
-          this.world.enemyBullets.splice(i, 1);
-          this.world.bulletsErased++;
-          this.world.score += 50 * this.world.chain;
-          this.world.spawnSparks(eb.x, eb.y, 3, PALETTE.y3);
+          this.world.eraseBullet(i, 'brass');
         }
       }
 
       // Deal rapid continuous heavy damage to all enemies in the beam!
       this.megaBeamTickCd -= dt;
       if (this.megaBeamTickCd <= 0) {
-        this.megaBeamTickCd = 0.08;
+        this.megaBeamTickCd += 0.08;
         const tickDmg = 14 * (1 + (this.weaponLevel - 1) * 0.14);
         for (const e of this.world.enemies) {
           if (e.dead) continue;
           for (let sx = beamX; sx <= WIDTH; sx += 16) {
             if (e.hitTest && e.hitTest(sx, beamY, beamHalfH)) {
               e.takeDamage(tickDmg, this.world, true, sx, beamY);
+              this.world.impact(sx, beamY, 17, 'brass', this.megaBeamTimer * 9);
               this.world.spawnSparks(sx, beamY + (Math.random() - 0.5) * 18, 4, PALETTE.f2);
               break;
             }
@@ -2253,7 +2059,8 @@ export class Player {
       }
     } else if (this.lockoutTimer > 0) {
       this.lockoutTimer -= dt;
-      this.heat = Math.max(0, (this.lockoutTimer / this.lockoutDuration) * 100);
+      // The beam consumed its charge already. Only the nova vents from 100%.
+      this.heat = this.mech.specialId === 'megaBeam' ? 0 : Math.max(0, (this.lockoutTimer / this.lockoutDuration) * 100);
       if (Math.random() < 0.7) {
         this.world.spawnSmoke(this.x - 4, this.y - 6, -45, -35, 5.2, true);
       }
@@ -2273,7 +2080,11 @@ export class Player {
     // Weapons (disabled during Thermal Vent lockout or Solar Obliterator beam)
     if (this.lockoutTimer <= 0 && this.megaBeamTimer <= 0) {
       if (input.fire && this.primaryCd <= 0) {
+        // Carry the fraction of the frame left after a cooldown expires. A
+        // sustained burst now fires the same number of rounds at 30 and 120 Hz.
+        const remainder = cooling ? this.primaryCd : 0;
         this.firePrimary();
+        this.primaryCd += remainder;
       }
       if ((input.shoulder || this.shoulderBuffer > 0) && this.shoulderCd <= 0) {
         this.shoulderBuffer = 0;
@@ -2282,13 +2093,52 @@ export class Player {
     }
   }
 
+  // Simulation and drawing share the articulated torso pose, including recoil.
+  rigPose() {
+    const t = this.world.stageTime;
+    const razor = this.mechId === 'razorwing';
+    const siege = this.mechId === 'juggernaut';
+    const deck = !this.world.isSkyStage && this.y >= TRAIN_DECK_Y - 22;
+    const stride = deck ? -Math.abs(Math.sin(this.legCycle)) * 2.5 : Math.sin(t * 8) * 1.5;
+    const breath = Math.sin(t * (razor ? 10 : siege ? 6 : 7)) * 0.9;
+    const tilt = this.torsoTilt * (razor ? 1.15 : siege ? 0.55 : 1);
+    return {
+      y: Math.round(Math.round(this.y) + stride),
+      breath: Math.round(breath),
+      tilt,
+      kick: -this.recoil * 1.1,
+      rise: -this.recoil * (siege ? 0.25 : 0.14),
+    };
+  }
+
+  torsoPoint(x, y, pose = this.rigPose()) {
+    const c = Math.cos(pose.tilt);
+    const s = Math.sin(pose.tilt);
+    return {
+      x: Math.round(this.x) + (c * x - s * y) * Math.min(1, this.squashX),
+      y: pose.y + (pose.breath + s * x + c * y) * Math.min(1, this.squashY),
+    };
+  }
+
+  gunPosition() {
+    const pose = this.rigPose();
+    const razor = this.mechId === 'razorwing';
+    const siege = this.mechId === 'juggernaut';
+    return this.torsoPoint((razor ? 18 : siege ? 26 : 22) + pose.kick, (razor ? -2 : siege ? 3 : 0) + pose.rise, pose);
+  }
+
+  mortarPose() {
+    const pitch = -0.62 * Math.min(1, this.shoulderRecoil / 3.2);
+    const length = 27 - this.shoulderRecoil * 0.6;
+    return { pitch, x: -8 + length * Math.cos(pitch), y: -20 + length * Math.sin(pitch) };
+  }
+
   firePrimary() {
     const red = this.isRedZone();
     const od = this.overdriveTimer > 0;
     const rateMult = this.mech.rateMult * (od ? 1.55 : red ? 1.35 : 1.0);
     const dmgMult = this.mech.attackMult * (od ? 1.35 : red ? 1.25 : 1.0) * (1 + (this.weaponLevel - 1) * 0.14);
-    const mx = this.x + 22;
-    const my = this.y + 2;
+    const { x: mx, y: my } = this.gunPosition();
     const lv = this.weaponLevel;
 
     if (this.loadout.mainGun === 'gatling') {
@@ -2300,19 +2150,22 @@ export class Player {
         const spread = ang + (Math.random() - 0.5) * 0.05;
         this.world.playerBullets.push({
           x: mx,
-          y: my + oy + (Math.random() - 0.5) * 1.5,
+          y: my,
+          lane: oy,
           vx: Math.cos(spread) * 515,
           vy: Math.sin(spread) * 515,
           damage: (lv === 1 ? 9 : lv === 2 ? 7.5 : 6.8) * dmgMult,
           heatOnHit: lv === 1 ? 2.3 : lv === 2 ? 1.65 : 1.25,
           radius: 3,
           kind: 'gatling',
+          hot: red,
           color: PALETTE.y3,
           age: 0,
           maxAge: 1.2,
         });
       }
-      this.world.spawnCasing(this.x + 2, this.y - 1);
+      const breech = this.torsoPoint(7, -1);
+      this.world.spawnCasing(breech.x, breech.y);
       // Vlambeer micro-screenshake on rapid primary fire!
       this.world.addShake(1.05, -1, (Math.random() - 0.5) * 0.4);
       audio.playGatling(red);
@@ -2337,14 +2190,16 @@ export class Player {
           heatOnHit: lv === 1 ? 2.8 : lv === 2 ? 2.3 : 1.9,
           radius: 3.5,
           kind: 'scatter',
+          hot: red,
           color: PALETTE.f2,
           heavy: false,
           age: 0,
           maxAge: 0.64,
         });
       }
-      this.world.spawnCasing(this.x + 1, this.y - 1);
-      this.world.spawnCasing(this.x + 3, this.y - 2);
+      const breech = this.torsoPoint(9, 3);
+      this.world.spawnCasing(breech.x, breech.y);
+      this.world.spawnCasing(breech.x, breech.y);
       // Physical Newtonian shotgun recoil kickback!
       this.vx -= 44;
       this.squashX = 0.92;
@@ -2365,14 +2220,16 @@ export class Player {
               : [[-7, -0.06], [0, 0], [7, 0.06]];
       for (const [oy, ang] of lanes) {
         this.world.playerBullets.push({
-          x: mx + 2,
-          y: my + oy,
+          x: mx,
+          y: my,
+          lane: oy,
           vx: Math.cos(ang) * 465,
           vy: Math.sin(ang) * 465,
           damage: (lv === 1 ? 28 : lv === 2 ? 21 : 18) * dmgMult,
           heatOnHit: lv === 1 ? 8.0 : lv === 2 ? 5.5 : 4.2,
           radius: 5.5,
           kind: 'plasma',
+          hot: red,
           pierce: true,
           heavy: true,
           color: PALETTE.c2,
@@ -2393,13 +2250,14 @@ export class Player {
     this.shoulderRecoil = 5.5;
 
     if (this.loadout.shoulder === 'missiles') {
-      // Launch all 4 seeker missiles forward-upward straight out of the shoulder pod tubes!
-      const launchAngles = [-0.66, -0.46, -0.26, -0.06];
-      const podX = this.x + 8;
-      const podY = this.y - 14;
-      launchAngles.forEach((a, idx) => {
-        const tx = podX + (idx % 2) * 3;
-        const ty = podY + (idx < 2 ? -2 : 2);
+      // The four ports form one vertical bank. Each booster clears its tube
+      // horizontally before the guidance system steers into the target.
+      const pose = this.rigPose();
+      const podX = 8 - this.shoulderRecoil;
+      const podY = -23;
+      for (let idx = 0; idx < 4; idx++) {
+        const a = pose.tilt;
+        const { x: tx, y: ty } = this.torsoPoint(podX, podY + (idx - 1.5) * 2.55, pose);
         this.world.playerBullets.push({
           x: tx,
           y: ty,
@@ -2416,15 +2274,15 @@ export class Player {
           age: 0,
           maxAge: 3.0,
         });
-      });
-      this.world.spawnSmoke(podX - 4, podY + 2, -38, 12, 4.4, true);
-      this.world.spawnSparks(podX + 2, podY, 5, PALETTE.f1, -40, 14);
+      }
+      const port = this.torsoPoint(podX, podY, pose);
+      this.world.spawnSmoke(port.x - 4, port.y + 2, -38, 12, 4.4, true);
+      this.world.spawnSparks(port.x, port.y, 5, PALETTE.f1, -40, 14);
       audio.playMissileLaunch();
       this.world.addShake(3.0, -1, 0);
     } else if (this.loadout.shoulder === 'railgun') {
       // Instant piercing high-energy railgun beam across screen
-      const beamY = this.y - 8;
-      const beamX = this.x + 12;
+      const { x: beamX, y: beamY } = this.torsoPoint(15, -9);
       this.world.railBeams.push({
         x: beamX,
         y: beamY,
@@ -2444,7 +2302,8 @@ export class Player {
             const railExtra = this.mechId === 'juggernaut' ? 11 : 9;
             this.addHeat(pierceHits === 0 ? railFirst : railExtra);
             pierceHits++;
-            this.world.spawnSparks(sx, beamY, 10, PALETTE.c2);
+            this.world.impact(sx, beamY, 16, 'ice');
+            this.world.spawnSparks(sx, beamY, 8, PALETTE.c2, 75);
             hitHeavy = true;
             break;
           }
@@ -2463,10 +2322,12 @@ export class Player {
         { vx: 215, vy: -165 },
         { vx: 305, vy: -215 },
       ];
+      const barrel = this.mortarPose();
+      const muzzle = this.torsoPoint(barrel.x, barrel.y);
       for (const arc of arcs) {
         this.world.playerBullets.push({
-          x: this.x + 8,
-          y: this.y - 16,
+          x: muzzle.x,
+          y: muzzle.y,
           vx: arc.vx + (Math.random() - 0.5) * 14,
           vy: arc.vy,
           gravity: 390,
@@ -2484,7 +2345,7 @@ export class Player {
       this.vx -= 34;
       this.squashX = 0.9;
       this.squashY = 1.1;
-      this.world.spawnSparks(this.x + 12, this.y - 18, 8, PALETTE.y3, 55, -75);
+      this.world.spawnSparks(muzzle.x, muzzle.y, 8, PALETTE.y3, 55, -75);
       audio.playGrenadeLaunch();
       this.world.addShake(3.6, -1, 0.25);
     }
@@ -2495,91 +2356,52 @@ export class Player {
     const px = Math.round(this.x);
     const py = Math.round(this.y);
 
-    // Blink during invulnerability frames (ONLY after the bright white hit-flash completes!)
-    if (
-      this.hitFlashTimer <= 0 &&
-      this.invulnTimer > 0 &&
-      Math.floor(this.invulnTimer * 24) % 2 === 0
-    ) {
-      return;
-    }
+    // A translucent pulse leaves the torso visible throughout damage recovery.
+    const phasing = this.hitFlashTimer <= 0 && this.invulnTimer > 0 && Math.floor(this.invulnTimer * 15) % 2 === 0;
 
     const onDeck = !this.world.isSkyStage && this.y >= TRAIN_DECK_Y - 22;
-    const strideBob = onDeck ? -Math.abs(Math.sin(this.legCycle)) * 2.5 : Math.sin(performance.now() * 0.008) * 1.5;
+    const pose = this.rigPose();
 
-    // 0. Soft grounded oval contact shadow on the train roof (Stage 1 only)
     const deckDist = Math.max(0, TRAIN_DECK_Y - (this.y + 19));
     if (!this.world.isSkyStage && deckDist < 55) {
-      const sAlpha = clamp(0.42 * (1 - deckDist / 55), 0, 0.42);
-      const sW = Math.max(6, 19 * (1 - deckDist / 90));
-      ctx.fillStyle = `rgba(0, 0, 0, ${sAlpha.toFixed(3)})`;
-      ctx.beginPath();
-      ctx.ellipse(px, TRAIN_DECK_Y, sW, 2.3, 0, 0, Math.PI * 2);
-      ctx.fill();
+      glow(ctx, 'shade', px, TRAIN_DECK_Y, 24, 3.4, 0.56 * (1 - deckDist / 55));
     }
 
-    // 0b. Subtle atmospheric backlit silhouette rim so the mech always pops off the dark twilight canyon at rest!
+    // Separate the silhouette from bright skies. The backlight changes with reactor state.
+    const tone = this.mechId === 'razorwing' ? 'ice' : 'brass';
+    const ready = this.isOverheatReady();
+    const intensity = ready ? 0.66 + 0.14 * Math.sin(this.world.stageTime * 10) : this.isRedZone() ? 0.54 : 0.24;
+    glow(ctx, 'shade', px, py, 31, 30, 0.12);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const rimGrad = ctx.createRadialGradient(px, py - 2, 4, px, py - 2, 32);
-    const rimRgb =
-      this.mechId === 'razorwing'
-        ? '0, 229, 255'
-        : this.mechId === 'juggernaut'
-          ? '255, 148, 41'
-          : '247, 198, 37';
-    rimGrad.addColorStop(0, `rgba(${rimRgb}, 0.24)`);
-    rimGrad.addColorStop(0.55, `rgba(${rimRgb}, 0.09)`);
-    rimGrad.addColorStop(1, `rgba(${rimRgb}, 0)`);
-    ctx.fillStyle = rimGrad;
-    ctx.beginPath();
-    ctx.arc(px, py - 2, 32, 0, Math.PI * 2);
-    ctx.fill();
+    glow(ctx, tone, px, py - 2, 33, 32, intensity);
+    if (ready) glow(ctx, tone, px - 4, py - 6, 36, 3.2, 0.56);
     ctx.restore();
 
-    // 1. Diegetic Hand-Drawn Reactor Steam & Plasma Wisps (no floating square blocks!)
-    if (this.heat > 58 && this.lockoutTimer <= 0 && Math.random() < (this.isOverheatReady() ? 0.26 : this.isRedZone() ? 0.18 : 0.1)) {
-      const ready = this.isOverheatReady();
-      const useWisp = ready && Math.random() < 0.45;
-      const wispSpr =
-        this.mechId === 'razorwing'
-          ? sprites.bulletCyan || sprites.explosionSmoke
-          : sprites.bulletFlame || sprites.explosionSmoke;
-      this.world.particles.push({
-        x: this.x - 6 + (Math.random() - 0.5) * 16,
-        y: this.y - 6 + (Math.random() - 0.5) * 12,
-        vx: -34 + (Math.random() - 0.5) * 14,
-        vy: -22 - Math.random() * 20,
-        size: useWisp ? 8 + Math.random() * 4 : 11 + Math.random() * 5,
-        sprite: useWisp ? wispSpr : sprites.explosionSmoke,
-        rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 3.0,
-        alphaScale: useWisp ? 0.65 : ready ? 0.42 : 0.3,
-        color: PALETTE.f2,
-        life: 0.32 + Math.random() * 0.18,
-        maxLife: 0.5,
-        additive: true,
-        drag: 0.95,
-        gravity: -16,
-      });
-    }
-
     // 2. Player Mech Rig (hand-drawn pixel-art thruster plume anchored directly inside each mech's nozzle!)
-    const nowT = performance.now() * 0.001;
+    const nowT = this.world.stageTime;
     const flicker = Math.floor(nowT * 32) % 2 === 0 ? 1.0 : 0.78;
-    const thrustScale =
-      (this.overdriveTimer > 0 ? 1.35 : this.isOverheatReady() ? 1.15 : onDeck ? 0.62 : 0.92) * flicker;
+    const boost = this.overdriveTimer > 0 || this.grazeSpeedTimer > 0;
+    const thrustScale = (boost ? 1 : onDeck ? 0.63 : 0.9 + this.vx * 0.00075) * flicker;
     const flipFlameY = Math.floor(nowT * 24) % 2 === 0 ? 1 : -1;
     const thrusterSpr =
       this.mechId === 'razorwing' ? sprites.fxThrusterCyan : sprites.fxThrusterOrange;
 
     const drawAttachedThruster = (nozzleX, nozzleY) => {
       if (!thrusterSpr) return;
-      const tw = Math.round(thrusterSpr.width * 0.5 * thrustScale);
-      const th = Math.round(thrusterSpr.height * 0.5 * (0.75 + thrustScale * 0.25));
+      const tw = Math.floor(thrusterSpr.width * 0.5 * Math.min(1, thrustScale));
+      const th = Math.floor(thrusterSpr.height * 0.5 * Math.min(1, 0.75 + thrustScale * 0.25));
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.translate(nozzleX + 3, nozzleY);
+      ctx.rotate(clamp(this.vy / this.mech.speed, -1, 1) * 0.26);
+      const tone = this.grazeSpeedTimer > 0 ? 'mint' : this.mechId === 'razorwing' ? 'ice' : 'brass';
+      glow(ctx, tone, -tw * 0.33, 0, tw * 0.96, 10, boost ? 0.78 : 0.48);
+      if (boost || this.isOverheatReady()) {
+        glow(ctx, tone, -tw, 0, 37, 2.25, 0.78);
+        glow(ctx, tone, -tw * 0.8, 3, 27, 1.2, 0.62);
+        glow(ctx, tone, -tw * 0.94, -3, 32, 1.2, 0.62);
+      }
       ctx.scale(1, flipFlameY);
       ctx.drawImage(thrusterSpr, -tw, Math.round(-th / 2), tw, th);
       ctx.restore();
@@ -2588,8 +2410,8 @@ export class Player {
     const drawMuzzleFlash = (fx, fy, isCyan, scale = 1.0) => {
       const spr = isCyan ? sprites.fxThrusterCyan : sprites.fxMuzzleFlash;
       if (!spr) return;
-      const mwF = Math.round(spr.width * 0.5 * scale);
-      const mhF = Math.round(spr.height * 0.5 * scale);
+      const mwF = Math.floor(spr.width * 0.5 * scale);
+      const mhF = Math.floor(spr.height * 0.5 * scale);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.translate(fx, fy);
@@ -2630,8 +2452,9 @@ export class Player {
         : 44;
 
     ctx.save();
-    ctx.translate(px, Math.round(py + strideBob));
-    ctx.scale(this.squashX, this.squashY);
+    if (phasing) ctx.globalAlpha = 0.8;
+    ctx.translate(px, pose.y);
+    ctx.scale(Math.min(1, this.squashX), Math.min(1, this.squashY));
 
     if (customMechSpr && customMechSpr.parts) {
       const mParts = customMechSpr.parts;
@@ -2640,7 +2463,7 @@ export class Player {
       const isRazor = this.mechId === 'razorwing';
 
       const drawPart = (normalSpr, whiteSpr, dx, dy, dw, dh) => {
-        ctx.drawImage(normalSpr, dx, dy, dw, dh);
+        drawArmor(ctx, normalSpr, dx, dy, dw, dh, isRazor);
         if (whiteFlash && whiteSpr) {
           ctx.save();
           ctx.globalAlpha = 0.62;
@@ -2682,10 +2505,9 @@ export class Player {
       ctx.restore();
 
       // --- Tilting Upper Torso + Attached Rear Thruster + Recoiling Weapon Arm ---
-      const breathBob = Math.sin(nowT * (isRazor ? 10 : 6)) * 0.9;
       ctx.save();
-      ctx.translate(0, Math.round(breathBob));
-      ctx.rotate(this.torsoTilt * (isRazor ? 1.15 : 0.55));
+      ctx.translate(0, pose.breath);
+      ctx.rotate(pose.tilt);
 
       // Anchor thruster flame directly inside rear vernier nozzle (behind torso so it never detaches!)
       drawAttachedThruster(isRazor ? -15 : -20, isRazor ? -11 : -7);
@@ -2694,11 +2516,28 @@ export class Player {
       const tH = mParts.torso.height * 0.5;
       const tX = Math.round(-mw / 2);
       const tY = Math.round(-mh / 2);
-      drawPart(mParts.torso, mWhite?.torso, tX, tY, tW, tH);
+      // Elevate the actual siege barrel around its trunnion during mortar fire.
+      const elevated = !isRazor && this.shoulderRecoil > 0;
+      if (elevated) {
+        const barrel = this.mortarPose();
+        // Include the two-pixel padding when slicing the articulated plate.
+        const tube = armorPlate(whiteFlash ? mWhite.torso : mParts.torso);
+        ctx.save();
+        ctx.translate(-8, -20);
+        ctx.rotate(barrel.pitch);
+        ctx.translate(8 - this.shoulderRecoil * 0.6, 20);
+        ctx.drawImage(tube, 40, 0, tube.width - 40, 20, tX + 19, tY - 1, tW - 18, 10);
+        if (this.shoulderRecoil > 3.6) drawMuzzleFlash(19, -20, false, 0.8);
+        ctx.restore();
+        ctx.drawImage(tube, 0, 0, 40, 20, tX - 1, tY - 1, 20, 10);
+        ctx.drawImage(tube, 0, 20, tube.width, tube.height - 20, tX - 1, tY + 9, tW + 2, tH - 8);
+      } else {
+        drawPart(mParts.torso, mWhite?.torso, tX, tY, tW, tH);
+      }
 
       // Independent recoiling weapon arm
-      const gunRecoilX = -this.recoil * 1.1;
-      const gunJitterY = this.recoil > 0.5 ? (Math.random() - 0.5) * 1.4 : 0;
+      const gunRecoilX = pose.kick;
+      const gunJitterY = pose.rise;
       const gW = mParts.gunArm.width * 0.5;
       const gH = mParts.gunArm.height * 0.5;
       const gX = Math.round(-mw / 2 + mw * (isRazor ? 0.44 : 0.62) + gunRecoilX);
@@ -2709,17 +2548,17 @@ export class Player {
       if (!whiteFlash && (this.isRedZone() || this.overdriveTimer > 0)) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = (this.overdriveTimer > 0 ? 0.42 : 0.28) + 0.16 * Math.sin(nowT * 30);
-        ctx.drawImage(mParts.torso, tX, tY, tW, tH);
+        ctx.globalAlpha = (this.overdriveTimer > 0 ? 0.42 : 0.28) + 0.11 * Math.sin(nowT * 14);
+        if (!elevated) ctx.drawImage(mParts.torso, tX, tY, tW, tH);
         ctx.drawImage(mParts.gunArm, gX, gY, gW, gH);
         ctx.restore();
       }
 
       // Hand-drawn Metal Slug pixel-art muzzle flash at barrel tip
       if (this.muzzleFlash > 0) {
-        const fx = Math.round((isRazor ? 24 : 26) + gunRecoilX);
-        const fy = Math.round((isRazor ? 0 : 4) + gunJitterY);
-        drawMuzzleFlash(fx, fy, isRazor, isRazor ? 0.62 : 1.05);
+        const fx = Math.round((isRazor ? 18 : 26) + gunRecoilX);
+        const fy = Math.round((isRazor ? -2 : 3) + gunJitterY);
+        drawMuzzleFlash(fx, fy, isRazor, isRazor ? 0.6 : 1);
       }
 
       ctx.restore();
@@ -2740,7 +2579,7 @@ export class Player {
       const frontRot = onDeck ? -legSin * 0.24 : 0.22;
 
       const drawWithWhiteFlash = (normalSpr, whiteSpr, dx, dy, dw, dh) => {
-        ctx.drawImage(normalSpr, dx, dy, dw, dh);
+        drawArmor(ctx, normalSpr, dx, dy, dw, dh);
         if (whiteFlash && whiteSpr) {
           ctx.save();
           ctx.globalAlpha = 0.62;
@@ -2764,10 +2603,9 @@ export class Player {
       ctx.restore();
 
       // --- Tilting Upper Torso + Shoulder Rig ---
-      const breathBob = Math.sin(nowT * 7) * 0.8;
       ctx.save();
-      ctx.translate(0, breathBob);
-      ctx.rotate(this.torsoTilt);
+      ctx.translate(0, pose.breath);
+      ctx.rotate(pose.tilt);
 
       // Recoiling Metal Slug Shoulder Missile Pod
       const shoulderSpr = sprites.shoulderMissiles;
@@ -2793,8 +2631,8 @@ export class Player {
       ctx.restore();
 
       // --- Independent Recoiling Vulcan Weapon Arm ---
-      const gunRecoilX = -this.recoil * 1.15;
-      const gunJitterY = this.recoil > 0.5 ? (Math.random() - 0.5) * 1.6 : 0;
+      const gunRecoilX = pose.kick;
+      const gunJitterY = pose.rise;
       const activeGunSpr = parts.gunArm;
       const activeGunWhite = white?.gunArm;
       const gw = activeGunSpr.width * 0.5;
@@ -2803,18 +2641,20 @@ export class Player {
       const gy = Math.round(-mh / 2 + mh * 0.36 + gunJitterY);
       drawWithWhiteFlash(activeGunSpr, activeGunWhite, gx, gy, gw, gh);
 
-      // White-hot Red Zone rim glow (only when not flashing pure white from damage)
+      // Isolate the hot armor pass so the muzzle flash has its own opacity.
       if (!whiteFlash && this.isRedZone()) {
+        ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.28 + 0.16 * Math.sin(nowT * 30);
+        ctx.globalAlpha = 0.28 + 0.11 * Math.sin(nowT * 14);
         ctx.drawImage(parts.torso, Math.round(-mw / 2), Math.round(-mh / 2), tw, th);
         ctx.drawImage(activeGunSpr, gx, gy, gw, gh);
+        ctx.restore();
       }
 
       // Hand-drawn Metal Slug pixel-art muzzle flash at barrel tip
       if (this.muzzleFlash > 0) {
-        const fx = Math.round(23 + gunRecoilX);
-        const fy = Math.round(2 + gunJitterY);
+        const fx = Math.round(22 + gunRecoilX);
+        const fy = Math.round(gunJitterY);
         drawMuzzleFlash(fx, fy, false, 0.78);
       }
 
@@ -2828,9 +2668,8 @@ export class Player {
     // 4. HV-88 JUGGERNAUT Special Overheat: Hand-Drawn 2x HD SOLAR OBLITERATOR MEGA-BEAM!
     if (this.megaBeamTimer > 0) {
       const ratio = clamp(this.megaBeamTimer / this.megaBeamDuration, 0, 1);
-      const scaleY = Math.min(1, ratio * 4.0) * (0.94 + 0.08 * Math.sin(nowT * 55));
-      const beamX = px + 20;
-      const beamY = py - 2;
+      const scaleY = Math.min(1, ratio * 4.0) * (0.93 + 0.07 * Math.sin(nowT * 55));
+      const { x: beamX, y: beamY } = this.gunPosition();
       const beamSpr = sprites.fxSolarBeam;
 
       ctx.save();
@@ -2863,7 +2702,7 @@ export class Player {
       // Hand-drawn explosion sprite muzzle flare at reactor cannon origin!
       const flareSpr = sprites.explosionNova || sprites.explosionFireball;
       if (flareSpr) {
-        const fSz = Math.round(56 * scaleY);
+        const fSz = Math.min(flareSpr.width / 2, flareSpr.height / 2, Math.round(56 * scaleY));
         ctx.drawImage(flareSpr, Math.round(beamX - fSz * 0.42), Math.round(beamY - fSz * 0.5), fSz, fSz);
       }
       ctx.restore();
