@@ -61,10 +61,14 @@ class SoundEngine {
     this.fadeInterval = null;
     this.bgmDuckFactor = 1.0;
     this.duckInterval = null;
-    this.bgmPreloading = new Set();
+    this.bgmPreloading = new Map();
+    this.trackId = 0;
+    this.playAttempt = 0;
+    this.startTimer = null;
+    this.recovering = false;
     this.bossBuffer = null;
-    this.bossSource = null;
-    this.bossGain = null;
+    this.musicSource = null;
+    this.musicGain = null;
 
     this.lastGatlingTime = 0;
     this.lastGrazeTime = 0;
@@ -92,36 +96,84 @@ class SoundEngine {
     if (typeof document !== 'undefined' && document.body) {
       document.body.appendChild(el);
     }
-    const retryIfNeeded = () => {
-      if (this.bgmNeedsPlay && this.activeMode && !this.bossSource && !this.bgmMuted && !this.muted && el.paused) {
-        this._tryPlayBgm();
-      }
-    };
-    el.addEventListener('loadeddata', retryIfNeeded);
-    el.addEventListener('canplay', retryIfNeeded);
+    // A browser or an OS interruption can pause media without rejecting play().
+    el.addEventListener('pause', () => {
+      if (el.paused && !document.hidden && !el.error) this.recoverMusic();
+    });
+    el.addEventListener('playing', () => {
+      if (el.paused || this.musicSource) return;
+      this.bgmNeedsPlay = false;
+      clearTimeout(this.startTimer);
+      this.startTimer = null;
+    });
     this.bgmEl = el;
     return el;
   }
 
+  recoverMusic() {
+    if (!this.activeMode || this.bgmMuted || this.muted) return;
+    if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    if (!this.musicSource && (this.bgmEl.paused || this.bgmNeedsPlay)) this._tryPlayBgm();
+  }
+
+  _resetPlayback() {
+    this.trackId++;
+    this.playAttempt++;
+    this.recovering = false;
+    this.bgmNeedsPlay = false;
+    clearTimeout(this.startTimer);
+    this.startTimer = null;
+    this._stopMusicSource();
+  }
+
   _tryPlayBgm() {
     const bgm = this.bgmEl;
-    if (!bgm || !this.activeMode || this.bgmMuted || this.muted || this.bossSource) return;
-    // Never unpause the stage <audio> element when boss music is owned by Web Audio!
+    if (!bgm || !this.activeMode || this.bgmMuted || this.muted || this.musicSource) return;
     if (this.activeMode === 'boss' && this.bossBuffer && this.ctx) {
-      this._startBossWebAudio();
+      this._startMusicSource(this.bossBuffer);
       return;
     }
     bgm.muted = false;
-    const p = bgm.play();
-    if (p && typeof p.then === 'function') {
-      p.then(() => {
-        this.bgmNeedsPlay = false;
-      }).catch(() => {
-        // Mobile Safari/Chrome blocked play outside gesture or while buffering — retry on next gesture/canplay!
-        this.bgmNeedsPlay = true;
-      });
-    } else {
-      this.bgmNeedsPlay = false;
+    const track = this.trackId;
+    const attempt = ++this.playAttempt;
+    // Keep the original deadline even if the player is tapping fire repeatedly.
+    if (this.startTimer === null) {
+      this.startTimer = setTimeout(() => this._recoverStart(track), 1800);
+    }
+    const rejected = () => {
+      if (attempt !== this.playAttempt || this.musicSource) return;
+      this.bgmNeedsPlay = true;
+      this._recoverStart(track);
+    };
+    try {
+      bgm.play()?.catch(rejected);
+    } catch {
+      rejected();
+    }
+  }
+
+  async _recoverStart(track) {
+    if (track !== this.trackId || this.musicSource || this.recovering) return;
+    clearTimeout(this.startTimer);
+    this.startTimer = null;
+    this.bgmNeedsPlay = true;
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    // Decode only on failure. The normal path streams the long tracks.
+    this.recovering = true;
+    const mode = this.activeMode;
+    try {
+      const bytes = await this.preloadBgm(mode);
+      if (track !== this.trackId || !this.bgmNeedsPlay) return;
+      const buffer = mode === 'boss' ? this.bossBuffer
+        : bytes && await this.ctx.decodeAudioData(bytes.slice(0));
+      if (track === this.trackId && this.bgmNeedsPlay && buffer && !this.musicSource) {
+        this._startMusicSource(buffer);
+      }
+    } catch {
+      // Keep the next user gesture available for a native media retry.
+      this.bgmPreloading.delete(mode);
+    } finally {
+      if (track === this.trackId) this.recovering = false;
     }
   }
 
@@ -132,58 +184,65 @@ class SoundEngine {
     return Math.max(0, Math.min(1, base * pausedScale * this.bgmDuckFactor));
   }
 
-  _stopBossWebAudio() {
-    if (this.bossSource) {
+  _stopMusicSource() {
+    if (this.musicSource) {
       try {
-        this.bossSource.stop();
+        this.musicSource.stop();
       } catch {
         // Already stopped
       }
       try {
-        this.bossSource.disconnect();
+        this.musicSource.disconnect();
       } catch {
         // Ignore
       }
-      this.bossSource = null;
+      this.musicSource = null;
     }
-    if (this.bossGain) {
+    if (this.musicGain) {
       try {
-        this.bossGain.disconnect();
+        this.musicGain.disconnect();
       } catch {
         // Ignore
       }
-      this.bossGain = null;
+      this.musicGain = null;
     }
   }
 
-  _startBossWebAudio() {
-    if (!this.ctx || !this.bossBuffer || this.bgmMuted || this.muted) return false;
+  _startMusicSource(buffer) {
+    if (!this.ctx || !buffer || this.bgmMuted || this.muted) return false;
     if (this.ctx.state !== 'running') {
       this.ctx.resume().catch(() => {});
     }
-    this._stopBossWebAudio();
+    this._stopMusicSource();
     const src = this.ctx.createBufferSource();
-    src.buffer = this.bossBuffer;
+    src.buffer = buffer;
     src.loop = true;
     // Skip the 6.0s sparse intro hits so the driving heavy-metal boss riff slams in on frame 0!
-    const dropOffset = this.bossBuffer.duration > 10 ? 6.0 : 0;
+    const dropOffset = this.activeMode === 'boss' && buffer.duration > 10 ? 6.0 : 0;
     src.loopStart = dropOffset;
-    src.loopEnd = this.bossBuffer.duration;
+    src.loopEnd = buffer.duration;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(this._getTargetVolume('boss'), this.ctx.currentTime);
+    g.gain.setValueAtTime(this._getTargetVolume(this.activeMode), this.ctx.currentTime);
     src.connect(g);
     g.connect(this.master || this.ctx.destination);
-    src.start(0, dropOffset);
-    this.bossSource = src;
-    this.bossGain = g;
+    const offset = this.activeMode === 'boss' ? dropOffset : this.bgmEl.currentTime % buffer.duration;
+    src.start(0, offset);
+    this.playAttempt++;
+    clearTimeout(this.startTimer);
+    this.startTimer = null;
+    this.bgmNeedsPlay = false;
+    this.musicSource = src;
+    this.musicGain = g;
+    this.bgmEl.pause();
+    this.bgmEl.muted = true;
     return true;
   }
 
   _syncBgmVolume() {
     if (!this.activeMode) return;
     const vol = this._getTargetVolume(this.activeMode);
-    if (this.bossGain && this.ctx) {
-      this.bossGain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.03);
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.03);
     }
     if (this.bgmEl && this.fadeInterval === null) {
       try {
@@ -196,23 +255,22 @@ class SoundEngine {
 
   preloadBgm(mode) {
     const url = BGM_TRACKS[mode];
-    if (!url || this.bgmPreloading.has(mode)) return;
-    if (mode === 'boss' && (this.bossBuffer || !this.ctx)) return;
-    this.bgmPreloading.add(mode);
-    // For 'boss', pre-decode into a Web Audio AudioBuffer for guaranteed 0ms instant start on desktop & mobile!
-    fetch(this._resolveUrl(url))
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then((ab) => {
-        if (mode === 'boss' && ab && this.ctx) {
-          return this.ctx.decodeAudioData(ab).then((decoded) => {
-            if (decoded) this.bossBuffer = decoded;
-          });
-        }
-        return null;
+    if (!url || (mode === 'boss' && (this.bossBuffer || !this.ctx))) return;
+    if (this.bgmPreloading.has(mode)) return this.bgmPreloading.get(mode);
+    const pending = fetch(this._resolveUrl(url))
+      .then(res => {
+        if (!res.ok) throw new Error('Music unavailable');
+        return res.arrayBuffer();
+      })
+      .then(async bytes => {
+        if (mode !== 'boss') return bytes;
+        this.bossBuffer = await this.ctx.decodeAudioData(bytes);
       })
       .catch(() => {
         this.bgmPreloading.delete(mode);
       });
+    this.bgmPreloading.set(mode, pending);
+    return pending;
   }
 
   duckMusic(duckRatio = 0.22, holdMs = 1550, rampDownMs = 140, rampUpMs = 520) {
@@ -261,7 +319,7 @@ class SoundEngine {
     const bgm = this._ensureBgmEl();
 
     // Resume/unlock BGM immediately inside this user gesture (skip if Web Audio boss loop is already playing!)
-    if (this.activeMode && !this.bossSource && !this.bgmMuted && !this.muted && (bgm.paused || this.bgmNeedsPlay)) {
+    if (this.activeMode && !this.musicSource && !this.bgmMuted && !this.muted && (bgm.paused || this.bgmNeedsPlay)) {
       try {
         bgm.volume = this._getTargetVolume(this.activeMode);
       } catch {
@@ -281,6 +339,9 @@ class SoundEngine {
     if (!AudioCtx) return;
 
     this.ctx = new AudioCtx();
+    this.ctx.addEventListener('statechange', () => {
+      if (this.ctx.state === 'running' && this.bgmNeedsPlay) this.recoverMusic();
+    });
     if (this.ctx.state !== 'running') {
       this.ctx.resume().catch(() => {});
     }
@@ -336,7 +397,7 @@ class SoundEngine {
   }
 
   // =========================================================
-  // SINGLE-ELEMENT MP3 BGM PLAYER (100% iOS SAFARI + DESKTOP SAFE)
+  // STREAMING MUSIC WITH WEB AUDIO FALLBACK
   // =========================================================
 
   setMusicMode(mode) {
@@ -345,7 +406,7 @@ class SoundEngine {
     const bgm = this._ensureBgmEl();
 
     if (this.activeMode === mode) {
-      if (mode === 'boss' && this.bossSource) {
+      if (this.musicSource) {
         this._syncBgmVolume();
         return;
       }
@@ -360,6 +421,7 @@ class SoundEngine {
       return;
     }
 
+    this._resetPlayback();
     this.activeMode = mode;
     if (this.fadeInterval !== null) {
       clearInterval(this.fadeInterval);
@@ -384,13 +446,10 @@ class SoundEngine {
       }
       this.bgmNeedsPlay = false;
       if (!this.bgmMuted && !this.muted) {
-        this._startBossWebAudio();
+        this._startMusicSource(this.bossBuffer);
       }
       return;
     }
-
-    // Leaving boss mode: stop Web Audio boss loop before starting regular <audio> track
-    this._stopBossWebAudio();
 
     const targetVol = this._getTargetVolume(mode);
     // Assign src directly without calling bgm.load() so iOS Safari preserves the user-gesture unlock!
@@ -449,12 +508,11 @@ class SoundEngine {
     this.bgmMuted = !this.bgmMuted;
     const bgm = this._ensureBgmEl();
     if (this.bgmMuted || this.muted) {
+      this._resetPlayback();
       bgm.pause();
-      this._stopBossWebAudio();
-      this.bgmNeedsPlay = false;
     } else if (this.activeMode) {
       if (this.activeMode === 'boss' && this.bossBuffer && this.ctx) {
-        this._startBossWebAudio();
+        this._startMusicSource(this.bossBuffer);
       } else {
         try {
           bgm.volume = this._getTargetVolume(this.activeMode);

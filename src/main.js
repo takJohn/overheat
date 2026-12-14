@@ -137,8 +137,10 @@ function suspendInput() {
 }
 
 window.addEventListener('blur', suspendInput);
+window.addEventListener('focus', () => audio.recoverMusic());
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) suspendInput();
+  else audio.recoverMusic();
 });
 
 function pollPad() {
