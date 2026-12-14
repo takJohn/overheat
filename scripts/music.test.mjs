@@ -5,6 +5,7 @@ import { audio } from '../src/audio.js';
 function engine(t) {
   const music = new audio.constructor();
   music.activeMode = 'stage';
+  music.streamMode = 'stage';
   music.bgmEl = { paused: true, currentTime: 0, play: async () => { throw Error('blocked'); } };
   music.ctx = { state: 'running', decodeAudioData: async () => ({ duration: 100 }) };
   music.preloadBgm = async () => new ArrayBuffer(8);
@@ -45,8 +46,46 @@ test('A late rejection from the hangar cannot restart the stage track', async t 
   music._tryPlayBgm();
   music._resetPlayback();
   music.activeMode = 'stage';
+  music.streamMode = 'stage';
   reject(Error('source changed'));
   await settle();
   assert.equal(music.bgmNeedsPlay, false);
   assert.equal(starts.length, 0);
+});
+
+test('Stage music starts once through the effects audio context even during repeated inputs', async t => {
+  const { music, starts } = engine(t);
+  music.streamMode = null;
+  let streams = 0;
+  music.bgmEl.play = () => { streams++; };
+  music._tryPlayBgm();
+  music.recoverMusic();
+  await settle();
+  assert.equal(starts.length, 1);
+  assert.equal(streams, 0);
+});
+
+test('Muting during stage startup cancels the pending source', async t => {
+  const { music, starts } = engine(t);
+  music.streamMode = null;
+  music.bgmEl.pause = () => {};
+  music._tryPlayBgm();
+  music.toggleMusic();
+  await settle();
+  assert.equal(starts.length, 0);
+  assert.equal(music.stagePending, false);
+});
+
+test('A failed stage decode falls back to its own stream', async t => {
+  const { music, starts } = engine(t);
+  music.streamMode = null;
+  music._resolveUrl = url => url;
+  music.ctx.decodeAudioData = async () => { throw new Error('decode failed'); };
+  let streams = 0;
+  music.bgmEl.play = () => { streams++; };
+  music._tryPlayBgm();
+  await settle();
+  assert.equal(starts.length, 0);
+  assert.equal(streams, 1);
+  assert.equal(music.bgmEl.src, '/audio/bgm_stage.m4a');
 });

@@ -68,6 +68,9 @@ class SoundEngine {
     this.recovering = false;
     this.bossBuffer = null;
     this.musicSource = null;
+    this.stageDecode = null;
+    this.stagePending = false;
+    this.streamMode = null;
     this.musicGain = null;
 
     this.lastGatlingTime = 0;
@@ -103,8 +106,7 @@ class SoundEngine {
     el.addEventListener('playing', () => {
       if (el.paused || this.musicSource) return;
       this.bgmNeedsPlay = false;
-      clearTimeout(this.startTimer);
-      this.startTimer = null;
+      this._watchStream(this.trackId, el.currentTime);
     });
     this.bgmEl = el;
     return el;
@@ -117,6 +119,7 @@ class SoundEngine {
   }
 
   _resetPlayback() {
+    this.stagePending = false;
     this.trackId++;
     this.playAttempt++;
     this.recovering = false;
@@ -126,12 +129,74 @@ class SoundEngine {
     this._stopMusicSource();
   }
 
+  _watchStream(track, position) {
+    clearTimeout(this.startTimer);
+    this.startTimer = setTimeout(() => {
+      if (track !== this.trackId || this.musicSource) return;
+      const now = this.bgmEl.currentTime;
+      if (document.hidden || Math.abs(now - position) > .05) {
+        this._watchStream(track, now);
+      } else {
+        this._recoverStart(track);
+      }
+    }, 1800);
+  }
+
+  // Use the same audio clock as SFX. Keep just one decoded stage at a time.
+  _decodeStage(mode) {
+    if (this.stageDecode?.mode === mode) return this.stageDecode.pending;
+    const pending = this.preloadBgm(mode).then(bytes => {
+      if (!bytes) throw new Error('Stage audio missing');
+      return this.ctx.decodeAudioData(bytes.slice(0));
+    }).catch(() => {
+      if (this.stageDecode?.pending === pending) this.stageDecode = null;
+      return null;
+    });
+    this.stageDecode = { mode, pending };
+    return pending;
+  }
+
+  _playStage(mode) {
+    const track = this.trackId;
+    this.stagePending = true;
+    const stream = () => {
+      if (track !== this.trackId || this.musicSource) return;
+      this.stagePending = false;
+      this.startTimer = null;
+      this._selectStream(mode);
+      this._tryPlayBgm();
+    };
+    // Don't wait indefinitely for a full download on a slow connection.
+    this.startTimer = setTimeout(stream, 2500);
+    this._decodeStage(mode).then(buffer => {
+      if (track !== this.trackId || !this.stagePending) return;
+      clearTimeout(this.startTimer);
+      this.stagePending = false;
+      if (buffer && this.ctx.state === 'running') this._startMusicSource(buffer, 0);
+      else stream();
+    });
+  }
+
+  _selectStream(mode) {
+    this.streamMode = mode;
+    this.bgmEl.src = this._resolveUrl(BGM_TRACKS[mode]);
+    this.bgmEl.muted = false;
+  }
+
   _tryPlayBgm() {
     const bgm = this.bgmEl;
     if (!bgm || !this.activeMode || this.bgmMuted || this.muted || this.musicSource) return;
     if (this.activeMode === 'boss' && this.bossBuffer && this.ctx) {
       this._startMusicSource(this.bossBuffer);
       return;
+    }
+    if (this.stagePending) return;
+    if (this.streamMode !== this.activeMode && this.activeMode.startsWith('stage')) {
+      if (this.ctx?.state === 'running') {
+        this._playStage(this.activeMode);
+        return;
+      }
+      this._selectStream(this.activeMode);
     }
     bgm.muted = false;
     const track = this.trackId;
@@ -158,13 +223,14 @@ class SoundEngine {
     this.startTimer = null;
     this.bgmNeedsPlay = true;
     if (!this.ctx || this.ctx.state !== 'running') return;
-    // Decode only on failure. The normal path streams the long tracks.
+    // A stalled native stream can resume from its last playback position.
     this.recovering = true;
     const mode = this.activeMode;
     try {
       const bytes = await this.preloadBgm(mode);
       if (track !== this.trackId || !this.bgmNeedsPlay) return;
       const buffer = mode === 'boss' ? this.bossBuffer
+        : mode.startsWith('stage') ? await this._decodeStage(mode)
         : bytes && await this.ctx.decodeAudioData(bytes.slice(0));
       if (track === this.trackId && this.bgmNeedsPlay && buffer && !this.musicSource) {
         this._startMusicSource(buffer);
@@ -208,7 +274,7 @@ class SoundEngine {
     }
   }
 
-  _startMusicSource(buffer) {
+  _startMusicSource(buffer, position = this.bgmEl.currentTime) {
     if (!this.ctx || !buffer || this.bgmMuted || this.muted) return false;
     if (this.ctx.state !== 'running') {
       this.ctx.resume().catch(() => {});
@@ -225,7 +291,7 @@ class SoundEngine {
     g.gain.setValueAtTime(this._getTargetVolume(this.activeMode), this.ctx.currentTime);
     src.connect(g);
     g.connect(this.master || this.ctx.destination);
-    const offset = this.activeMode === 'boss' ? dropOffset : this.bgmEl.currentTime % buffer.duration;
+    const offset = this.activeMode === 'boss' ? dropOffset : position % buffer.duration;
     src.start(0, offset);
     this.playAttempt++;
     clearTimeout(this.startTimer);
@@ -423,6 +489,8 @@ class SoundEngine {
 
     this._resetPlayback();
     this.activeMode = mode;
+    this.streamMode = null;
+    if (this.stageDecode?.mode !== mode) this.stageDecode = null;
     if (this.fadeInterval !== null) {
       clearInterval(this.fadeInterval);
       this.fadeInterval = null;
@@ -453,11 +521,15 @@ class SoundEngine {
 
     const targetVol = this._getTargetVolume(mode);
     // Assign src directly without calling bgm.load() so iOS Safari preserves the user-gesture unlock!
-    bgm.src = this._resolveUrl(url);
-    bgm.muted = false;
+    if (mode.startsWith('stage')) {
+      bgm.pause();
+      bgm.muted = true;
+    } else {
+      this._selectStream(mode);
+    }
 
     // Pre-decode final boss M4A into Web Audio during stage play for guaranteed 0ms boss drop!
-    if (mode === 'stage' || mode === 'stage2' || mode === 'stage3') {
+    if (mode.startsWith('stage')) {
       window.setTimeout(() => this.preloadBgm('boss'), 1500);
     }
 
