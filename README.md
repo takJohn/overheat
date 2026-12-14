@@ -10,11 +10,11 @@ A 90s pixel-art arcade mech shooter built with **Vite**, **Vanilla JavaScript**,
 
 ### Screenshots
 
-![Stage 1: Scrapyard Express — MK-IV Vanguard battling drones aboard the speeding armored freight train](docs/screenshot.png)
+![Stage 1 — Vanguard fires a spread of orange rounds above a freight train in the scrapyard](docs/screenshot.png)
 
-![Stage 2: Sky Foundry — VX-09 Razorwing soaring through the golden-rose dawn against Spectre drones and shielded missile turrets](docs/screenshot_stage2.png)
+![Stage 2 — Razorwing fires a blue railgun through enemy ships above the clouds](docs/screenshot_stage2.png)
 
-![Stage 3: Reactor Citadel — HV-88 Juggernaut blasting a multi-part Mechanical Serpent, Ceiling Seeker Pod, and Hydra Sentinel Drones](docs/screenshot_stage3.png)
+![Stage 3 — Juggernaut weaves through arcs of pink and blue fire as the Hydra Core charges its laser](docs/screenshot_stage3.png)
 
 ---
 
