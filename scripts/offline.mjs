@@ -7,7 +7,7 @@ const media = {};
 const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.m4a': 'audio/mp4' };
 for (const file of readdirSync('public', { recursive: true })) {
   const mime = types[extname(file)];
-  if (!mime || file === 'og-preview.png') continue;
+  if (!mime || file === 'og-preview.png' || file === 'og-preview.jpg') continue;
   media['/' + file.replaceAll('\\', '/')] =
     'data:' + mime + ';base64,' + readFileSync('public/' + file).toString('base64');
 }
