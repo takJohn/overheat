@@ -73,3 +73,32 @@ for (const fps of [30, 60, 120]) {
     }
   }
 }
+
+test('Storm arrives and clears from the right, leaving residual cloud', () => {
+  const sky = new Stage2Director();
+  const sample = () => [0, 240, 480].map(x => sky.stormAt(x));
+  assert.deepEqual(sample(), [0, 0, 0]);
+  sky.stormEntry = .5;
+  assert.deepEqual(sample(), [0, .5, 1]);
+  sky.stormEntry = 1;
+  assert.deepEqual(sample(), [1, 1, 1]);
+  sky.stormExit = .5;
+  assert.deepEqual(sample(), [1, .675, .35]);
+  sky.stormExit = 1;
+  assert.deepEqual(sample(), [.35, .35, .35]);
+});
+
+test('Boss warning draws a single pulsing gradient without edge markers', () => {
+  const stage = new Stage1Director();
+  stage.arrivalAt = 90;
+  const fills = [];
+  const glow = { addColorStop() {} };
+  const ctx = {
+    save() {}, restore() {}, createLinearGradient: () => glow,
+    fillRect() { fills.push([this.fillStyle, this.globalAlpha]); },
+  };
+  for (const stageTime of [89, 90, 91]) stage.renderLightingOverlay(ctx, { stageTime, tunnelDarkness: 0 });
+  assert.equal(fills.length, 2);
+  assert.ok(fills.every(([paint]) => paint === glow));
+  assert.ok(fills[0][1] < fills[1][1]);
+});

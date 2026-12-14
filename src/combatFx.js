@@ -108,6 +108,30 @@ export function drawTracer(ctx, b, hostile = false) {
   streak(ctx, 2, 0, 4.5, 0.85, '#ffffff');
 }
 
+// Give fireballs the same rotating rim as the other round shots. Bake the
+// orange palette once, independent of the directional flame painted behind it.
+const fireCores = new WeakMap();
+function fireCore(source) {
+  if (!source || fireCores.has(source)) return fireCores.get(source);
+  const canvas = document.createElement('canvas');
+  canvas.width = source.width;
+  canvas.height = source.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(source, 0, 0);
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = pixels.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const green = d[i + 1];
+    // Keep the rim ember-coloured against bright backgrounds.
+    d[i] = 168 + d[i] * .34;
+    d[i + 1] = 38 + green * .85 + (d[i + 2] - green) * .46;
+    d[i + 2] = green * .8;
+  }
+  ctx.putImageData(pixels, 0, 0);
+  fireCores.set(source, canvas);
+  return canvas;
+}
+
 export function drawHazard(ctx, b, sprites) {
   if (b.style === 'tracer') {
     drawTracer(ctx, b, true);
@@ -118,7 +142,7 @@ export function drawHazard(ctx, b, sprites) {
   const cyan = disc || b.style === 'cyan';
   const amber = b.style === 'yellow';
   const tone = cyan ? 'ice' : fire || amber ? 'brass' : 'pink';
-  const sprite = cyan ? sprites.bulletCyan : fire ? sprites.bulletFlame : sprites.bulletMagenta;
+  const sprite = cyan ? sprites.bulletCyan : fire ? fireCore(sprites.bulletMagenta) : sprites.bulletMagenta;
   const pulse = 0.5 + 0.5 * Math.sin(b.age * 16);
   ctx.translate(Math.round(b.x), Math.round(b.y));
   const heading = Math.atan2(b.vy, b.vx);
@@ -127,6 +151,11 @@ export function drawHazard(ctx, b, sprites) {
   const tail = Math.min(14, b.age * 120);
   glow(ctx, tone, -4, 0, 14, 9, 0.52 + pulse * 0.15);
   streak(ctx, 0, 0, tail, 2.4, tones[tone][0] + 'aa');
+  if (fire && sprites.bulletFlame) {
+    const plume = sprites.bulletFlame;
+    const h = plume.height * .5;
+    ctx.drawImage(plume, -plume.width * .5 + h * .5, -h / 2, plume.width * .5, h);
+  }
   if (disc) ctx.rotate(b.age * 15.5);
   // Match the halo and wake to the projectile's own colour.
   glow(ctx, tone, 0, 0, disc ? 7.8 : 7, disc ? 4.6 : 7, 1);
@@ -137,9 +166,9 @@ export function drawHazard(ctx, b, sprites) {
     return;
   }
   // Only the orb rotates. Its trail keeps tracking the velocity on curved shots.
-  if (!disc && !fire) ctx.rotate(b.age * (Math.PI * 2 / 3) - heading);
-  const w = Math.min(sprite.width / 2, disc ? 9 : fire ? 12 : 10);
-  const h = Math.min(sprite.height / 2, disc ? 5 : fire ? 11 : 10);
+  if (!disc) ctx.rotate(b.age * (Math.PI * 2 / 3) - heading);
+  const w = Math.min(sprite.width / 2, disc ? 9 : 10);
+  const h = Math.min(sprite.height / 2, disc ? 5 : 10);
   ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = 0.18 + pulse * 0.26;

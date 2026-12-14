@@ -2200,21 +2200,6 @@ export function drawArrival(ctx, stage, world) {
   glow.addColorStop(1, '#ff43165c');
   ctx.fillStyle = glow;
   ctx.fillRect(WIDTH - 115, 0, 115, TRAIN_DECK_Y);
-  // Three banks of runway lights count down to contact.
-  for (let bank = 0; bank < 3; bank++) {
-    const lit = left < (3 - bank) * .58;
-    for (let i = 0; i < 5; i++) {
-      const y = 35 + bank * 58 + i * 10;
-      ctx.fillStyle = '#240d20';
-      ctx.fillRect(WIDTH - 7, y - 1, 8, 8);
-      ctx.fillStyle = lit ? '#ff5931' : '#773040';
-      ctx.fillRect(WIDTH - 6, y, 6, 6);
-      if (lit) {
-        ctx.fillStyle = '#ffd779';
-        ctx.fillRect(WIDTH - 6, y, 2, 6);
-      }
-    }
-  }
   ctx.restore();
 }
 
@@ -2348,7 +2333,6 @@ export class Stage1Director {
     this.scrollFar = 0;
     this.scrollMid = 0;
     this.scrollTrain = 0;
-    this.bridgeArchScroll = 0;
     this.bridgeBlend = 0;
     this.bridgeSpeed = 0;
 
@@ -2387,7 +2371,6 @@ export class Stage1Director {
     this.scrollFar = (this.scrollFar + 18 * speedBoost * dt) % (WIDTH * 2);
     const carW = (world.sprites?.trainCar?.width ?? 368) * .5 - 4;
     this.scrollTrain = (this.scrollTrain + TRAIN_SPEED * speedBoost * dt) % carW;
-    this.bridgeArchScroll = (this.bridgeArchScroll + 360 * dt) % 180;
 
     if (world.stageClear || world.gameOver) return;
 
@@ -2563,7 +2546,8 @@ export class Stage1Director {
     // -----------------------------------------
     world.tunnelDarkness = 0;
     this.bridgeSpeed = clamp(this.bridgeSpeed - dt * 1.4, 0, 1);
-    this.bridgeBlend = this.bridgeSpeed;
+    const exit = clamp((t - this.bridgeStart - 31.5) / 2.5, 0, 1);
+    this.bridgeBlend = 1 - exit * exit * (3 - 2 * exit);
 
     if (this.phase !== 5) {
       this.phase = 5;

@@ -2392,7 +2392,7 @@ class AetherDreadnought {
       const r = (this.phase === 2 ? 15 : 10) * pulse;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const cg = ctx.createRadialGradient(-68, 4, 1, -68, 4, r);
+      const cg = ctx.createRadialGradient(-68, 4, Math.min(1, r * .5), -68, 4, r);
       cg.addColorStop(0, '#ffffff');
       cg.addColorStop(0.5, this.phase === 2 ? 'rgba(0, 229, 255, 0.78)' : 'rgba(255, 155, 45, 0.65)');
       cg.addColorStop(1, 'rgba(0, 180, 255, 0)');
@@ -2741,7 +2741,8 @@ export class Stage2Director {
     this.supplyTimer = 13.0;
     this.stormFlash = 0;
     this.stormCd = 1.8;
-    this.storm = 0;
+    this.stormEntry = 0;
+    this.stormExit = 0;
     this.valkyrieSpawned = false;
     this.valkyrieDefeated = false;
     this.dreadnoughtSpawned = false;
@@ -2799,8 +2800,8 @@ export class Stage2Director {
     const deckW = (world && world.sprites && world.sprites.skywayDeck ? world.sprites.skywayDeck.width * 0.5 : 190) - 2;
     this.scrollTrain = (this.scrollTrain + 245 * dt) % deckW;
 
-    const targetWeather = this.phase === 4 ? 1 : this.phase === 5 ? 0.35 : 0;
-    this.storm += (targetWeather - this.storm) * Math.min(1, dt * 1.2);
+    if (this.phase === 4) this.stormEntry = Math.min(1, this.stormEntry + dt / 4);
+    if (this.phase === 5) this.stormExit = Math.min(1, this.stormExit + dt / 3);
     if (this.stormFlash > 0) this.stormFlash = Math.max(0, this.stormFlash - dt * 0.86);
     if (this.phase === 4) {
       this.stormCd -= dt;
@@ -3022,6 +3023,15 @@ export class Stage2Director {
     }
   }
 
+  // Broad cloud banks pass from the nose of the train to the rear. Sample
+  // the same front for the sun, lightning, sky tint and individual rain streaks.
+  stormAt(x) {
+    const progress = this.stormExit > 0 ? this.stormExit : this.stormEntry;
+    const f = clamp((x + (WIDTH + 320) * progress - WIDTH) / 320, 0, 1);
+    const coverage = f * f * (3 - 2 * f);
+    return this.stormExit > 0 ? 1 - .65 * coverage : coverage;
+  }
+
   renderBackground(ctx, world) {
     const bg = world.sprites?.bgSkyFoundry;
     const t = this.flightTime;
@@ -3031,15 +3041,15 @@ export class Stage2Director {
       const sunX = 358 - 105 * Math.sin(t * 0.016);
       const sunY = 92 + 16 * Math.sin(t * 0.025);
       ctx.save();
-      ctx.globalAlpha = 0.93 - this.storm * 0.80;
+      ctx.globalAlpha = 0.93 - this.stormAt(sunX) * 0.80;
       ctx.drawImage(layers.sun, Math.round(sunX - 150), Math.round(sunY - 150), 300, 300);
       ctx.restore();
       drawSkyStrip(ctx, layers.shade, this.scrollFar, 0);
       if (this.stormFlash > 0.01) {
         const antenna = (318 - this.scrollFar + SKY_PERIOD) % SKY_PERIOD;
-        drawStormFork(ctx, antenna, this.stormFlash * 3.2);
+        drawStormFork(ctx, antenna, this.stormFlash * 3.2 * this.stormAt(antenna));
       }
-      if (this.phase < 3) drawEscortFlyby(ctx, world.sprites, t % 32);
+      if (t < 78.5) drawEscortFlyby(ctx, world.sprites, t % 32);
       drawSkyStrip(ctx, layers.clouds, this.scrollMid, 169);
     } else {
       ctx.fillStyle = '#151226';
@@ -3054,15 +3064,20 @@ export class Stage2Director {
     ctx.fillStyle = skyVeil;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-    if (this.storm > 0.01) {
+    if (this.stormEntry > 0) {
       ctx.save();
-      ctx.globalAlpha = this.storm;
       const storm = ctx.createLinearGradient(0, 0, 0, TRAIN_DECK_Y);
       storm.addColorStop(0, 'rgba(1,9,46,0.6)');
       storm.addColorStop(0.64, 'rgba(21,46,101,0.54)');
       storm.addColorStop(1, 'rgba(39,29,87,0.48)');
-      ctx.fillStyle = storm;
-      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      const passing = this.stormEntry < 1 || (this.stormExit > 0 && this.stormExit < 1);
+      const step = passing ? 6 : WIDTH;
+      for (let x = 0; x < WIDTH; x += step) {
+        ctx.globalAlpha = this.stormAt(x + step / 2);
+        ctx.fillStyle = storm;
+        ctx.fillRect(x, 0, step, HEIGHT);
+      }
+      ctx.globalAlpha = this.stormAt(WIDTH / 2);
       ctx.globalCompositeOperation = 'lighter';
       ctx.fillStyle = `rgba(120,155,235,${this.stormFlash * 0.65})`;
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
@@ -3077,12 +3092,13 @@ export class Stage2Director {
         const wy = 29 + ((i * 23) % (TRAIN_DECK_Y - 40));
         ctx.drawImage(layers.wisp, Math.floor(wx), wy, 24 + (i % 3) * 10, 1.5);
       }
-      if (this.storm > 0.01) {
-        ctx.globalAlpha = 0.36 * this.storm;
+      if (this.stormEntry > 0) {
         ctx.rotate(-0.42);
         for (let i = 0; i < 96; i++) {
           const wx = 520 - (t * (380 + i % 5 * 46) + i * 127) % 720;
-          ctx.drawImage(layers.wisp, Math.floor(wx), (i * 61) % 400, 10 + i % 4 * 5, 1);
+          const wy = (i * 61) % 400;
+          ctx.globalAlpha = .36 * this.stormAt(wx * .913 + wy * .408);
+          ctx.drawImage(layers.wisp, Math.floor(wx), wy, 10 + i % 4 * 5, 1);
         }
       }
       ctx.restore();

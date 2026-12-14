@@ -479,6 +479,7 @@ function steelworks(c, p, s, t, start, duration) {
   c.restore();
   for (const x of [left, right]) {
     if (x < -15 || x > WIDTH + 15) continue;
+    line(c, 'rgba(7,9,20,.18)', 30, x, 0, x, DECK);
     line(c, ink, 21, x, 0, x, DECK);
     line(c, steel, 10, x, 0, x, DECK);
     for (let y = 8; y < DECK; y += 30) stripes(c, x - 8, y, 2);
@@ -527,12 +528,26 @@ export function renderYard(c, director, world) {
   if (world.player && t < 9.5) convoy(c, p, t);
   steelworks(c, p, s, t, 20, 9);
   steelworks(c, p, s, t, 55, 7);
+  // A finite run of trusses starts behind the mill doorway. The last post
+  // clears the train as it slows, without dissolving the steel into the sky.
+  if (director.millExit != null && t >= director.millExit) {
+    const first = WIDTH - Math.round((t - director.millExit) * 360);
+    c.globalAlpha = .8;
+    for (let i = Math.max(0, Math.floor(-first / 180)); i < 63; i++) {
+      const x = first + i * 180;
+      if (x >= WIDTH) break;
+      stamp(c, p.span, x, 0);
+    }
+    const end = first + 63 * 180;
+    if (end > -16 && end < WIDTH + 16) {
+      line(c, ink, 14, end, 0, end, DECK);
+      line(c, steel, 8, end, 0, end, DECK);
+      stripes(c, end - 6, 154, 2);
+    }
+    c.globalAlpha = 1;
+  }
   // Hold the wall through a long fight. Its trailing edge sweeps across in 3s.
   steelworks(c, p, s, t, 84, (director.millExit ?? Infinity) - 84);
-  if (director.bridgeBlend > 0) {
-    c.globalAlpha = director.bridgeBlend * .8;
-    for (let x = -Math.floor(director.bridgeArchScroll); x < WIDTH; x += 180) stamp(c, p.span, x, 0);
-  }
   c.globalAlpha = .88;
   for (let x = -Math.round((distance * 2.6) % 192); x < WIDTH; x += 192) {
     stamp(c, p.trestle, x, 184);

@@ -3208,21 +3208,81 @@ function drawIncubators(ctx, director, world) {
 }
 
 function drawPressureHall(ctx, director, world) {
+  // The doorway travels between the distant machinery and the fast deck.
+  // Centre the lab entrance on the sector banner. Clear the exit before lockdown.
+  const t = world.stageTime;
+  const entering = t < 55;
+  const elapsed = t - (entering ? 36.2 : 68.4);
+  if (!(elapsed >= 0 && elapsed <= 3.6)) {
+    drawHallSection(ctx, director, world, director.phase);
+    return;
+  }
+  const x = Math.round(WIDTH + 48 - elapsed * 160);
+  const before = entering ? 1 : 2;
+  for (const [left, right, phase] of [[0, x, before], [x, WIDTH, before + 1]]) {
+    if (right <= left) continue;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, 0, right - left, HEIGHT);
+    ctx.clip();
+    drawHallSection(ctx, director, world, phase);
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.translate(x, 0);
+  const shade = ctx.createLinearGradient(-48, 0, 48, 0);
+  shade.addColorStop(0, 'rgba(4,7,20,0)');
+  shade.addColorStop(.5, '#040714');
+  shade.addColorStop(1, 'rgba(4,7,20,0)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(-48, 0, 96, HEIGHT);
+  ctx.fillStyle = '#0a0c1b';
+  ctx.fillRect(-17, 0, 34, HEIGHT);
+  const wall = world.sprites?.bgReactorCitadel;
+  if (wall) ctx.drawImage(wall, 319, 0, 72, 540, -13, 0, 26, HEIGHT);
+  for (const side of [-1, 1]) {
+    const palette = side === -1 ? (entering ? FURNACE : COOLANT) : (entering ? COOLANT : BREACH);
+    ctx.fillStyle = palette[0];
+    ctx.fillRect(side * 15 - 1, 0, 2, HEIGHT);
+    for (let y = 34; y < TRAIN_DECK_Y; y += 42) {
+      ctx.fillStyle = '#101426';
+      ctx.fillRect(side * 11 - 6, y, 12, 19);
+      ctx.fillStyle = palette[2];
+      ctx.fillRect(side * 12 - 1, y + 3, 2, 12);
+      heatBloom(ctx, side * 12, y + 9, 14, palette[4], .45);
+    }
+  }
+  ctx.restore();
+}
+
+// Conduits and sparks share the same shift in temperature as the turbines.
+const hallTints = Array.from({ length: 65 }, (_, step) =>
+  FURNACE.slice(0, 4).map((hex, i) => {
+    const channels = [1, 3, 5].map(k => {
+      const a = parseInt(hex.slice(k, k + 2), 16);
+      const b = parseInt(BREACH[i].slice(k, k + 2), 16);
+      return Math.round(a + (b - a) * step / 64);
+    });
+    return 'rgb(' + channels.join(',') + ')';
+  })
+);
+
+function drawHallSection(ctx, director, world, phase) {
   const time = director.hydraWallTime;
   const boss = director.hydraCoreBoss;
-  const phase = director.phase;
-  const colors = phase === 2 ? COOLANT : phase === 3 || (phase === 5 && boss?.shielded) ? BREACH : FURNACE;
-  const blend = phase === 4 ? director.reactorBlend : 1;
-  const rgb = blend < 1
-    ? [225 + 20 * blend, 24 + 43 * blend, 98 - 80 * blend].map(Math.round).join(',')
-    : colors[4];
-  if (phase !== 2 && director.machineColors !== colors) {
-    if (phase === 4) director.previousTurbine = director.turbine;
-    director.machineColors = colors;
-    director.turbine = buildTurbine(colors, world.sprites);
+  const cold = phase === 3 ? 1 : phase === 4 ? 1 - director.reactorBlend
+    : phase === 5 ? director.shieldLight : 0;
+  const colors = phase === 2 ? COOLANT : hallTints[Math.round(cold * 64)];
+  const rgb = phase === 2 ? COOLANT[4]
+    : [245 - 20 * cold, 67 - 43 * cold, 18 + 80 * cold].map(Math.round).join(',');
+  // Reuse both sets of blades while the shield lighting ramps up or down.
+  if (phase !== 2) {
+    if (cold < 1) director.hotTurbine ??= buildTurbine(FURNACE, world.sprites);
+    if (cold > 0) director.breachTurbine ??= buildTurbine(BREACH, world.sprites);
   }
-  if (blend >= 1) director.previousTurbine = null;
-  const previous = director.previousTurbine;
+  const previous = cold > 0 && cold < 1 ? director.breachTurbine : null;
+  const blend = 1 - cold;
   const pressure = Math.pow(Math.max(0, Math.cos(time * (boss?.phase === 2 ? 5.4 : 2.8))), 3);
   const travelling = director.hallDistance;
   const fallout = boss?.dead ? 1 : boss?.dyingTimer > 0 ? 1 - boss.dyingTimer / 2.2 : 0;
@@ -3244,7 +3304,7 @@ function drawPressureHall(ctx, director, world) {
     drawIncubators(ctx, director, world);
   } else {
     for (let x = x0 - pitch; x < WIDTH + 160; x += pitch) {
-      const { impeller, stator } = director.turbine;
+      const { impeller, stator } = cold === 1 ? director.breachTurbine : director.hotTurbine;
       if (x < -160) continue;
       ctx.save();
       ctx.translate(Math.round(x), y);
@@ -3464,6 +3524,7 @@ export class Stage3Director {
     this.hydraWallTime = 0;
     this.turbineAngle = 0;
     this.reactorBlend = 0;
+    this.shieldLight = 0;
     this.hydraClawFlash = [0, 0, 0, 0];
     this.hydraClawCharge = [0, 0, 0, 0];
     this.hydraClawColor = ['magenta', 'magenta', 'magenta', 'magenta'];
@@ -3654,7 +3715,10 @@ export class Stage3Director {
     this.hydraWallTime += dt;
     // Preserve the blade positions as the machinery reverses after Kraken.
     if (this.phase === 4) this.reactorBlend = Math.min(1, this.reactorBlend + dt / 2);
-    const spin = this.phase === 4 ? .28 - .74 * this.reactorBlend : .28;
+    if (this.phase === 5) {
+      this.shieldLight = clamp(this.shieldLight + (this.hydraCoreBoss?.shielded ? dt : -dt) / 1.6, 0, 1);
+    }
+    const spin = this.phase >= 4 ? .28 - .74 * this.reactorBlend : .28;
     this.turbineAngle += spin * dt;
     for (let i = 0; i < 4; i++) {
       if (this.hydraClawFlash[i] > 0) this.hydraClawFlash[i] = Math.max(0, this.hydraClawFlash[i] - dt);
