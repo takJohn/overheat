@@ -1,3 +1,4 @@
+import { drawCredits, creditsDuration } from './credits.js';
 import { createResultsMenu } from './resultsMenu.js';
 import { readPad } from './gamepad.js';
 import { loadSprites } from './sprites.js';
@@ -191,10 +192,22 @@ function isDown(...codes) {
   return false;
 }
 
-// Game State Machine: 'TITLE' | 'LOADOUT' | 'PLAYING' | 'RESULTS' | 'GAMEOVER'
+// Game State Machine: 'TITLE' | 'LOADOUT' | 'PLAYING' | 'PAUSED' | 'CREDITS' | 'RESULTS' | 'GAMEOVER'
 let gameState = 'TITLE';
 let uiTime = 0;
 let resultsLockTimer = 0;
+let creditsTime = 0;
+
+function showClearMenu() {
+  gameState = 'RESULTS';
+  resultsLockTimer = .4;
+  ui.setScreen('RESULTS');
+  resultsMenu.reset();
+}
+
+canvas.addEventListener('click', () => {
+  if (gameState === 'CREDITS' && creditsTime >= .6) showClearMenu();
+});
 
 const loadoutState = {
   mechIndex: 0,
@@ -725,11 +738,15 @@ function frame(now) {
 
     if (world.stageClear) {
       resetTouchInput();
-      gameState = 'RESULTS';
-      resultsLockTimer = 0.4;
-      ui.setScreen('RESULTS');
+      // Save the score immediately, even if the player closes during the roll.
       ui.showResults(world, false);
-      resultsMenu.reset();
+      if (world.stageNum === 3) {
+        creditsTime = 0;
+        gameState = 'CREDITS';
+        ui.setScreen('CREDITS');
+      } else {
+        showClearMenu();
+      }
       // Pre-warm the next stage's BGM during the Results screen so Stage 1 -> 2 -> 3 music starts at 0ms!
       if (world.stageNum === 1) audio.preloadBgm('stage2');
       else if (world.stageNum === 2) audio.preloadBgm('stage3');
@@ -740,6 +757,15 @@ function frame(now) {
       ui.setScreen('GAMEOVER');
       ui.showResults(world, true);
       resultsMenu.reset();
+    }
+  } else if (gameState === 'CREDITS') {
+    creditsTime += dt;
+    const hint = usingPad ? 'A / START TO SKIP' : document.body.classList.contains('is-touch')
+      ? 'TAP TO SKIP' : 'Z / ENTER TO SKIP';
+    drawCredits(ctx, sprites, creditsTime, world.player.mech.id, hint);
+    if (creditsTime >= creditsDuration ||
+        (creditsTime >= .6 && wasPressed('Enter', 'KeyZ', 'KeyJ', 'Escape', 'Space'))) {
+      showClearMenu();
     }
   } else if (gameState === 'PAUSED') {
     // Freeze the live battlefield behind the Pause overlay

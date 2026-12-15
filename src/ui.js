@@ -62,6 +62,7 @@ export function calculateRank(world) {
 // Native 5×7 lettering for the cockpit. Each row is a 5-bit mask, left to right.
 // Cache complete strips at their final sizes so no text is resampled in play.
 const TYPE = {
+  '#': [10,10,31,10,31,10,10], '@': [14,17,23,21,23,16,14],
   A: [14,17,17,31,17,17,17], B: [30,17,17,30,17,17,30], C: [15,16,16,16,16,16,15],
   D: [30,17,17,17,17,17,30], E: [31,16,16,30,16,16,31], F: [31,16,16,30,16,16,16],
   G: [15,16,16,23,17,17,15], H: [17,17,17,31,17,17,17], I: [14,4,4,4,4,4,14],
@@ -87,7 +88,7 @@ const ALARM = '#ff7058';
 const SLATE = '#abc4d5';
 const glyphCache = new Map();
 
-function letters(ctx, label, x, y, color = WHITE, size = 1, align = 'left') {
+export function letters(ctx, label, x, y, color = WHITE, size = 1, align = 'left') {
   const step = size * 6 + (size === 1 ? 1 : 0);
   const width = step * label.length - 1;
   if (align === 'center') x -= Math.floor(width / 2);
